@@ -235,6 +235,7 @@ Arena:
   ClaimBattlePassRewards: true
   NPCCombat: true
   NPCCombatFastBattle: true
+  IgnoreUngearedHeroPopup: false
   BurnoutMode:
     value: Daily
     option: [ Daily, Burnout ]

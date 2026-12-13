@@ -167,6 +167,7 @@
       "ClaimBattlePassRewards": true,
       "NPCCombat": true,
       "NPCCombatFastBattle": true,
+      "IgnoreUngearedHeroPopup": false,
       "BurnoutMode": "Daily",
       "NPCCombatCount": 5
     }

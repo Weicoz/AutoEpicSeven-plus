@@ -24,8 +24,8 @@ class ResourceLifecycleTests(unittest.TestCase):
         self.clock.__enter__()
         self.addCleanup(self.clock.__exit__, None, None, None)
 
-    def replay(self, frames):
-        replay = InteractionReplay(Combat, frames, self.clock, guards=False)
+    def replay(self, frames, *, guards=False):
+        replay = InteractionReplay(Combat, frames, self.clock, guards=guards)
         task = replay.task
         task.config = ResourceConfig()
         task.config.task.command = "Combat"
@@ -175,3 +175,33 @@ class ResourceLifecycleTests(unittest.TestCase):
         self.assertEqual(ResourceCoordinator(task.config).observation("leif")["value"], 62)
         self.assertEqual(replay.actions, [])
         self.assertEqual(replay.index, 0)
+
+    def test_fast_combat_ten_runs_wait_survives_past_60s_and_restores_stuck_timer(self):
+        self.assertEqual(Combat.FAST_COMBAT_WAIT_TIMEOUT_SECONDS, 90)
+        prepare = scene("REPEAT_COMBAT_MENU", "FAST_COMBAT_ON", "COMBAT_START", seconds=0.5)
+        running = scene("FAST_COMBAT_WINDOW", seconds=0.5)
+        close = scene("FAST_COMBAT_RESULT_CLOSE", seconds=0.5)
+        settled = scene("REPEAT_COMBAT_MENU", "FAST_COMBAT_ON", seconds=0.5)
+        # 150 frames * 0.5s = 75s inside FAST_COMBAT_WINDOW (> 60s old limit, < 90s new limit).
+        replay = self.replay(
+            [prepare, prepare] + [running] * 150 + [close] + [settled] * 5,
+            guards=True,
+        )
+        original_timer = replay.stuck_timer
+        self.assertEqual(original_timer.limit, 60)
+        self.assertTrue(replay.task._run_fast_combat())
+        self.assertEqual(replay.clicks("COMBAT_START"), [0])
+        self.assertEqual(replay.clicks("FAST_COMBAT_RESULT_CLOSE"), [152])
+        self.assertIs(replay.stuck_timer, original_timer)
+        self.assertFalse(replay.stuck_timer.reached())
+
+    def test_fast_combat_wait_times_out_cleanly_at_90s_and_restores_stuck_timer(self):
+        prepare = scene("REPEAT_COMBAT_MENU", "FAST_COMBAT_ON", "COMBAT_START", seconds=0.5)
+        running = scene("FAST_COMBAT_WINDOW", seconds=0.5)
+        # 185 frames * 0.5s = 92.5s inside FAST_COMBAT_WINDOW (> 90s cap).
+        replay = self.replay([prepare, prepare] + [running] * 185, guards=True)
+        original_timer = replay.stuck_timer
+        self.assertFalse(replay.task._run_fast_combat())
+        self.assertEqual(replay.clicks("COMBAT_START"), [0])
+        self.assertIs(replay.stuck_timer, original_timer)
+        self.assertFalse(replay.stuck_timer.reached())

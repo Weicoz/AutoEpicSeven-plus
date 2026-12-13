@@ -640,6 +640,7 @@ class ConfigUpdater:
             yield 'Arena.Arena.WeeklyReward'
         if deep_get(data, 'Arena.Arena.NPCCombat', default=False) is False:
             yield 'Arena.Arena.NPCCombatFastBattle'
+            yield 'Arena.Arena.IgnoreUngearedHeroPopup'
             yield 'Arena.Arena.NPCCombatCount'
             # Burnout mode reruns arena when flags refill; without NPC combat
             # nothing consumes flags, so the option is meaningless.

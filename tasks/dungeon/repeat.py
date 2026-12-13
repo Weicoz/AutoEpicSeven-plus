@@ -161,6 +161,7 @@ class CombatRepeatMixin:
     REPEAT_SETTING_COLOR_THRESHOLD = 12
     REPEAT_AVAILABILITY_COLOR_THRESHOLD = 8
     REPEAT_SLIDER_MAX_PASSES = 2
+    REPEAT_STAMINA_TOGGLE_MAX_CLICKS = 3
     REPEAT_FINISH_BUFFER_MINUTES = 1
 
     # The slider assets are deliberately cropped to the narrow safe tracks.
@@ -314,6 +315,9 @@ class CombatRepeatMixin:
         on_button: ButtonWrapper,
         off_button: ButtonWrapper,
         label: str,
+        *,
+        click_state: dict[str, int] | None = None,
+        max_clicks: int | None = None,
     ) -> bool:
         expected = on_button if enabled else off_button
         opposite = off_button if enabled else on_button
@@ -321,9 +325,18 @@ class CombatRepeatMixin:
             return True
         if self.match_color(opposite, threshold=self.REPEAT_SETTING_COLOR_THRESHOLD):
             if self.interval_is_reached(opposite, interval=1):
+                clicks = 0 if click_state is None else click_state.get(label, 0)
+                if max_clicks is not None and clicks >= max_clicks:
+                    logger.warning(
+                        f"Combat: {label} toggle unchanged after {clicks} clicks "
+                        "(likely disabled/grayed), continue without changing"
+                    )
+                    return True
                 logger.info(f"Combat: set {label}={enabled}")
                 self.device.click(opposite)
                 self.interval_reset(opposite, interval=1)
+                if click_state is not None:
+                    click_state[label] = clicks + 1
             return False
         return False
 
@@ -608,6 +621,7 @@ class CombatRepeatMixin:
         duration_retry = Timer(3, count=8).clear()
         stage = "open"
         slider_scan: dict[str, int] = {}
+        toggle_clicks: dict[str, int] = {}
         self._repeat_combat_estimated_duration = timedelta()
         self._repeat_combat_prepared_leif_count = 0
         requested_leif_count = (
@@ -654,11 +668,19 @@ class CombatRepeatMixin:
                     continue
 
             if stage == "stamina":
+                if requested_leif_count <= 0:
+                    logger.info(
+                        "Combat: requested repeat leif count <= 0, skip prioritize owned stamina toggle"
+                    )
+                    stage = "leif"
+                    continue
                 if self._ensure_repeat_toggle(
                     self._repeat_prioritize_stamina() if prioritize_stamina is None else prioritize_stamina,
                     PRIORITIZE_OWNED_STAMINA_ON,
                     PRIORITIZE_OWNED_STAMINA_OFF,
                     f"prioritize {self._repeat_owned_resource_label()}",
+                    click_state=toggle_clicks,
+                    max_clicks=self.REPEAT_STAMINA_TOGGLE_MAX_CLICKS,
                 ):
                     stage = "leif"
                 continue

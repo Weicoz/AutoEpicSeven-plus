@@ -632,6 +632,10 @@
       "name": "Usar combate rápido",
       "help": "Prioriza el combate rápido para peleas contra NPC."
     },
+    "IgnoreUngearedHeroPopup": {
+      "name": "Ignorar aviso de héroe sin equipo",
+      "help": "Desactivado por defecto. Al activarlo, acepta el aviso de héroes sin equipo en Arena (priorizando 'No mostrar' y si no 'Confirmar') solo tras verificar que no haya textos de Skystones, compra o recarga."
+    },
     "BurnoutMode": {
       "name": "Modo de ejecución",
       "help": "La cantidad fija diaria desafía al número configurado de PNJ. El modo de agotamiento gasta todas las banderas disponibles y vuelve a ejecutarse cuando se regeneran al máximo (1 por hora, límite 5). Requiere activar \"Farmear NPC\". La prioridad diaria divide las partidas según los objetivos y después completa la cantidad fija restante. Si se agota antes de llegar a 100 de actividad, espera si otras tareas de hoy pueden cubrir la diferencia; de lo contrario, añade las partidas necesarias solo con recursos disponibles.",

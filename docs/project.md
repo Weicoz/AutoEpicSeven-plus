@@ -27,6 +27,10 @@
    - 月塔入口与休赛快退：`AUTOMATON_TOWER_ENTRY` 搜索区扩宽至赛季卡片区全宽 `(280, 160, 1260, 260)` 并按匹配偏移动态点击（自动钳制屏内坐标）；当前屏未命中时支持最多 2 次横滑找卡，滑到底无变化或连续 3 帧稳定未发现入口即记录 `Automaton Tower: not in current season rotation`（`exit_reason="not_in_rotation"`）并快速退出返回大厅；`tasks/automaton_tower/entry.py` 解除 `server.lang == "cn"` 硬限制，按语言实际资源动态启用 `TOWER_STAGE_CONFIRM`。
    - 月塔独立配置接入控制面：新增 `GET/POST /api/v1/automaton-tower/settings` 端点（复用 Bearer 鉴权、本机 Host 防护与 `safe_component` 校验），经 `ProfileStore` 安全读写 `stamina`、`active_profile`、`debug_enabled` 并列出 `profiles`；同步新增 `aesctl.py tower-config get/set` 与第 8 个 MCP 工具 `aes_tower_config`。
    - 支线/剧情推进 P2-P3 优化：`side_story_push.py` 备战体力读取严格凑齐 3 帧一致前 `continue` 防抖；`story_skip.py` 将 `EPISODE_STORY_SKIP_CONFIRM` 与 `COMBAT_RESULT_CLEAR` 点击间隔优化至 `1.0s`，并在 `story_intro_visible` 连续停留超 `3s` 无跳过键时允许补点 1 次。
+10. 竞技场未配戴装备弹窗开关与讨伐快速/托管稳定性修复：
+   - 竞技场弹窗配置开关：在 `Arena` 新增 `Arena.Arena.IgnoreUngearedHeroPopup`（`Arena_IgnoreUngearedHeroPopup`，默认 `False` 关闭）；关闭时严格保持原安全停止/取消路径；显式开启后，经 `tasks/arena/unequipped_popup.py` 先行校验零消费/零天空石拦截词（天空石/购买/补充/商店/钻石/旗帜等），确认无风险后优先单点右侧「不再显示」`(855, 556)`（找不到则回退「确认」`(639, 556)` 或 `POPUP_CONFIRM`），并设 3 次点击上限。
+   - 讨伐托管置灰开关保护：`tasks/dungeon/repeat.py` 对 `PRIORITIZE_OWNED_STAMINA_OFF` 增加有界点击上限（最多 3 次，未切换则继续）并在 `leif_count <= 0` 时直接跳过点击，避免置灰按钮死循环。
+   - 快速战斗 90s 等待上限：`tasks/dungeon/execute.py` 新增 `FAST_COMBAT_WAIT_TIMEOUT_SECONDS = 90`，在快速战斗期间临时放宽 `device.stuck_timer` 并在 `finally` 恢复与重置，以 90s 独立计时器约束 `FAST_COMBAT_WINDOW` 结算等待，避免 10/10 地狱讨伐超 60s 误触发 `GameStuckError`。
 
 ## 相关文档
 

@@ -107,6 +107,7 @@ class GeneratedConfig:
     Arena_ClaimBattlePassRewards = True
     Arena_NPCCombat = True
     Arena_NPCCombatFastBattle = True
+    Arena_IgnoreUngearedHeroPopup = False
     Arena_BurnoutMode = 'Daily'  # Daily, Burnout
     Arena_NPCCombatCount = 5
 

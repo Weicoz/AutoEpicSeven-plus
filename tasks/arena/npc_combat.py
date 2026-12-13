@@ -16,6 +16,7 @@ from tasks.arena.assets.assets_arena import (
     OCR_FAST_BATTLE_TIMES,
     OPPONENT,
 )
+from tasks.arena.unequipped_popup import ArenaUnequippedPopupMixin
 
 
 class OcrFastBattleTimes(DigitCounter):
@@ -28,7 +29,7 @@ class OcrFastBattleTimes(DigitCounter):
         return result
 
 
-class ArenaNpcCombatMixin:
+class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
     ARENA_NPC_ROUND_TIMEOUT_SECONDS = 90
     ARENA_NPC_CHALLENGE_LUMA_SIMILARITY = 0.8
     ARENA_NPC_CHALLENGE_COLOR_THRESHOLD = 30
@@ -189,6 +190,10 @@ class ArenaNpcCombatMixin:
         auto_fight_clicks = 0
         auto_fight_checked = False
         battle_result_seen = False
+        unequipped_popup_clicks = 0
+        unequipped_probe_timer = Timer(
+            self.ARENA_UNEQUIPPED_POPUP_PROBE_INTERVAL_SECONDS, count=0
+        ).start()
         stage_log_timer = Timer(1.5, count=0).start()
         last_stage = None
 
@@ -391,6 +396,8 @@ class ArenaNpcCombatMixin:
                     auto_fight_clicks = 0
                     auto_fight_checked = False
                     battle_result_seen = False
+                    unequipped_popup_clicks = 0
+                    unequipped_probe_timer.reset()
                     battle_start_pending_timer.reset()
                     battle_start_grace_timer.reset()
                     auto_fight_enter_timer.reset()
@@ -407,6 +414,32 @@ class ArenaNpcCombatMixin:
                 continue
 
             if stage == self.ARENA_NPC_STAGE_BATTLE:
+                if self._arena_ignore_ungeared_hero_popup_enabled():
+                    allow_probe = (
+                        not battle_result_seen
+                        and unequipped_probe_timer.reached()
+                        and not self._is_battle_prepare_page()
+                        and not self.appear(AUTO_FIGHT_EXIST)
+                        and not self.appear(OPPONENT)
+                    )
+                    if allow_probe:
+                        unequipped_probe_timer.reset()
+                    unequipped_action = self._handle_unequipped_hero_popup(
+                        action_clicks=unequipped_popup_clicks,
+                        allow_probe=allow_probe,
+                    )
+                    if unequipped_action == "clicked":
+                        unequipped_popup_clicks += 1
+                        battle_start_pending_timer.reset()
+                        battle_start_grace_timer.reset()
+                        auto_fight_enter_timer.reset()
+                        timeout.reset()
+                        continue
+                    if unequipped_action == "waiting":
+                        continue
+                    if unequipped_action == "aborted":
+                        return "failed"
+
                 if self.handle_popup_cancel(interval=1):
                     logger.info(
                         "Arena NPC: popup cancel after battle start, recheck arena flags"
@@ -503,6 +536,8 @@ class ArenaNpcCombatMixin:
                     and self._npc_click_battle_start()
                 ):
                     logger.info("Arena NPC: battle start pending timeout, retry start")
+                    unequipped_popup_clicks = 0
+                    unequipped_probe_timer.reset()
                     battle_start_pending_timer.reset()
                     timeout.reset()
                     continue

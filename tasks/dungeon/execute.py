@@ -40,6 +40,7 @@ class CombatExecuteMixin:
     AUTO_COMBAT_ENTER_SECONDS = 2
     AUTO_COMBAT_CLICK_INTERVAL_SECONDS = 2
     AUTO_COMBAT_UNKNOWN_WARN_SECONDS = 15
+    FAST_COMBAT_WAIT_TIMEOUT_SECONDS = 90
 
     def _is_fast_combat_locked(self) -> bool:
         return self.match_template_luma(FAST_COMBAT_LOCKED, similarity=self.COMBAT_CHECK_SIMILARITY)
@@ -276,78 +277,105 @@ class CombatExecuteMixin:
 
     def _run_fast_combat(self, skip_first_screenshot=True) -> bool:
         logger.info("Combat: run fast combat")
-        timeout = Timer(self.COMBAT_RUN_TIMEOUT_SECONDS, count=240).start()
+        wait_timeout = self.FAST_COMBAT_WAIT_TIMEOUT_SECONDS
+        timeout = Timer(wait_timeout, count=240).start()
+        result_wait_timeout = Timer(wait_timeout, count=0).clear()
         stage = "prepare"
         start_pending = Timer(self.COMBAT_START_PENDING_SECONDS, count=0).clear()
         prepare_confirm = Timer(0.4, count=2).clear()
 
-        while 1:
-            if skip_first_screenshot:
-                skip_first_screenshot = False
-            else:
-                self.device.screenshot()
+        previous_stuck_timer = getattr(self.device, "stuck_timer", None)
+        stuck_timer_swapped = False
+        if (
+            previous_stuck_timer is not None
+            and getattr(previous_stuck_timer, "limit", 0) < wait_timeout + 5
+        ):
+            # 10x fast combat settlement can exceed the default 60s device stuck
+            # guard without any click; widen stuck_timer temporarily while
+            # result_wait_timeout enforces the exact 90s upper bound.
+            self.device.stuck_timer = Timer(
+                wait_timeout + 5, count=wait_timeout + 5
+            ).start()
+            stuck_timer_swapped = True
 
-            if timeout.reached():
-                logger.warning("Combat: fast combat timeout")
-                return False
-
-            self._raise_if_package_full()
-
-            if self._handle_dungeon_additional():
-                timeout.reset()
-                continue
-
-            if stage == "prepare":
-                if not self._ensure_fast_combat_state(enabled=True):
-                    timeout.reset()
-                    continue
-
-                if self.appear(COMBAT_START, interval=self.COMBAT_START_INTERVAL_SECONDS):
-                    # Keep successful preparation reads until a start click is
-                    # actually issued, including when no affordable run exists.
-                    # Invalidate before the click, never after result handling.
-                    ResourceCoordinator(self.config).invalidate("stamina", "leif")
-                    self.device.click(COMBAT_START)
-                    logger.info("Combat: start fast combat")
-                    stage = "pending"
-                    start_pending.reset()
-                    timeout.reset()
-                    continue
-                continue
-
-            if stage == "pending":
-                if self.appear_then_click(FAST_COMBAT_RESULT_CLOSE, interval=self.COMBAT_RESULT_INTERVAL_SECONDS):
-                    stage = "result"
-                    timeout.reset()
-                    continue
-
-                if self.appear(FAST_COMBAT_WINDOW) or self.appear(FAST_COMBAT_RESULT_CLOSE):
-                    stage = "result"
-                    timeout.reset()
-                    continue
-
-                if start_pending.reached() and self._is_prepare_page():
-                    logger.info("Combat: fast combat start pending timeout, retry")
-                    stage = "prepare"
-                    timeout.reset()
-                    continue
-                continue
-
-            if stage == "result":
-                if self.appear_then_click(FAST_COMBAT_RESULT_CLOSE, interval=self.COMBAT_RESULT_INTERVAL_SECONDS):
-                    timeout.reset()
-                    continue
-
-                if self.appear(FAST_COMBAT_WINDOW):
-                    timeout.reset()
-                    continue
-
-                if self._is_prepare_page():
-                    if not prepare_confirm.started():
-                        prepare_confirm.start()
-                    elif prepare_confirm.reached():
-                        logger.info("Combat: fast combat finished")
-                        return True
+        try:
+            while 1:
+                if skip_first_screenshot:
+                    skip_first_screenshot = False
                 else:
-                    prepare_confirm.clear()
-                continue
+                    self.device.screenshot()
+
+                if timeout.reached() or (
+                    result_wait_timeout.started() and result_wait_timeout.reached()
+                ):
+                    logger.warning("Combat: fast combat timeout")
+                    return False
+
+                self._raise_if_package_full()
+
+                if self._handle_dungeon_additional():
+                    timeout.reset()
+                    continue
+
+                if stage == "prepare":
+                    if not self._ensure_fast_combat_state(enabled=True):
+                        timeout.reset()
+                        continue
+
+                    if self.appear(COMBAT_START, interval=self.COMBAT_START_INTERVAL_SECONDS):
+                        # Keep successful preparation reads until a start click is
+                        # actually issued, including when no affordable run exists.
+                        # Invalidate before the click, never after result handling.
+                        ResourceCoordinator(self.config).invalidate("stamina", "leif")
+                        self.device.click(COMBAT_START)
+                        logger.info("Combat: start fast combat")
+                        stage = "pending"
+                        start_pending.reset()
+                        result_wait_timeout.clear()
+                        timeout.reset()
+                        continue
+                    continue
+
+                if stage == "pending":
+                    if self.appear_then_click(FAST_COMBAT_RESULT_CLOSE, interval=self.COMBAT_RESULT_INTERVAL_SECONDS):
+                        stage = "result"
+                        result_wait_timeout.reset()
+                        timeout.reset()
+                        continue
+
+                    if self.appear(FAST_COMBAT_WINDOW) or self.appear(FAST_COMBAT_RESULT_CLOSE):
+                        stage = "result"
+                        result_wait_timeout.reset()
+                        timeout.reset()
+                        continue
+
+                    if start_pending.reached() and self._is_prepare_page():
+                        logger.info("Combat: fast combat start pending timeout, retry")
+                        stage = "prepare"
+                        timeout.reset()
+                        continue
+                    continue
+
+                if stage == "result":
+                    if self.appear_then_click(FAST_COMBAT_RESULT_CLOSE, interval=self.COMBAT_RESULT_INTERVAL_SECONDS):
+                        result_wait_timeout.reset()
+                        timeout.reset()
+                        continue
+
+                    if self.appear(FAST_COMBAT_WINDOW):
+                        timeout.reset()
+                        continue
+
+                    if self._is_prepare_page():
+                        if not prepare_confirm.started():
+                            prepare_confirm.start()
+                        elif prepare_confirm.reached():
+                            logger.info("Combat: fast combat finished")
+                            return True
+                    else:
+                        prepare_confirm.clear()
+                    continue
+        finally:
+            if stuck_timer_swapped and previous_stuck_timer is not None:
+                self.device.stuck_timer = previous_stuck_timer
+                self.device.stuck_timer.reset()

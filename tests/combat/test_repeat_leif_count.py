@@ -428,3 +428,33 @@ class RepeatPreparationTests(unittest.TestCase):
         self.assert_prepared_and_started(replay, 600)
         self.assertEqual(replay.duration_reads, [6])
         replay.assert_retried(self, "TAB_AUTO_GEAR_SORT_SETTINGS", 1)
+
+    def test_grayed_prioritize_stamina_off_stops_after_bounded_clicks_and_proceeds(self):
+        frames = [
+            scene("REPEAT_COMBAT_MENU", seconds=0.2),
+            # Grayed-out PRIORITIZE_OWNED_STAMINA_OFF never switches to ON.
+            *[self.battle(priority=False, current=2, seconds=0.5) for _ in range(12)],
+            *[self.gear(mode="Extract", selected=True, otherworld=True, seconds=0.2) for _ in range(10)],
+        ]
+        replay = self.replay(frames)
+        # Duration callback in self.replay asserts PRIORITIZE_OWNED_STAMINA_ON;
+        # override to verify we still read duration on the battle tab after bounded skip.
+        replay.task._ocr_repeat_remaining_duration = lambda: timedelta(seconds=600)
+        self.assertTrue(replay.task._prepare_repeat_combat())
+        self.assertEqual(
+            len(replay.clicks("PRIORITIZE_OWNED_STAMINA_OFF")),
+            replay.task.REPEAT_STAMINA_TOGGLE_MAX_CLICKS,
+        )
+        replay.assert_retried(self, "PRIORITIZE_OWNED_STAMINA_OFF", 1)
+        self.assertEqual(replay.task._repeat_combat_prepared_leif_count, 2)
+
+    def test_zero_leif_count_skips_prioritize_stamina_toggle_without_clicking(self):
+        frames = [
+            scene("REPEAT_COMBAT_MENU", seconds=0.2),
+            *[self.battle(priority=False, current=1, seconds=0.2) for _ in range(5)],
+            *[self.gear(mode="Extract", selected=True, otherworld=True, seconds=0.2) for _ in range(10)],
+        ]
+        replay = self.replay(frames)
+        replay.task._ocr_repeat_remaining_duration = lambda: timedelta(seconds=600)
+        self.assertTrue(replay.task._prepare_repeat_combat(leif_count=0))
+        self.assertEqual(replay.clicks("PRIORITIZE_OWNED_STAMINA_OFF"), [])

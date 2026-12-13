@@ -817,6 +817,10 @@
         "type": "checkbox",
         "value": true
       },
+      "IgnoreUngearedHeroPopup": {
+        "type": "checkbox",
+        "value": false
+      },
       "BurnoutMode": {
         "type": "select",
         "value": "Daily",

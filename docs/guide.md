@@ -25,6 +25,7 @@ $py = '.\.venv\Scripts\python.exe'
 & $py .\aesctl.py tasks --group Tool --schema
 & $py .\aesctl.py config get --task Episode
 & $py .\aesctl.py config set Episode.Episode.Mode=Side Episode.Episode.MaxStages=0
+& $py .\aesctl.py config set Arena.Arena.IgnoreUngearedHeroPopup=true
 & $py .\aesctl.py tower-config get
 & $py .\aesctl.py tower-config set --stamina-enabled true --reserve-leaves 30 --debug-enabled false
 & $py .\aesctl.py run Episode --replace

@@ -632,6 +632,10 @@
       "name": "Use Fast Battle",
       "help": "Prefer fast battle mode for NPC fights."
     },
+    "IgnoreUngearedHeroPopup": {
+      "name": "Ignore Unequipped Hero Popup",
+      "help": "Disabled by default. When enabled, automatically dismisses the Arena 'Hero with unequipped gear' confirmation dialog (preferring 'Do Not Show', falling back to 'Confirm') only after verifying no Skystone/purchase/refill spending text is present."
+    },
     "BurnoutMode": {
       "name": "Execution Mode",
       "help": "Daily fixed count challenges the configured number of NPCs. Burnout mode spends every available flag, then runs again when flags naturally refill (1 per hour, cap 5). Requires \"Farm NPC\" to be enabled. Daily priority splits runs at mission milestones, then resumes the remaining fixed allowance. If that allowance is exhausted below 100 activity, wait when other tasks today can fill the gap; otherwise add necessary runs using owned resources only.",

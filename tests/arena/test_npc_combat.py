@@ -1,8 +1,18 @@
 """NPC round regressions: stale controls do not undo a pending battle."""
 
 import unittest
+from types import SimpleNamespace
 
 from module.config import server
+from module.config.config_generated import GeneratedConfig
+from tasks.arena.unequipped_popup import (
+    ARENA_UNEQUIPPED_POPUP_CONFIRM_DEFAULT,
+    ARENA_UNEQUIPPED_POPUP_DONT_SHOW_DEFAULT,
+    contains_forbidden_spending_text,
+    find_dont_show_button_area,
+    find_popup_confirm_button_area,
+    is_unequipped_hero_popup_text,
+)
 from tests.support.arena import ArenaReplay
 from tests.support.interaction import scene
 from tests.support.offline import ControlledClock
@@ -230,3 +240,303 @@ class NpcCombatReplayTests(unittest.TestCase):
         r.task._consume_stored_arena_flags.assert_called_once_with(1)
         self.assertEqual(r.clicks('BATTLE_START'), [1])
         self.assertEqual(r.index, 10)
+
+
+class ArenaUnequippedHeroPopupTests(unittest.TestCase):
+    def setUp(self):
+        server.set_lang('global_cn')
+        self.clock = ControlledClock()
+        self.clock.__enter__()
+        self.addCleanup(self.clock.__exit__, None, None, None)
+
+    @staticmethod
+    def ocr_box(text, box):
+        return SimpleNamespace(ocr_text=text, box=box)
+
+    def _wire_popup_replay(self, frames, *, ignore_popup=None):
+        replay = ArenaReplay(frames, self.clock)
+        task = replay.task
+        if ignore_popup is not None:
+            task.config.Arena_IgnoreUngearedHeroPopup = ignore_popup
+        task.handle_popup_cancel = lambda interval=2: task.appear_then_click(
+            __import__('tasks.base.assets.assets_base_popup', fromlist=['POPUP_CANCEL']).POPUP_CANCEL,
+            interval=interval,
+        )
+        task._ocr_arena_popup_boxes = lambda: replay.frame.get('ocr_boxes', [])
+        return replay
+
+    def test_ignore_ungeared_hero_popup_default_is_false_and_preserves_safe_stop(self):
+        self.assertIs(GeneratedConfig.Arena_IgnoreUngearedHeroPopup, False)
+        popup_boxes = [
+            self.ocr_box('未配戴装备的英雄', (513, 137, 769, 172)),
+            self.ocr_box('队伍内包含未配戴装备的英雄。', (440, 260, 840, 290)),
+            self.ocr_box('点击不再显示按钮，今日内将不再显示弹窗，并开始战斗。', (360, 360, 920, 395)),
+            self.ocr_box('取消', (390, 540, 460, 570)),
+            self.ocr_box('确认', (604, 540, 674, 572)),
+            self.ocr_box('不再显示', (815, 540, 895, 572)),
+        ]
+        prepare = scene('BATTLE_START', 'FAST_BATTLE_ON')
+        # 3-button popup stays visible until timeout when switch is default False.
+        popup = scene(ocr_boxes=popup_boxes, seconds=0.5)
+        replay = self._wire_popup_replay([prepare, prepare] + [popup] * 365, ignore_popup=None)
+        replay.guards = False
+        self.assertFalse(replay.task._arena_ignore_ungeared_hero_popup_enabled())
+        self.assertEqual(replay.task._npc_combat_once(True), 'failed')
+        self.assertEqual(replay.clicks('ARENA_UNEQUIPPED_POPUP_DONT_SHOW'), [])
+        self.assertEqual(replay.clicks('ARENA_UNEQUIPPED_POPUP_CONFIRM'), [])
+        self.assertEqual(replay.clicks('POPUP_CONFIRM'), [])
+
+    def test_ignore_ungeared_hero_popup_false_keeps_original_cancel_path_for_two_button_popup(self):
+        popup_boxes = [
+            self.ocr_box('存在未佩戴装备的英雄', (430, 260, 820, 292)),
+            self.ocr_box('确认', (725, 460, 775, 488)),
+        ]
+        prepare = scene('BATTLE_START', 'FAST_BATTLE_ON', flags=(1, 5), fresh_flags=(0, 5))
+        popup = scene(
+            'POPUP_CANCEL', 'POPUP_CONFIRM',
+            ocr_boxes=popup_boxes,
+            flags=(0, 5), fresh_flags=(0, 5),
+        )
+        replay = self._wire_popup_replay(
+            [prepare, prepare, popup, scene(flags=(0, 5), fresh_flags=(0, 5))],
+            ignore_popup=False,
+        )
+        self.assertEqual(replay.task._npc_combat_once(True), 'exhausted')
+        self.assertEqual(replay.clicks('POPUP_CONFIRM'), [])
+        self.assertEqual(replay.clicks('ARENA_UNEQUIPPED_POPUP_DONT_SHOW'), [])
+        self.assertEqual(replay.clicks('POPUP_CANCEL'), [2])
+
+    def test_popup_text_classifier_matches_unequipped_variants_and_rejects_spending(self):
+        positive_cases = (
+            ['存在未配戴装备的英雄', '确定要开始战斗吗？', '今日不再显示'],
+            ['队伍中有未佩戴装备的英雄，是否继续战斗？', '不再提示'],
+            ['隊伍中存在未配戴裝備的英雄', '今日不再顯示'],
+            ['There is a Hero with unequipped gear. Proceed?', 'Do not show again today'],
+            ['Your team has a hero without equipment.', "Don't show again"],
+        )
+        for texts in positive_cases:
+            with self.subTest(positive=texts):
+                self.assertFalse(contains_forbidden_spending_text(texts))
+                self.assertTrue(is_unequipped_hero_popup_text(texts))
+
+        spending_cases = (
+            ['竞技场旗帜不足，是否消耗30天空石购买？'],
+            ['是否使用天空石补充旗帜？'],
+            ['前往商店购买旗帜'],
+            ['消耗钻石补充体力'],
+            ['使用生命之叶补充'],
+            ['使用友情点数购买'],
+            ['競技場旗幟不足，要使用天空石購買嗎？'],
+            ['Not enough flags. Buy with 30 Skystones?'],
+            ['Refill Arena Flags from Shop using Diamonds'],
+            # Adversarial mixed text must still be rejected by spending exclusion.
+            ['存在未佩戴装备的英雄，消耗天空石购买'],
+            ['未配戴装备', '商店', '补充'],
+        )
+        for texts in spending_cases:
+            with self.subTest(spending=texts):
+                self.assertTrue(contains_forbidden_spending_text(texts))
+                self.assertFalse(is_unequipped_hero_popup_text(texts))
+
+        unknown_cases = (
+            [],
+            ['网络连接异常，请重试'],
+            ['是否确认退出竞技场？'],
+            ['Confirm action?'],
+        )
+        for texts in unknown_cases:
+            with self.subTest(unknown=texts):
+                self.assertFalse(is_unequipped_hero_popup_text(texts))
+
+    def test_three_button_locators_match_live_layout_and_ignore_body_hint(self):
+        # Exact live 1280x720 capture layout from global_cn Origin 8.8.
+        boxes = [
+            self.ocr_box('未配戴装备的英雄', (513, 137, 769, 172)),
+            self.ocr_box('队伍内包含未配戴装备的英雄。', (440, 260, 840, 290)),
+            self.ocr_box('确定要用这个队伍开始战斗吗？', (440, 300, 840, 330)),
+            self.ocr_box('点击不再显示按钮，今日内将不再显示弹窗，并开始战斗。', (360, 360, 920, 395)),
+            self.ocr_box('取消', (390, 540, 460, 570)),
+            self.ocr_box('确认', (604, 540, 674, 572)),
+            self.ocr_box('不再显示', (815, 540, 895, 572)),
+        ]
+        dont_show = find_dont_show_button_area(boxes)
+        self.assertEqual(dont_show, (815, 540, 895, 572))
+
+        confirm = find_popup_confirm_button_area(boxes)
+        self.assertEqual(confirm, (604, 540, 674, 572))
+
+        # Body hint mentioning '不再显示' above the button row must not be picked as button.
+        hint_only = [self.ocr_box('不再显示', (500, 360, 600, 395))]
+        self.assertIsNone(find_dont_show_button_area(hint_only))
+        # Left-side confirm-like text must never be treated as the confirm button.
+        self.assertIsNone(
+            find_popup_confirm_button_area([self.ocr_box('确认', (400, 540, 460, 570))])
+        )
+
+    def test_arena_unequipped_three_button_popup_clicks_dont_show_once_to_start(self):
+        # 3-button layout does NOT match 2-button POPUP_CANCEL / POPUP_CONFIRM templates.
+        popup_boxes = [
+            self.ocr_box('未配戴装备的英雄', (513, 137, 769, 172)),
+            self.ocr_box('队伍内包含未配戴装备的英雄。', (440, 260, 840, 290)),
+            self.ocr_box('点击不再显示按钮，今日内将不再显示弹窗，并开始战斗。', (360, 360, 920, 395)),
+            self.ocr_box('取消', (390, 540, 460, 570)),
+            self.ocr_box('确认', (604, 540, 674, 572)),
+            self.ocr_box('不再显示', (815, 540, 895, 572)),
+        ]
+        prepare = scene('BATTLE_START', 'FAST_BATTLE_ON')
+        popup = scene(ocr_boxes=popup_boxes, seconds=1.1)
+        replay = self._wire_popup_replay([
+            prepare,
+            prepare,
+            popup,  # probe triggers -> single click on 不再显示 (855, 556)
+            scene('FAST_BATTLE_RESULT_CONFIRM'),
+            scene(home_ready=True),
+        ], ignore_popup=True)
+        self.assertEqual(replay.task._npc_combat_once(True), 'completed')
+        self.assertEqual(replay.clicks('BATTLE_START'), [1])
+        self.assertEqual(replay.clicks('ARENA_UNEQUIPPED_POPUP_DONT_SHOW'), [2])
+        self.assertEqual(replay.clicks('ARENA_UNEQUIPPED_POPUP_CONFIRM'), [])
+        self.assertEqual(replay.clicks('POPUP_CONFIRM'), [])
+        self.assertEqual(replay.clicks('POPUP_CANCEL'), [])
+        self.assertEqual(replay.clicks('FAST_BATTLE_RESULT_CONFIRM'), [3])
+
+    def test_arena_unequipped_popup_uses_default_dont_show_when_hint_present(self):
+        popup_boxes = [
+            self.ocr_box('未配戴装备的英雄', (513, 137, 769, 172)),
+            self.ocr_box('点击不再显示按钮，今日内将不再显示弹窗，并开始战斗。', (360, 360, 920, 395)),
+            self.ocr_box('取消', (390, 540, 460, 570)),
+            self.ocr_box('确认', (604, 540, 674, 572)),
+        ]
+        prepare = scene('BATTLE_START', 'FAST_BATTLE_ON')
+        popup = scene(ocr_boxes=popup_boxes, seconds=1.1)
+        clicked_buttons = []
+        replay = self._wire_popup_replay([
+            prepare,
+            prepare,
+            popup,
+            scene('FAST_BATTLE_RESULT_CONFIRM'),
+            scene(home_ready=True),
+        ], ignore_popup=True)
+        orig_click = replay.click
+
+        def capture_click(button):
+            clicked_buttons.append(button)
+            orig_click(button)
+
+        replay.click = capture_click
+        self.assertEqual(replay.task._npc_combat_once(True), 'completed')
+        dont_show_btns = [b for b in clicked_buttons if b.name == 'ARENA_UNEQUIPPED_POPUP_DONT_SHOW']
+        self.assertEqual(len(dont_show_btns), 1)
+        self.assertEqual(dont_show_btns[0].area, ARENA_UNEQUIPPED_POPUP_DONT_SHOW_DEFAULT)
+
+    def test_arena_unequipped_popup_falls_back_to_confirm_when_no_dont_show(self):
+        popup_boxes = [
+            self.ocr_box('There is a Hero with unequipped gear.', (390, 265, 890, 295)),
+            self.ocr_box('Cancel', (490, 462, 570, 492)),
+            self.ocr_box('Confirm', (710, 462, 795, 492)),
+        ]
+        prepare = scene('BATTLE_START', 'FAST_BATTLE_ON')
+        en_popup = scene(ocr_boxes=popup_boxes, seconds=1.1)
+        replay = self._wire_popup_replay([
+            prepare,
+            prepare,
+            en_popup,  # no 不再显示 -> fallback to OCR Confirm
+            scene('FAST_BATTLE_RESULT_CONFIRM'),
+            scene(home_ready=True),
+        ], ignore_popup=True)
+        self.assertEqual(replay.task._npc_combat_once(True), 'completed')
+        self.assertEqual(replay.clicks('ARENA_UNEQUIPPED_POPUP_DONT_SHOW'), [])
+        self.assertEqual(replay.clicks('ARENA_UNEQUIPPED_POPUP_CONFIRM'), [2])
+        self.assertEqual(replay.clicks('POPUP_CANCEL'), [])
+
+    def test_arena_unequipped_popup_falls_back_to_default_confirm_639_556_when_ocr_misses_buttons(self):
+        popup_boxes = [
+            self.ocr_box('未配戴装备的英雄', (513, 137, 769, 172)),
+            self.ocr_box('队伍内包含未配戴装备的英雄。', (440, 260, 840, 290)),
+        ]
+        prepare = scene('BATTLE_START', 'FAST_BATTLE_ON')
+        popup = scene(ocr_boxes=popup_boxes, seconds=1.1)
+        clicked_buttons = []
+        replay = self._wire_popup_replay([
+            prepare,
+            prepare,
+            popup,
+            scene('FAST_BATTLE_RESULT_CONFIRM'),
+            scene(home_ready=True),
+        ], ignore_popup=True)
+        orig_click = replay.click
+
+        def capture_click(button):
+            clicked_buttons.append(button)
+            orig_click(button)
+
+        replay.click = capture_click
+        self.assertEqual(replay.task._npc_combat_once(True), 'completed')
+        confirm_btns = [b for b in clicked_buttons if b.name == 'ARENA_UNEQUIPPED_POPUP_CONFIRM']
+        self.assertEqual(len(confirm_btns), 1)
+        self.assertEqual(confirm_btns[0].area, ARENA_UNEQUIPPED_POPUP_CONFIRM_DEFAULT)
+
+    def test_arena_unequipped_popup_waiting_interval_suppresses_cancel(self):
+        popup_boxes = [
+            self.ocr_box('存在未佩戴装备的英雄', (430, 260, 820, 292)),
+            self.ocr_box('确认', (725, 460, 775, 488)),
+        ]
+        prepare = scene('BATTLE_START', 'FAST_BATTLE_ON')
+        popup = scene('POPUP_CANCEL', 'POPUP_CONFIRM', ocr_boxes=popup_boxes, seconds=0.4)
+        replay = self._wire_popup_replay([
+            prepare,
+            prepare,
+            popup,  # clicks POPUP_CONFIRM
+            popup,  # 0.4s later: waiting on interval, must NOT fall through to POPUP_CANCEL
+            scene('FAST_BATTLE_RESULT_CONFIRM'),
+            scene(home_ready=True),
+        ], ignore_popup=True)
+        self.assertEqual(replay.task._npc_combat_once(True), 'completed')
+        self.assertEqual(replay.clicks('POPUP_CONFIRM'), [2])
+        self.assertEqual(replay.clicks('POPUP_CANCEL'), [])
+
+    def test_arena_skystone_purchase_popup_is_strictly_rejected_and_cancelled(self):
+        spending_variants = (
+            '竞技场旗帜不足，消耗30天空石购买？',
+            '是否前往商店使用钻石补充旗帜？',
+            'Not enough flags. Purchase 5 flags for 30 Skystones?',
+            '未佩戴装备的英雄，消耗天空石购买',
+        )
+        for text in spending_variants:
+            with self.subTest(text=text):
+                spending_boxes = [
+                    self.ocr_box(text, (390, 270, 890, 305)),
+                    self.ocr_box('不再显示', (815, 540, 895, 572)),
+                ]
+                prepare = scene('BATTLE_START', 'FAST_BATTLE_ON', flags=(1, 5), fresh_flags=(0, 5))
+                spending_popup = scene(
+                    'POPUP_CANCEL', 'POPUP_CONFIRM',
+                    ocr_boxes=spending_boxes,
+                    flags=(0, 5), fresh_flags=(0, 5),
+                )
+                replay = self._wire_popup_replay([
+                    prepare,
+                    prepare,
+                    spending_popup,
+                    scene(flags=(0, 5), fresh_flags=(0, 5)),
+                ], ignore_popup=True)
+                self.assertEqual(replay.task._npc_combat_once(True), 'exhausted')
+                self.assertEqual(replay.clicks('POPUP_CONFIRM'), [])
+                self.assertEqual(replay.clicks('ARENA_UNEQUIPPED_POPUP_CONFIRM'), [])
+                self.assertEqual(replay.clicks('ARENA_UNEQUIPPED_POPUP_DONT_SHOW'), [])
+                self.assertEqual(replay.clicks('POPUP_CANCEL'), [2])
+
+    def test_arena_unequipped_popup_stops_after_bounded_retries(self):
+        popup_boxes = [
+            self.ocr_box('未配戴装备的英雄', (513, 137, 769, 172)),
+            self.ocr_box('不再显示', (815, 540, 895, 572)),
+        ]
+        prepare = scene('BATTLE_START', 'FAST_BATTLE_ON')
+        stuck_popup = scene(ocr_boxes=popup_boxes, seconds=1.2)
+        replay = self._wire_popup_replay([prepare, prepare] + [stuck_popup] * 8, ignore_popup=True)
+        self.assertEqual(replay.task._npc_combat_once(True), 'failed')
+        self.assertEqual(
+            len(replay.clicks('ARENA_UNEQUIPPED_POPUP_DONT_SHOW')),
+            replay.task.ARENA_UNEQUIPPED_POPUP_MAX_CLICKS,
+        )
+        self.assertEqual(replay.clicks('POPUP_CANCEL'), [])
