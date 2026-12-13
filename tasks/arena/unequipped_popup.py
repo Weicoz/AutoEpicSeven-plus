@@ -20,6 +20,8 @@ ARENA_UNEQUIPPED_POPUP_CONFIRM_MIN_Y = 420
 #   left 取消=(425, 555), middle 确认=(639, 556), right 不再显示=(855, 556)
 ARENA_UNEQUIPPED_POPUP_DONT_SHOW_DEFAULT = (820, 540, 890, 572)
 ARENA_UNEQUIPPED_POPUP_CONFIRM_DEFAULT = (604, 540, 674, 572)
+# Shared interval throttle key across all candidate popup action buttons.
+ARENA_UNEQUIPPED_POPUP_ACTION = "ARENA_UNEQUIPPED_POPUP_ACTION"
 
 # Explicit zero-spending guard: any match anywhere in the modal immediately
 # rejects confirmation so Skystone / flag refill / shop popups can never be
@@ -34,6 +36,8 @@ FORBIDDEN_SPENDING_KEYWORDS_CN = (
     "商城",
     "钻石",
     "鑽石",
+    "红宝石",
+    "紅寶石",
     "生命之叶",
     "生命之葉",
     "旗帜",
@@ -62,6 +66,9 @@ FORBIDDEN_SPENDING_KEYWORDS_EN = (
     "shop",
     "store",
     "diamond",
+    "ruby",
+    "rubies",
+    "gem",
     "leif",
     "flag",
     "friendship point",
@@ -429,7 +436,8 @@ class ArenaUnequippedPopupMixin:
             )
 
         if not self.interval_is_reached(
-            target, interval=self.ARENA_UNEQUIPPED_POPUP_CLICK_INTERVAL_SECONDS
+            ARENA_UNEQUIPPED_POPUP_ACTION,
+            interval=self.ARENA_UNEQUIPPED_POPUP_CLICK_INTERVAL_SECONDS,
         ):
             return "waiting"
 
@@ -442,6 +450,7 @@ class ArenaUnequippedPopupMixin:
         logger.info(f"Arena NPC: click {action_label} on unequipped hero popup")
         self.device.click(target)
         self.interval_reset(
-            target, interval=self.ARENA_UNEQUIPPED_POPUP_CLICK_INTERVAL_SECONDS
+            ARENA_UNEQUIPPED_POPUP_ACTION,
+            interval=self.ARENA_UNEQUIPPED_POPUP_CLICK_INTERVAL_SECONDS,
         )
         return "clicked"

@@ -418,7 +418,6 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
                     allow_probe = (
                         not battle_result_seen
                         and unequipped_probe_timer.reached()
-                        and not self._is_battle_prepare_page()
                         and not self.appear(AUTO_FIGHT_EXIST)
                         and not self.appear(OPPONENT)
                     )

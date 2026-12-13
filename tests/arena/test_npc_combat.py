@@ -324,13 +324,20 @@ class ArenaUnequippedHeroPopupTests(unittest.TestCase):
             ['是否使用天空石补充旗帜？'],
             ['前往商店购买旗帜'],
             ['消耗钻石补充体力'],
+            ['消耗红宝石补充旗帜'],
+            ['使用紅寶石購買旗幟'],
             ['使用生命之叶补充'],
             ['使用友情点数购买'],
             ['競技場旗幟不足，要使用天空石購買嗎？'],
             ['Not enough flags. Buy with 30 Skystones?'],
             ['Refill Arena Flags from Shop using Diamonds'],
+            ['Spend 30 Ruby to continue'],
+            ['Spend 30 Rubies to continue'],
+            ['Use 30 Gems to refill'],
             # Adversarial mixed text must still be rejected by spending exclusion.
             ['存在未佩戴装备的英雄，消耗天空石购买'],
+            ['未配戴装备的英雄', '红宝石'],
+            ['Hero with unequipped gear', 'gem'],
             ['未配戴装备', '商店', '补充'],
         )
         for texts in spending_cases:
@@ -539,4 +546,77 @@ class ArenaUnequippedHeroPopupTests(unittest.TestCase):
             len(replay.clicks('ARENA_UNEQUIPPED_POPUP_DONT_SHOW')),
             replay.task.ARENA_UNEQUIPPED_POPUP_MAX_CLICKS,
         )
+        self.assertEqual(replay.clicks('POPUP_CANCEL'), [])
+
+    def test_arena_three_button_popup_over_visible_prepare_controls_still_probes_and_clicks_dont_show(self):
+        # Under the dimmed modal overlay, BATTLE_START and FAST_BATTLE_ON stay
+        # luma-matchable underneath; the probe must still fire and never click
+        # BATTLE_START behind the popup.
+        popup_boxes = [
+            self.ocr_box('未配戴装备的英雄', (513, 137, 769, 172)),
+            self.ocr_box('队伍内包含未配戴装备的英雄。', (440, 260, 840, 290)),
+            self.ocr_box('点击不再显示按钮，今日内将不再显示弹窗，并开始战斗。', (360, 360, 920, 395)),
+            self.ocr_box('取消', (390, 540, 460, 570)),
+            self.ocr_box('确认', (604, 540, 674, 572)),
+            self.ocr_box('不再显示', (815, 540, 895, 572)),
+        ]
+        prepare = scene('BATTLE_START', 'FAST_BATTLE_ON')
+        popup_with_prepare_underneath = scene(
+            'BATTLE_START', 'FAST_BATTLE_ON',
+            ocr_boxes=popup_boxes,
+            seconds=1.1,
+        )
+        replay = self._wire_popup_replay([
+            prepare,
+            prepare,
+            popup_with_prepare_underneath,
+            scene('FAST_BATTLE_RESULT_CONFIRM'),
+            scene(home_ready=True),
+        ], ignore_popup=True)
+        self.assertEqual(replay.task._npc_combat_once(True), 'completed')
+        self.assertEqual(replay.clicks('BATTLE_START'), [1])
+        self.assertEqual(replay.clicks('ARENA_UNEQUIPPED_POPUP_DONT_SHOW'), [2])
+        self.assertEqual(replay.clicks('POPUP_CANCEL'), [])
+
+    def test_arena_unequipped_popup_shared_throttle_blocks_rapid_candidate_switch(self):
+        # Within 1.0s, OCR jitter switching candidate target from 不再显示 to
+        # POPUP_CONFIRM (template) must share the same throttle key and wait
+        # instead of double-clicking immediately.
+        dont_show_boxes = [
+            self.ocr_box('未配戴装备的英雄', (513, 137, 769, 172)),
+            self.ocr_box('不再显示', (815, 540, 895, 572)),
+        ]
+        confirm_only_boxes = [
+            self.ocr_box('未配戴装备的英雄', (513, 137, 769, 172)),
+            self.ocr_box('确认', (725, 460, 775, 488)),
+        ]
+        prepare = scene('BATTLE_START', 'FAST_BATTLE_ON')
+        frame_dont_show = scene(
+            'POPUP_CANCEL', 'POPUP_CONFIRM',
+            ocr_boxes=dont_show_boxes,
+            seconds=0.5,
+        )
+        frame_jitter_confirm = scene(
+            'POPUP_CANCEL', 'POPUP_CONFIRM',
+            ocr_boxes=confirm_only_boxes,
+            seconds=0.4,
+        )
+        frame_after_interval = scene(
+            'POPUP_CANCEL', 'POPUP_CONFIRM',
+            ocr_boxes=confirm_only_boxes,
+            seconds=0.7,
+        )
+        replay = self._wire_popup_replay([
+            prepare,
+            prepare,
+            frame_dont_show,       # clicks ARENA_UNEQUIPPED_POPUP_DONT_SHOW
+            frame_jitter_confirm,  # +0.4s (< 1.0s): POPUP_CONFIRM candidate must wait
+            frame_after_interval,  # +1.1s (>= 1.0s): shared interval elapsed -> clicks POPUP_CONFIRM
+            scene('FAST_BATTLE_RESULT_CONFIRM'),
+            scene(home_ready=True),
+        ], ignore_popup=True)
+        self.assertEqual(replay.task._npc_combat_once(True), 'completed')
+        self.assertEqual(replay.clicks('ARENA_UNEQUIPPED_POPUP_DONT_SHOW'), [2])
+        self.assertEqual(replay.clicks('POPUP_CONFIRM'), [4])
+        self.assertEqual(replay.clicks('ARENA_UNEQUIPPED_POPUP_CONFIRM'), [])
         self.assertEqual(replay.clicks('POPUP_CANCEL'), [])
