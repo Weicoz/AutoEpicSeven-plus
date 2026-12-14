@@ -319,9 +319,13 @@ class AzurLaneConfig(ConfigUpdater, ManualConfig, GeneratedConfig, ConfigWatcher
                 if isinstance(next_run, datetime) and next_run > limit:
                     deep_set(self.data, keys=f"{task}.Scheduler.NextRun", value=now)
 
-        # Sanctuary monthly may delay to the next month reset, so clamp obviously
-        # stale future timestamps when old configs are loaded into newer schemas.
-        limit_next_run(['SanctuaryMonthly'], limit=now + timedelta(days=40, seconds=-1))
+        # Monthly / seasonal tasks may delay to the next month or biweekly
+        # season reset, so clamp obviously stale future timestamps when old
+        # configs are loaded into newer schemas.
+        limit_next_run(
+            ['SanctuaryMonthly', 'AutomatonTower', 'HallOfTrials'],
+            limit=now + timedelta(days=40, seconds=-1),
+        )
         limit_next_run(self.args.keys(), limit=now + timedelta(hours=24, seconds=-1))
 
     def override(self, **kwargs):

@@ -75,6 +75,18 @@ AUTOMATON_TOWER_CLEAR = ButtonWrapper(
     ),
     global_en=None,
 )
+AUTOMATON_TOWER_CLEAR_RETURN = ButtonWrapper(
+    name='AUTOMATON_TOWER_CLEAR_RETURN',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/automaton_tower/AUTOMATON_TOWER_CLEAR_RETURN.png',
+        area=(40, 640, 210, 682),
+        search=(20, 620, 230, 702),
+        color=(72, 57, 44),
+        button=(32, 632, 255, 688),
+    ),
+    global_en=None,
+)
 AUTOMATON_TOWER_DEVICE_CONFIRM = ButtonWrapper(
     name='AUTOMATON_TOWER_DEVICE_CONFIRM',
     cn=Button(

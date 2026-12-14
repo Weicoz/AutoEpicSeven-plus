@@ -104,7 +104,12 @@ class ActivityConfigReloadTests(unittest.TestCase):
 
         with self.memory_config() as config:
             now = datetime.now().replace(microsecond=0)
-            for task, valid_days, stale_days in (("SecretShop", 0.5, 2), ("SanctuaryMonthly", 35, 41)):
+            for task, valid_days, stale_days in (
+                ("SecretShop", 0.5, 2),
+                ("SanctuaryMonthly", 35, 41),
+                ("AutomatonTower", 17, 41),
+                ("HallOfTrials", 17, 41),
+            ):
                 with self.subTest(task=task):
                     valid = now + timedelta(days=valid_days)
                     deep_set(config.data, f"{task}.Scheduler.NextRun", valid)

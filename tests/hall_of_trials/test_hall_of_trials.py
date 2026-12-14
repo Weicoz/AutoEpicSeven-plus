@@ -799,6 +799,115 @@ class HallOfTrialsStateMachineTests(unittest.TestCase):
                 [(0, "HALL_OF_TRIALS_BATTLE_START"), (4, "HALL_OF_TRIALS_RESULT_CONFIRM")],
             )
 
+    def test_scheduler_preserves_17_day_next_run_without_hot_loop(self) -> None:
+        from datetime import timedelta
+        from tempfile import TemporaryDirectory
+
+        from module.config.config import AzurLaneConfig, name_to_function
+        from module.config.config_updater import ConfigUpdater
+        from module.config.deep import deep_set
+
+        template = json.loads((ROOT / "config/template.json").read_text(encoding="utf-8"))
+        soon = (datetime.now() + timedelta(hours=1)).replace(microsecond=0)
+        for name in list(template.keys()):
+            if isinstance(template[name], dict) and "Scheduler" in template[name]:
+                deep_set(template, f"{name}.Scheduler.Enable", name == "HallOfTrials")
+                if name != "HallOfTrials":
+                    deep_set(template, f"{name}.Scheduler.NextRun", str(soon))
+        with TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "hall_sched.json"
+            cfg_path.write_text(json.dumps(template, ensure_ascii=False, indent=2), encoding="utf-8")
+            cfg = AzurLaneConfig("template-hall-sched-offline")
+
+            def _read(*args, **kwargs):
+                return ConfigUpdater().config_update(json.loads(cfg_path.read_text(encoding="utf-8")))
+
+            def _write(name, data):
+                cfg_path.write_text(json.dumps(data, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+
+            with (
+                patch.object(cfg, "read_file", side_effect=_read),
+                patch.object(cfg, "write_file", side_effect=_write),
+                patch.object(AzurLaneConfig, "is_hoarding_task", False),
+            ):
+                cfg.load()
+                cfg.task = name_to_function("HallOfTrials")
+                cfg.bind(cfg.task)
+                target = (datetime.now() + timedelta(days=17)).replace(microsecond=0)
+                cfg.task_delay(target=target)
+
+                for _ in range(3):
+                    cfg.update()
+                    nxt = cfg.get_next()
+                    self.assertNotIn("HallOfTrials", [t.command for t in cfg.pending_task])
+                    self.assertIn("HallOfTrials", [t.command for t in cfg.waiting_task])
+                    self.assertNotEqual(nxt.command, "HallOfTrials" if cfg.pending_task else "")
+                    self.assertEqual(cfg.cross_get("HallOfTrials.Scheduler.NextRun"), target)
+
+                # Stale >40d future timestamp is still clamped to now.
+                deep_set(cfg.data, "HallOfTrials.Scheduler.NextRun", datetime.now() + timedelta(days=41))
+                cfg.config_override()
+                self.assertLessEqual(cfg.cross_get("HallOfTrials.Scheduler.NextRun"), datetime.now())
+
+    def test_return_to_main_waits_on_dimmed_loading_spinner_and_caps_back_clicks(self) -> None:
+        from tasks.base.assets.assets_base_page import BACK
+
+        bright_back = _compose(
+            "assets/global_cn/hall_of_trials/HALL_OF_TRIALS_CHECK.png",
+            BACK.buttons[0].file,
+        )
+        dimmed_spinner = (bright_back.astype(np.float32) * 0.45).astype(np.uint8)
+        self.assertTrue(BACK.match_template(dimmed_spinner))
+        self.assertFalse(BACK.match_template_color(dimmed_spinner, threshold=45))
+        self.assertTrue(BACK.match_template_color(bright_back, threshold=45))
+
+        # 1. Dimmed loading-spinner frames do NOT trigger BACK spam; bright frame clicks once -> main.
+        with ControlledClock() as clock:
+            replay = HallReplay(
+                [
+                    (dimmed_spinner, 1.0),
+                    (dimmed_spinner, 1.0),
+                    (dimmed_spinner, 1.0),
+                    (bright_back, 1.0),
+                    (np.zeros((720, 1280, 3), dtype=np.uint8), 1.0),
+                ],
+                clock,
+            )
+            task = replay.task
+            del task.__dict__["_return_to_main"]
+            task.is_in_main = lambda interval=0: replay.index >= 4
+            self.assertTrue(task._return_to_main())
+            self.assertEqual(replay.actions, [(3, "BACK")])
+
+        # 2. Permanently stuck bright BACK stops at RETURN_MAX_BACK_CLICKS and immutable 30s timeout.
+        with ControlledClock() as clock:
+            replay2 = HallReplay([(bright_back, 2.5) for _ in range(16)], clock)
+            task2 = replay2.task
+            del task2.__dict__["_return_to_main"]
+            task2.is_in_main = lambda interval=0: False
+            self.assertFalse(task2._return_to_main())
+            back_count = [n for _, n in replay2.actions].count("BACK")
+            self.assertLessEqual(back_count, task2.RETURN_MAX_BACK_CLICKS)
+
+    def test_p2b_dark_non_battle_frame_does_not_clear_stuck_record(self) -> None:
+        # Dark navy backdrop (similar to Result screen) must NOT satisfy color-checked AUTO_COMBAT_EXIST.
+        dark_backdrop = np.full((720, 1280, 3), (14, 24, 46), dtype=np.uint8)
+        with ControlledClock() as clock:
+            replay = HallReplay(
+                [
+                    (_hall_prepare_canvas(), 0.5),
+                    (dark_backdrop, 0.5),
+                    (_hall_main_ranked_canvas(), 0.5),
+                ],
+                clock,
+            )
+            task = replay.task
+            stuck_clears = []
+            task.device.stuck_record_clear = lambda: stuck_clears.append(replay.index)
+            with patch.object(task, "_detect_ocr_boxes", return_value=[]):
+                self.assertEqual(task._run_battle(skip_first_screenshot=True), "settled")
+            self.assertNotIn(1, stuck_clears)
+
 
 if __name__ == "__main__":
     unittest.main()

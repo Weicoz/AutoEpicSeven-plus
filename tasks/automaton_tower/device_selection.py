@@ -15,6 +15,7 @@ from module.ocr.ocr import Ocr
 from tasks.automaton_tower.assets.assets_automaton_tower import (
     AUTOMATON_TOWER_CLEAR,
     AUTOMATON_TOWER_DEVICE_CONFIRM,
+    AUTOMATON_TOWER_NEXT_FLOOR,
 )
 from tasks.automaton_tower.assets.assets_automaton_tower_device import (
     DEVICE_LEFT_SELECTED,
@@ -158,8 +159,11 @@ class DeviceSelector:
             return "floor_list"
         if task._is_prepare_page():
             return "prepare"
-        if task.appear(AUTOMATON_TOWER_CLEAR, interval=0) or task.appear(
-            COMBAT_RESULT_CLEAR, interval=0
+        if (
+            task.appear(AUTOMATON_TOWER_CLEAR, interval=0)
+            or task.appear(COMBAT_RESULT_CLEAR, interval=0)
+            or task.appear(AUTOMATON_TOWER_NEXT_FLOOR, interval=0)
+            or task._settlement_state() is not None
         ):
             return "clear"
         return None

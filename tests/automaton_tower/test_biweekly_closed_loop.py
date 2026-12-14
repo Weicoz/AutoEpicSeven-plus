@@ -19,6 +19,7 @@ server.set_lang("global_cn")
 from tasks.automaton_tower.assets.assets_automaton_tower import (
     AUTOMATON_TOWER_CHECK,
     AUTOMATON_TOWER_CLEAR,
+    AUTOMATON_TOWER_CLEAR_RETURN,
     AUTOMATON_TOWER_DEVICE_CONFIRM,
     AUTOMATON_TOWER_DEVICE_DIALOG,
     AUTOMATON_TOWER_ENTER,
@@ -528,6 +529,139 @@ class AutomatonTowerBiweeklyClosedLoopTests(unittest.TestCase):
                 device = catalog.resolve(raw_name)
                 self.assertEqual(device.id, expected_id)
                 self.assertEqual(device.max_level, expected_max)
+
+    def test_scheduler_preserves_17_day_next_run_without_hot_loop(self) -> None:
+        from datetime import timedelta
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from module.config.config import AzurLaneConfig, name_to_function
+        from module.config.config_updater import ConfigUpdater
+        from module.config.deep import deep_set
+
+        template = json.loads((ROOT / "config/template.json").read_text(encoding="utf-8"))
+        soon = (datetime.now() + timedelta(hours=1)).replace(microsecond=0)
+        for name in list(template.keys()):
+            if isinstance(template[name], dict) and "Scheduler" in template[name]:
+                deep_set(template, f"{name}.Scheduler.Enable", name == "AutomatonTower")
+                if name != "AutomatonTower":
+                    deep_set(template, f"{name}.Scheduler.NextRun", str(soon))
+        with TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "tower_sched.json"
+            cfg_path.write_text(json.dumps(template, ensure_ascii=False, indent=2), encoding="utf-8")
+            cfg = AzurLaneConfig("template-tower-sched-offline")
+
+            def _read(*args, **kwargs):
+                return ConfigUpdater().config_update(json.loads(cfg_path.read_text(encoding="utf-8")))
+
+            def _write(name, data):
+                cfg_path.write_text(json.dumps(data, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+
+            with (
+                patch.object(cfg, "read_file", side_effect=_read),
+                patch.object(cfg, "write_file", side_effect=_write),
+                patch.object(AzurLaneConfig, "is_hoarding_task", False),
+            ):
+                cfg.load()
+                cfg.task = name_to_function("AutomatonTower")
+                cfg.bind(cfg.task)
+                target = (datetime.now() + timedelta(days=17)).replace(microsecond=0)
+                cfg.task_delay(target=target)
+
+                for _ in range(3):
+                    cfg.update()
+                    nxt = cfg.get_next()
+                    self.assertNotIn("AutomatonTower", [t.command for t in cfg.pending_task])
+                    self.assertIn("AutomatonTower", [t.command for t in cfg.waiting_task])
+                    self.assertNotEqual(nxt.command, "AutomatonTower" if cfg.pending_task else "")
+                    self.assertEqual(cfg.cross_get("AutomatonTower.Scheduler.NextRun"), target)
+
+    def test_battle_start_unresponsive_caps_attempts_and_clear_return_exits_cleanly(self) -> None:
+        # 1. Unresponsive AUTOMATON_TOWER_BATTLE_START stops at START_MAX_ATTEMPTS without GameTooManyClickError.
+        prep = _compose_canvas(
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_PREPARE_CHECK.png",
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_BATTLE_START.png",
+        )
+        with ControlledClock() as clock:
+            frames = [capture("custom:prep", 6.5) for _ in range(10)]
+            replay = _CustomTowerReplay(frames, clock, {"custom:prep": prep})
+            task = replay.task
+            task.stamina_settings = type("S", (), {"enabled": False})()
+            with patch.object(task, "_tower_stamina", return_value=100), patch.object(
+                task, "_floor_stamina", return_value=None
+            ):
+                self.assertEqual(task._run_battle(skip_first_screenshot=True), "failed")
+            self.assertEqual(task.exit_reason, "battle_start_failed")
+            self.assertEqual(
+                [n for _, n in replay.actions].count("AUTOMATON_TOWER_BATTLE_START"),
+                task.START_MAX_ATTEMPTS,
+            )
+
+        # 2. _return_to_main exits milestone Clear screen via AUTOMATON_TOWER_CLEAR_RETURN (no top-left BACK).
+        clear_screen = _compose_canvas(
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_CLEAR.png",
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_CLEAR_RETURN.png",
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_NEXT_FLOOR.png",
+        )
+        self.assertTrue(AUTOMATON_TOWER_CLEAR_RETURN.match_template_color(clear_screen, threshold=30))
+        with ControlledClock() as clock:
+            replay2 = _CustomTowerReplay(
+                [
+                    capture("custom:clear", 0.5),
+                    capture("custom:clear", 0.5),
+                    capture("custom:done", 0.5),
+                ],
+                clock,
+                {"custom:clear": clear_screen, "custom:done": np.zeros((720, 1280, 3), dtype=np.uint8)},
+            )
+            task2 = replay2.task
+            del task2.__dict__["ui_additional"]
+            task2.is_in_main = lambda interval=0: replay2.index >= 2
+            self.assertTrue(task2._return_to_main())
+            self.assertEqual([n for _, n in replay2.actions], ["AUTOMATON_TOWER_CLEAR_RETURN"])
+
+    def test_p2a_device_destinations_include_next_floor_and_settlement_and_p2b_no_dark_stuck_clear(self) -> None:
+        from tasks.automaton_tower.device_record import DeviceRecord
+        from tasks.automaton_tower.device_selection import DeviceSelector
+        from tasks.automaton_tower.policy import parse_profile
+        from tests.automaton_tower.test_device_profiles import profile_text, workspace
+
+        # P2-A: _select_first_device & DeviceSelector._destination accept NEXT_FLOOR and settlement states.
+        next_only = _compose_canvas("assets/global_cn/automaton_tower/AUTOMATON_TOWER_NEXT_FLOOR.png")
+        conquer_only = _compose_canvas("assets/global_cn/automaton_tower/settlement/TOWER_CONQUER.png")
+        for label, img in (("next_floor", next_only), ("settlement", conquer_only)):
+            with self.subTest(dest=label), ControlledClock() as clock:
+                replay = _CustomTowerReplay([capture("custom:dst", 0.5)], clock, {"custom:dst": img})
+                task = replay.task
+                del task.__dict__["ui_additional"]
+                self.assertTrue(task._select_first_device(skip_first_screenshot=True))
+                profile = parse_profile(profile_text())
+                selector = DeviceSelector(
+                    task,
+                    profile,
+                    DeviceRecord("test", "global_cn", profile.name, root=workspace()),
+                )
+                self.assertEqual(selector._destination(), "clear")
+
+        # P2-B: _run_battle must NOT call stuck_record_clear on dark non-battle Result screen.
+        dark_result = _compose_canvas(
+            "assets/global_cn/hall_of_trials/HALL_OF_TRIALS_RESULT_CHECK.png",
+            "assets/global_cn/hall_of_trials/HALL_OF_TRIALS_RESULT_CONFIRM.png",
+        )
+        bg_mask = ~np.any(dark_result > 0, axis=2)
+        dark_result[bg_mask] = np.array([14, 24, 46], dtype=np.uint8)
+        clear_exit = _compose_canvas("assets/global_cn/automaton_tower/AUTOMATON_TOWER_CLEAR.png")
+        with ControlledClock() as clock:
+            replay_dark = _CustomTowerReplay(
+                [capture("custom:dark", 0.5), capture("custom:clear", 0.5)],
+                clock,
+                {"custom:dark": dark_result, "custom:clear": clear_exit},
+            )
+            task_dark = replay_dark.task
+            stuck_clears = []
+            task_dark.device.stuck_record_clear = lambda: stuck_clears.append(1)
+            self.assertEqual(task_dark._run_battle(skip_first_screenshot=True), "clear")
+            self.assertEqual(stuck_clears, [])
 
 
 if __name__ == "__main__":

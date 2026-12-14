@@ -549,7 +549,10 @@ class HallOfTrials(HallOfTrialsEntry):
             speed_1x = self.match_template_color(AUTOMATON_TOWER_SPEED_1X, threshold=30)
             auto_state = detect_auto_combat_state(self.appear)
             in_battle_hud = (
-                speed_1x or speed_2x or auto_state is not None or self.appear(AUTO_COMBAT_EXIST, interval=0)
+                speed_1x
+                or speed_2x
+                or auto_state is not None
+                or self.match_template_color(AUTO_COMBAT_EXIST, threshold=30)
             )
             if in_battle_hud:
                 self.device.stuck_record_clear()
@@ -589,8 +592,11 @@ class HallOfTrials(HallOfTrialsEntry):
             if self.ui_additional() or self.handle_network_error():
                 continue
 
+    RETURN_MAX_BACK_CLICKS = 8
+
     def _return_to_main(self) -> bool:
-        timeout = Timer(30, count=90).start()
+        timeout = Timer(30).start()
+        back_clicks = 0
         while True:
             self.device.screenshot()
             if timeout.reached():
@@ -602,12 +608,13 @@ class HallOfTrials(HallOfTrialsEntry):
                 continue
             if self.is_in_main(interval=0):
                 return True
-            if self.ui_additional():
-                timeout.reset()
+            if self.ui_additional() or self.handle_network_error():
                 continue
-            if self.appear(BACK, interval=1):
+            if back_clicks < self.RETURN_MAX_BACK_CLICKS and self.match_template_color(
+                BACK, interval=2, threshold=45
+            ):
                 self.device.click(BACK)
-                timeout.reset()
+                back_clicks += 1
 
     def _schedule_next_run(self, *, season_done: bool) -> None:
         task_delay = getattr(self.config, "task_delay", None)

@@ -24,6 +24,7 @@ from tasks.automaton_tower.assets.assets_automaton_tower import (
     AUTOMATON_TOWER_CHECK,
     AUTOMATON_TOWER_CHOOSE_TEAM,
     AUTOMATON_TOWER_CLEAR,
+    AUTOMATON_TOWER_CLEAR_RETURN,
     AUTOMATON_TOWER_DEVICE_CONFIRM,
     AUTOMATON_TOWER_DEVICE_DIALOG,
     AUTOMATON_TOWER_ENTER,
@@ -127,6 +128,8 @@ class AutomatonTower(AutomatonTowerEntry):
 
     FLOOR_TIMEOUT_SECONDS = 45
     BATTLE_TIMEOUT_SECONDS = 900
+    START_MAX_ATTEMPTS = 5
+    RETURN_MAX_BACK_CLICKS = 8
     COMBAT_TOGGLE_INTERVAL_SECONDS = 2
     REFILL_TIMEOUT_SECONDS = 12
     STAMINA_CANCEL_TIMEOUT_SECONDS = 5
@@ -767,8 +770,11 @@ class AutomatonTower(AutomatonTowerEntry):
                         destination = "floor_list"
                     elif self._is_prepare_page():
                         destination = "prepare"
-                    elif self.appear(AUTOMATON_TOWER_CLEAR, interval=0) or self.appear(
-                        COMBAT_RESULT_CLEAR, interval=0
+                    elif (
+                        self.appear(AUTOMATON_TOWER_CLEAR, interval=0)
+                        or self.appear(COMBAT_RESULT_CLEAR, interval=0)
+                        or self.appear(AUTOMATON_TOWER_NEXT_FLOOR, interval=0)
+                        or self._settlement_state() is not None
                     ):
                         destination = "clear"
                     if destination is not None:
@@ -818,6 +824,7 @@ class AutomatonTower(AutomatonTowerEntry):
         """
         timeout = Timer(self.BATTLE_TIMEOUT_SECONDS, count=1800).start()
         start_requested = False
+        start_attempts = 0
         stamina_before = None
         refilled = False
         start_retry = Timer(6, count=0).clear()
@@ -840,6 +847,7 @@ class AutomatonTower(AutomatonTowerEntry):
                     return "stamina"
                 refilled = True
                 start_requested = False
+                start_attempts = 0
                 start_retry.clear()
                 self.interval_clear(AUTOMATON_TOWER_BATTLE_START, interval=1)
                 skip_first_screenshot = True
@@ -869,6 +877,13 @@ class AutomatonTower(AutomatonTowerEntry):
             if self._is_prepare_page() and (
                 not start_requested or start_retry.reached()
             ) and self.match_template_color(AUTOMATON_TOWER_BATTLE_START, interval=1, threshold=30):
+                if start_attempts >= self.START_MAX_ATTEMPTS:
+                    logger.warning(
+                        f"Automaton Tower: battle start not accepted after {start_attempts} attempts; "
+                        "check team/hero status"
+                    )
+                    self.exit_reason = "battle_start_failed"
+                    return "failed"
                 current = self._tower_stamina()
                 stamina_before = self._floor_stamina(current)
                 if stamina_before is not None:
@@ -888,9 +903,11 @@ class AutomatonTower(AutomatonTowerEntry):
                 else:
                     logger.info(f"Automaton Tower: stamina={current}, floor cost or estimate unavailable")
                 self.device.click(AUTOMATON_TOWER_BATTLE_START)
+                if start_attempts == 0:
+                    timeout.reset()
                 start_requested = True
+                start_attempts += 1
                 start_retry.reset()
-                timeout.reset()
                 continue
 
             # In-battle speed is separate from dungeon's instant fast combat.
@@ -913,8 +930,9 @@ class AutomatonTower(AutomatonTowerEntry):
             # Unknown animation frames keep the existing guard and deadline.
             if (
                 speed_1x or speed_2x or auto_state is not None
-                or self.appear(AUTO_COMBAT_EXIST, interval=0)
+                or self.match_template_color(AUTO_COMBAT_EXIST, threshold=30)
             ):
+                start_attempts = 0
                 self.device.stuck_record_clear()
 
             if not speed_2x and speed_1x and speed_retry.reached():
@@ -1058,7 +1076,8 @@ class AutomatonTower(AutomatonTowerEntry):
 
     def _return_to_main(self) -> bool:
         """Leave tower-local pages and confirm the main page."""
-        timeout = Timer(30, count=90).start()
+        timeout = Timer(30).start()
+        back_clicks = 0
         while 1:
             self.device.screenshot()
             if timeout.reached():
@@ -1072,12 +1091,25 @@ class AutomatonTower(AutomatonTowerEntry):
                 continue
             if self.is_in_main(interval=0):
                 return True
-            if self._ui_additional_without_device() or self.handle_popup_confirm(interval=1):
-                timeout.reset()
+            if (
+                server.lang == "global_cn"
+                and back_clicks < self.RETURN_MAX_BACK_CLICKS
+                and self.match_template_color(AUTOMATON_TOWER_CLEAR_RETURN, interval=2, threshold=30)
+            ):
+                self.device.click(AUTOMATON_TOWER_CLEAR_RETURN)
+                back_clicks += 1
                 continue
-            if self.appear(BACK, interval=1):
+            if (
+                self._ui_additional_without_device()
+                or self.handle_popup_confirm(interval=1)
+                or self.handle_network_error()
+            ):
+                continue
+            if back_clicks < self.RETURN_MAX_BACK_CLICKS and self.match_template_color(
+                BACK, interval=2, threshold=45
+            ):
                 self.device.click(BACK)
-                timeout.reset()
+                back_clicks += 1
 
     def run(self) -> bool:
         """Run all unlocked tower floors in this manual session."""
