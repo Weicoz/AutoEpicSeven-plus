@@ -112,6 +112,7 @@ class Pets(UI):
     def _adopt_one_free(self, skip_first_screenshot=False) -> bool:
         logger.info("Adopt one free")
         timeout = Timer(10, count=20).start()
+        clicked = False
         while 1:
             if skip_first_screenshot:
                 skip_first_screenshot = False
@@ -123,6 +124,14 @@ class Pets(UI):
                 return False
 
             in_adoption = self.appear(ADOPTION_CHECK)
+            if clicked and (
+                not in_adoption
+                or self.appear(ADOPTION_RESULT)
+                or self.appear(PETS_PACK_FULL)
+                or not self.appear(ADOPTION_ONE_FREE)
+            ):
+                return True
+
             if in_adoption and self.appear(ADOPTION_FREE_UNAVAILABLE):
                 logger.info("Free adoption already used today, skip")
                 self._no_free = True
@@ -138,7 +147,9 @@ class Pets(UI):
                         self._pack_full_checked = True
 
             if self.appear_then_click(ADOPTION_ONE_FREE, interval=1):
-                return True
+                clicked = True
+                timeout.reset()
+                continue
 
             if not in_adoption:
                 if self.ui_additional():
@@ -175,14 +186,16 @@ class Pets(UI):
                 )
                 raise RequestHumanTakeover
 
-            # test if interval sets to 0
+            # Only dismiss trailing overlays after the adoption dialog is gone
+            # or a result was captured, preventing an early X close from
+            # silently skipping today's free adoption.
             if close_need > 0:
                 if self.handle_ad_buff_x_close(interval=0):
                     close_need -= 1
                     timeout.reset()
                 continue
 
-            if self.handle_ad_buff_x_close(interval=0):
+            if (result_saved or not self.appear(ADOPTION_CHECK)) and self.handle_ad_buff_x_close(interval=0):
                 timeout.reset()
                 continue
 
@@ -206,7 +219,7 @@ class Pets(UI):
         self._precheck_pack_full_on_pets()
         if not self._enter_adoption(skip_first_screenshot=True):
             return False
-        if not self._adopt_one_free(skip_first_screenshot=True):
+        if not self._adopt_one_free(skip_first_screenshot=False):
             if self._no_free:
                 self.ui_goto(page_pets)
                 self.config.task_delay(server_update=True)

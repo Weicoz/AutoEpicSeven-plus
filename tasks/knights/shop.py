@@ -43,7 +43,7 @@ from tasks.store.assets.assets_store_actions import (
 )
 from tasks.store.purchase import (
     normalize_config_purchase_quantity, plan_purchase_selection,
-    PurchaseCounterPreset, ocr_purchase_counter,
+    PurchaseCounterPreset, ocr_purchase_counter, ocr_remaining_buy_times,
     resolve_ocr_lang, resolve_period_purchase_quantity,
 )
 
@@ -146,6 +146,9 @@ class PurchaseAttempt:
     # selection/stock evidence, whose tuple has a different meaning. Reset
     # on any intervening page, overlay, or unrecognized final-dialog frame.
     final_evidence: bool | None = None
+    # True when a single-purchase confirmation dialog buys 1 unit out of a
+    # higher period target (e.g. GoldTransmitStone 2/2 -> 1/2 -> 0/2).
+    step_capped: bool = False
 
 
 class KnightsShopMixin:
@@ -158,6 +161,8 @@ class KnightsShopMixin:
     QUANTITY_BATCH_CLICK_INTERVAL = (0.2, 0.3)
     QUANTITY_CLICK_INTERVAL_SECONDS = 0.8
     QUANTITY_POST_CLICK_SETTLE_SECONDS = 0.6
+    SINGLE_POPUP_REMAINING_AREA = (635, 376, 865, 408)
+    SINGLE_POPUP_PRICE_AREA = (655, 492, 790, 528)
 
     def _shop_record_context(self):
         package = getattr(self.config, 'Emulator_PackageName', '')
@@ -358,11 +363,35 @@ class KnightsShopMixin:
                 self.device.image, self.config,
                 PurchaseCounterPreset('GuildShopQuantity', OCR_BUY_TIMES.area),
             )
-        else:
-            current, total = 1, 1
-        if not 1 <= current <= total or total != attempt.before:
+            if not 1 <= current <= total or total != attempt.before:
+                return None
+            return current, total
+
+        if attempt.before == 1:
+            return 1, 1
+
+        # Some multi-stock guild items (e.g. GoldTransmitStone 2/2) open a
+        # single-purchase confirmation dialog with no quantity slider, showing
+        # "剩余可购买次数：N次" and the unit price on the green confirm button.
+        # Validate stock bounds, active green button color, remaining-count OCR,
+        # and exact unit price before authorizing a single-unit confirmation.
+        if not 1 < attempt.before <= attempt.item.limit:
             return None
-        return current, total
+        if self.appear(BUY_CONFIRM_MULTI):
+            return None
+        if not confirm.match_template_color(self.device.image, threshold=30):
+            return None
+        remaining = ocr_remaining_buy_times(
+            self.device.image,
+            self.config,
+            PurchaseCounterPreset('GuildShopSingleRemaining', self.SINGLE_POPUP_REMAINING_AREA),
+        )
+        if remaining != attempt.before:
+            return None
+        price = parse_amount(self._text(self.SINGLE_POPUP_PRICE_AREA, 'GuildShopSinglePrice'))
+        if price != attempt.item.price:
+            return None
+        return 1, attempt.before
 
     def _final_popup_evidence(self, attempt):
         """Recognize the final stage of this run's validated selection."""
@@ -524,8 +553,9 @@ class KnightsShopMixin:
                     evidence = self._popup_evidence(attempt, confirm, multi)
                     if evidence is not None:
                         current, total = evidence
-                        selection = plan_purchase_selection('target', (current, total - current, total), attempt.quantity)
-                        if selection.action != 'none':
+                        desired_for_popup = attempt.quantity if multi else 1
+                        selection = plan_purchase_selection('target', (current, total - current, total), desired_for_popup)
+                        if multi and selection.action != 'none':
                             controls = {'min': BUY_MIN, 'max': BUY_MAX, 'plus': BUY_TIMES_PLUS, 'minus': BUY_TIMES_MINUS}
                             button = controls[selection.action]
                             if attempt.evidence == evidence and self.appear(button):
@@ -549,6 +579,9 @@ class KnightsShopMixin:
                             # old selection frames must never send it again.
                             # Neither confirmation alone proves payment. Only
                             # stock reduction can complete the attempt.
+                            if not multi and attempt.quantity > 1:
+                                attempt.quantity = 1
+                                attempt.step_capped = True
                             self.device.click(confirm)
                             attempt.confirmed = True
                             # This only authorizes a later reverse search,
@@ -631,9 +664,12 @@ class KnightsShopMixin:
                                 if card.remaining == expected:
                                     evidence = (card.remaining,)
                                     if attempt.evidence == evidence:
+                                        purchased_total = attempt.item.limit - expected
                                         logger.info(f'Knights shop: {attempt.item.option} purchased {attempt.quantity}, remaining={expected}')
-                                        self._record_shop_purchase(attempt.item, attempt.item.limit - expected, checked_at)
-                                        pending.pop(attempt.item.option)
+                                        self._record_shop_purchase(attempt.item, purchased_total, checked_at)
+                                        _, target = pending[attempt.item.option]
+                                        if not attempt.step_capped or purchased_total >= target:
+                                            pending.pop(attempt.item.option)
                                         attempt = None
                                         previous = None
                                         # Continue towards the tail first. If

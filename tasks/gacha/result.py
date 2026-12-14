@@ -25,7 +25,6 @@ from tasks.gacha.assets.assets_gacha import (
     OCR_REMAINING_GACHA_TIMES,
 )
 
-
 TEN_PULL_CARD_ASSETS = (
     GACHA_10_1,
     GACHA_10_2,
@@ -56,7 +55,23 @@ class TenPullResultCollector:
     MAX_WAIT_SECONDS = 5
     MAX_WAIT_FRAMES = 5
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        clean_confirm_frames: int | None = None,
+        clean_confirm_seconds: float = 0.0,
+    ) -> None:
+        self.clean_confirm_frames = (
+            self.CLEAN_CONFIRM_FRAMES
+            if clean_confirm_frames is None
+            else max(1, int(clean_confirm_frames))
+        )
+        self.clean_confirm_seconds = max(0.0, float(clean_confirm_seconds))
+        self.clean_timer = (
+            Timer(self.clean_confirm_seconds, count=0)
+            if self.clean_confirm_seconds > 0
+            else None
+        )
         self.timeout = Timer(
             self.MAX_WAIT_SECONDS,
             count=self.MAX_WAIT_FRAMES,
@@ -92,10 +107,18 @@ class TenPullResultCollector:
         )
         if all(clean):
             self.clean_frames += 1
+            if self.clean_timer is not None and not self.clean_timer.started():
+                self.clean_timer.start()
         else:
             self.clean_frames = 0
+            if self.clean_timer is not None:
+                self.clean_timer.clear()
 
-        if self.clean_frames >= self.CLEAN_CONFIRM_FRAMES:
+        dwell_reached = (
+            self.clean_timer is None
+            or (self.clean_timer.started() and self.clean_timer.current_time() >= self.clean_confirm_seconds)
+        )
+        if self.clean_frames >= self.clean_confirm_frames and dwell_reached:
             self.ready = True
             logger.info("Ten-pull auto-transmit animation finished")
         elif self.timeout.reached():

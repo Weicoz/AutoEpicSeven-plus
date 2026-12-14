@@ -52,6 +52,7 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
     ARENA_NPC_FAST_TIMES_SIGNAL_MIN_PIXELS = 25
     ARENA_NPC_FAST_TIMES_SIGNAL_LUMA = 140
     ARENA_NPC_FAST_TIMES_CACHE_RECHECK_FLOOR = 2
+    ARENA_NPC_FAST_OFF_TOGGLE_MAX_ATTEMPTS = 3
 
     ARENA_NPC_STAGE_SEEK = "seek_npc_lane"
     ARENA_NPC_STAGE_SELECT = "select_opponent"
@@ -96,6 +97,7 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
         Returns:
             bool: True when fast-battle state already matches `enabled`.
         """
+        self._arena_fast_toggle_clicked = False
         if self.appear(FAST_BATTLE_LOCKED):
             # Locked means fast battle is unavailable today and cannot be toggled on.
             return not enabled
@@ -106,6 +108,7 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
             if self.appear_then_click(
                 FAST_BATTLE_OFF, interval=self.ARENA_NPC_FAST_TOGGLE_INTERVAL_SECONDS
             ):
+                self._arena_fast_toggle_clicked = True
                 logger.info("Arena NPC: enable fast battle")
             return False
 
@@ -114,6 +117,7 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
         if self.appear_then_click(
             FAST_BATTLE_ON, interval=self.ARENA_NPC_FAST_TOGGLE_INTERVAL_SECONDS
         ):
+            self._arena_fast_toggle_clicked = True
             logger.info("Arena NPC: disable fast battle")
         return False
 
@@ -155,6 +159,27 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
         return int(np.count_nonzero(luma > cls.ARENA_NPC_FAST_TIMES_SIGNAL_LUMA)) >= (
             cls.ARENA_NPC_FAST_TIMES_SIGNAL_MIN_PIXELS
         )
+
+    def _clear_fast_battle_times_cache(self) -> None:
+        self._arena_fast_times_remaining = None
+        self._arena_fast_times_total = 0
+
+    def _record_fast_battle_times(self, remaining: int, total: int) -> bool:
+        """Validate and cache a live FastBattleTimes reading.
+
+        Reject noisy readings such as 11/10 where remaining exceeds total so
+        corrupt OCR can never poison multi-round fast-battle caching.
+        """
+        if total <= 0 or not (0 <= remaining <= total):
+            if total > 0:
+                logger.warning(
+                    f"Fast battle times OCR out of range: {remaining}/{total}"
+                )
+            self._clear_fast_battle_times_cache()
+            return False
+        self._arena_fast_times_remaining = remaining
+        self._arena_fast_times_total = total
+        return True
 
     def _ocr_fast_battle_times(self) -> tuple[int, int, int]:
         ocr = OcrFastBattleTimes(
@@ -216,6 +241,8 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
         fast_battle_effective = bool(use_fast_battle)
         fast_times_checked = False
         fast_times_off_attempted = False
+        fast_times_off_ocr_ran = False
+        fast_off_toggle_clicks = 0
         self._arena_last_round_used_fast = False
         auto_fight_clicks = 0
         auto_fight_checked = False
@@ -408,11 +435,13 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
 
                 if fast_battle_effective and (not fast_times_checked):
                     if self.appear(FAST_BATTLE_ON):
+                        fast_off_toggle_clicks = 0
                         cached_remaining = getattr(self, "_arena_fast_times_remaining", None)
                         cached_total = getattr(self, "_arena_fast_times_total", 0)
                         if (
                             cached_remaining is not None
                             and cached_total > 0
+                            and 0 <= cached_remaining <= cached_total
                             and cached_remaining > self.ARENA_NPC_FAST_TIMES_CACHE_RECHECK_FLOOR
                         ):
                             logger.attr(
@@ -423,22 +452,18 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
                         else:
                             remaining, _, total = self._ocr_fast_battle_times()
                             fast_times_checked = True
-                            if total > 0:
-                                self._arena_fast_times_remaining = remaining
-                                self._arena_fast_times_total = total
-                                if remaining <= 0:
-                                    logger.info(
-                                        "Arena NPC: fast battle exhausted by OCR, fallback to normal battle"
-                                    )
-                                    fast_battle_effective = False
+                            if self._record_fast_battle_times(remaining, total) and remaining <= 0:
+                                logger.info(
+                                    "Arena NPC: fast battle exhausted by OCR, fallback to normal battle"
+                                )
+                                fast_battle_effective = False
                     elif self.appear(FAST_BATTLE_OFF) and not fast_times_off_attempted:
                         fast_times_off_attempted = True
                         if self._fast_battle_times_has_signal(self.device.image):
+                            fast_times_off_ocr_ran = True
                             remaining, _, total = self._ocr_fast_battle_times()
-                            if total > 0:
+                            if self._record_fast_battle_times(remaining, total):
                                 fast_times_checked = True
-                                self._arena_fast_times_remaining = remaining
-                                self._arena_fast_times_total = total
                                 if remaining <= 0:
                                     logger.info(
                                         "Arena NPC: fast battle exhausted by OCR, fallback to normal battle"
@@ -449,7 +474,25 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
                                 "Arena NPC: fast battle counter hidden while toggle is off, skip pre-toggle OCR"
                             )
 
+                if (
+                    fast_battle_effective
+                    and self.appear(FAST_BATTLE_OFF)
+                    and fast_off_toggle_clicks >= self.ARENA_NPC_FAST_OFF_TOGGLE_MAX_ATTEMPTS
+                ):
+                    if not fast_times_off_ocr_ran:
+                        fast_times_off_ocr_ran = True
+                        remaining, _, total = self._ocr_fast_battle_times()
+                        self._record_fast_battle_times(remaining, total)
+                    logger.warning(
+                        f"Arena NPC: FAST_BATTLE_OFF persisted after {fast_off_toggle_clicks} "
+                        "toggle attempts, fallback to normal battle"
+                    )
+                    fast_battle_effective = False
+                    fast_times_checked = True
+
                 if not self._ensure_fast_battle_state(fast_battle_effective):
+                    if fast_battle_effective and getattr(self, "_arena_fast_toggle_clicked", False):
+                        fast_off_toggle_clicks += 1
                     timeout.reset()
                     continue
 
@@ -521,6 +564,11 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
                     logger.warning(
                         "Arena NPC: popup cancel after battle start but arena flag is still unknown/non-zero"
                     )
+                    self._clear_fast_battle_times_cache()
+                    fast_times_checked = False
+                    fast_times_off_attempted = False
+                    fast_times_off_ocr_ran = False
+                    fast_off_toggle_clicks = 0
                     stage = self.ARENA_NPC_STAGE_PREPARE
                     timeout.reset()
                     continue
@@ -596,14 +644,37 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
                     and battle_start_grace_timer.reached()
                     and battle_start_pending_timer.reached()
                     and self._is_battle_prepare_page()
-                    and self._npc_click_battle_start()
                 ):
-                    logger.info("Arena NPC: battle start pending timeout, retry start")
-                    unequipped_popup_clicks = 0
-                    unequipped_probe_timer.reset()
-                    battle_start_pending_timer.reset()
-                    timeout.reset()
-                    continue
+                    self._clear_fast_battle_times_cache()
+                    fast_times_checked = False
+                    if fast_battle_effective:
+                        if self.appear(FAST_BATTLE_LOCKED):
+                            logger.info(
+                                "Arena NPC: fast battle locked on start retry, return to prepare"
+                            )
+                            fast_battle_effective = False
+                            fast_times_checked = True
+                            stage = self.ARENA_NPC_STAGE_PREPARE
+                            timeout.reset()
+                            continue
+                        if self.appear(FAST_BATTLE_ON):
+                            remaining, _, total = self._ocr_fast_battle_times()
+                            fast_times_checked = True
+                            if self._record_fast_battle_times(remaining, total) and remaining <= 0:
+                                logger.info(
+                                    "Arena NPC: fast battle exhausted on start retry, return to prepare"
+                                )
+                                fast_battle_effective = False
+                                stage = self.ARENA_NPC_STAGE_PREPARE
+                                timeout.reset()
+                                continue
+                    if self._npc_click_battle_start():
+                        logger.info("Arena NPC: battle start pending timeout, retry start")
+                        unequipped_popup_clicks = 0
+                        unequipped_probe_timer.reset()
+                        battle_start_pending_timer.reset()
+                        timeout.reset()
+                        continue
 
                 if self.ui_additional():
                     timeout.reset()

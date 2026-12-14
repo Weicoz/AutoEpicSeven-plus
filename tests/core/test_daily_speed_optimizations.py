@@ -5,7 +5,7 @@ from module.config import server as _test_server
 _test_server.set_lang("global_cn")
 
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -15,8 +15,18 @@ import numpy as np
 from module.config import server
 from module.config.deep import deep_get
 from tasks.arena.npc_combat import ArenaNpcCombatMixin
-from tasks.gacha.assets.assets_gacha import SUMMON_RESULT_BACK
+from tasks.gacha.assets.assets_gacha import SUMMON_FREE_CONTINUE, SUMMON_RESULT_BACK
 from tasks.gacha.gacha import Gacha
+from tasks.gacha.result import TenPullResultCollector
+from tasks.knights.shop import (
+    BUY_CONFIRM_MULTI,
+    BUY_CONFIRM_SINGLE,
+    KnightsShop,
+    PurchaseAttempt,
+)
+from tasks.knights.shop import (
+    ITEMS as KNIGHTS_SHOP_ITEMS,
+)
 from tasks.mail.mail import Mail, MailRemainingCountState, MailRemainingState
 from tasks.mission_reward.daily import DailyMissionMixin
 from tasks.mission_reward.planning import DailyBudget, acknowledge_daily_review
@@ -26,7 +36,11 @@ from tasks.mission_reward.scheduling import (
     daily_snapshot_context,
     schedule_mission_reward_review,
 )
-from tasks.pets.assets.assets_pets import ADOPTION_CHECK, ADOPTION_ONE_FREE
+from tasks.pets.assets.assets_pets import (
+    ADOPTION_CHECK,
+    ADOPTION_ONE_FREE,
+    ADOPTION_RESULT,
+)
 from tasks.pets.pets import Pets
 from tasks.store.assets.assets_store_items import (
     EQUIPMENT_REFORGING_STONE_SELECTION_CHEST,
@@ -133,6 +147,63 @@ class MissionRewardCoalescingTests(DailyPlanningCase, unittest.TestCase):
                     "called",
                 )
                 self.config.task_call.assert_called_once_with("MissionReward", force_call=False)
+
+    def test_cannot_defer_near_server_reset_with_safety_margin_and_hoarding(self):
+        self._plan_with_points(25)
+
+        # Default hoarding=0 -> 4m coalesce + 10m min reset buffer = 14m required.
+        # At 12 minutes before reset -> MUST call immediately, never risk reset loss.
+        twelve_min_before = self.next_reset - timedelta(minutes=12)
+        self.assertEqual(
+            schedule_mission_reward_review(self.config, source="Gacha", now=twelve_min_before),
+            "called",
+        )
+        self.config.task_call.assert_called_once_with("MissionReward", force_call=False)
+
+        # With TaskHoardingDuration=15 -> buffer is max(10, 15+5)=20m, total=24m.
+        # At 20 minutes before reset -> MUST call immediately!
+        self.config.task_call.reset_mock()
+        self.set("Alas.Optimization.TaskHoardingDuration", 15)
+        twenty_min_before = self.next_reset - timedelta(minutes=20)
+        self.assertEqual(
+            schedule_mission_reward_review(self.config, source="Gacha", now=twenty_min_before),
+            "called",
+        )
+        self.config.task_call.assert_called_once_with("MissionReward", force_call=False)
+
+        # At 30 minutes before reset with hoarding=15 -> 30 > 24m -> safe to defer!
+        self.config.task_call.reset_mock()
+        thirty_min_before = self.next_reset - timedelta(minutes=30)
+        self.assertEqual(
+            schedule_mission_reward_review(self.config, source="Gacha", now=thirty_min_before),
+            "deferred",
+        )
+        self.config.task_call.assert_not_called()
+
+    def test_explicit_now_computes_next_reset_on_same_clock_without_patch(self):
+        from tasks.mission_reward import scheduling as sched_mod
+
+        self._plan_with_points(25)
+        self.set("Alas.Optimization.TaskHoardingDuration", 0)
+        # Restore real unpatched get_server_next_update and verify `now` alone
+        # governs the reset boundary (server update = 03:00, offset = 0).
+        with patch.object(
+            sched_mod, "get_server_next_update", sched_mod._utils_get_server_next_update
+        ), patch.object(sched_mod, "server_time_offset", return_value=timedelta()):
+            # 02:50 is 10m before 03:00 reset (< 4m + 10m) -> must call immediately.
+            near_now = datetime(2026, 10, 18, 2, 50, 0)
+            self.set("MissionReward.Scheduler.NextRun", datetime(2026, 10, 18, 3, 0, 0))
+            self.assertEqual(
+                schedule_mission_reward_review(self.config, source="Gacha", now=near_now),
+                "called",
+            )
+            # 01:00 is 2h before 03:00 reset -> safe to defer.
+            self.config.task_call.reset_mock()
+            early_now = datetime(2026, 10, 18, 1, 0, 0)
+            self.assertEqual(
+                schedule_mission_reward_review(self.config, source="Gacha", now=early_now),
+                "deferred",
+            )
 
     def test_cannot_defer_near_server_reset_or_when_no_later_task_is_due(self):
         self._plan_with_points(25)
@@ -343,6 +414,94 @@ class ArenaFastBattleOcrOptimizationTests(unittest.TestCase):
         self.assertEqual(ocr_mock.call_count, 1)
         self.assertEqual(replay.clicks("AUTO_BATTLE_RESULT_CONFIRM"), [6])
 
+    def test_out_of_range_ocr_counter_is_never_cached(self):
+        # 11/10 is OCR digit noise (remaining > total) -> must not be cached for Round 2.
+        r1 = scene("BATTLE_START", "FAST_BATTLE_ON", flags=(5, 5), fresh_flags=(5, 5), fast_times=(11, -1, 10))
+        r2 = scene("BATTLE_START", "FAST_BATTLE_ON", flags=(4, 5), fast_times=(0, 10, 10))
+        off_normal = scene("BATTLE_START", "FAST_BATTLE_OFF", flags=(4, 5))
+        replay = ArenaReplay(
+            [
+                r1, r1, scene("FAST_BATTLE_RESULT_CONFIRM"), scene(home_ready=True),
+                r2, r2, off_normal, scene("AUTO_BATTLE_RESULT_CONFIRM"), scene(home_ready=True),
+            ],
+            self.clock,
+        )
+        replay.task.config.Arena_NPCCombatCount = 2
+        ocr_mock = Mock(side_effect=replay.fast_times)
+        replay.task._ocr_fast_battle_times = ocr_mock
+
+        self.assertTrue(replay.task._run_npc_combat())
+        # Round 1 saw invalid 11/10 (not cached), so Round 2 ran live OCR and caught 0/10!
+        self.assertEqual(ocr_mock.call_count, 2)
+        self.assertEqual(replay.clicks("AUTO_BATTLE_RESULT_CONFIRM"), [7])
+
+    def test_popup_cancel_rollback_clears_fast_times_cache_and_rechecks_ocr(self):
+        prep_cached = scene("BATTLE_START", "FAST_BATTLE_ON", flags=(5, 5), fresh_flags=(5, 5), fast_times=(9, 1, 10))
+        popup_frame = scene("POPUP_CANCEL", flags=(5, 5), fresh_flags=(5, 5))
+        prep_zero = scene("BATTLE_START", "FAST_BATTLE_ON", flags=(5, 5), fast_times=(0, 10, 10))
+        prep_off = scene("BATTLE_START", "FAST_BATTLE_OFF", flags=(5, 5))
+        replay = ArenaReplay(
+            [
+                prep_cached, prep_cached,
+                popup_frame, popup_frame,
+                prep_zero, prep_off,
+                scene("AUTO_BATTLE_RESULT_CONFIRM"), scene(home_ready=True),
+            ],
+            self.clock,
+        )
+        ocr_mock = Mock(side_effect=replay.fast_times)
+        replay.task._ocr_fast_battle_times = ocr_mock
+        replay.task.handle_popup_cancel = lambda interval=1: "POPUP_CANCEL" in replay.frame["buttons"]
+
+        self.assertEqual(replay.task._npc_combat_once(True), "completed")
+        # Initial OCR (9/10) + post-cancel recheck OCR (0/10) -> safely fell back to normal battle.
+        self.assertEqual(ocr_mock.call_count, 2)
+        self.assertEqual(replay.clicks("AUTO_BATTLE_RESULT_CONFIRM"), [6])
+
+    def test_battle_start_retry_rechecks_fast_times_and_degrades_on_zero(self):
+        prep_ok = scene("BATTLE_START", "FAST_BATTLE_ON", flags=(5, 5), fast_times=(9, 1, 10))
+        prep_stale_zero = scene("BATTLE_START", "FAST_BATTLE_ON", flags=(5, 5), fast_times=(0, 10, 10), seconds=7)
+        prep_off = scene("BATTLE_START", "FAST_BATTLE_OFF", flags=(5, 5))
+        replay = ArenaReplay(
+            [
+                prep_ok, prep_ok,
+                prep_stale_zero,
+                prep_stale_zero,
+                prep_off,
+                scene("AUTO_BATTLE_RESULT_CONFIRM"), scene(home_ready=True),
+            ],
+            self.clock,
+        )
+        ocr_mock = Mock(side_effect=replay.fast_times)
+        replay.task._ocr_fast_battle_times = ocr_mock
+
+        self.assertEqual(replay.task._npc_combat_once(True), "completed")
+        self.assertEqual(ocr_mock.call_count, 2)
+        self.assertEqual(replay.clicks("FAST_BATTLE_ON"), [3])
+        self.assertEqual(replay.clicks("AUTO_BATTLE_RESULT_CONFIRM"), [5])
+
+    def test_persistent_fast_battle_off_with_dark_counter_degrades_after_bounded_toggles(self):
+        # Adversarial: dark/dim 0/10 counter skipped by pixel precheck AND clicking
+        # FAST_BATTLE_OFF never switches to FAST_BATTLE_ON. Must not loop forever.
+        off_stuck = scene("BATTLE_START", "FAST_BATTLE_OFF", fast_times=(0, 10, 10), seconds=1.0)
+        replay = ArenaReplay(
+            [off_stuck] * 10 + [scene("AUTO_BATTLE_RESULT_CONFIRM"), scene(home_ready=True)],
+            self.clock,
+        )
+        ocr_mock = Mock(side_effect=replay.fast_times)
+        replay.task._ocr_fast_battle_times = ocr_mock
+        replay.task._fast_battle_times_has_signal = Mock(return_value=False)
+
+        self.assertEqual(replay.task._npc_combat_once(True), "completed")
+        self.assertEqual(
+            len(replay.clicks("FAST_BATTLE_OFF")),
+            ArenaNpcCombatMixin.ARENA_NPC_FAST_OFF_TOGGLE_MAX_ATTEMPTS,
+        )
+        # Fallback OCR ran once before degrading to normal battle.
+        self.assertEqual(ocr_mock.call_count, 1)
+        self.assertEqual(len(replay.clicks("BATTLE_START")), 1)
+        self.assertEqual(len(replay.clicks("AUTO_BATTLE_RESULT_CONFIRM")), 1)
+
 
 class DailyHotPathOptimizationTests(unittest.TestCase):
     def setUp(self):
@@ -466,6 +625,113 @@ class DailyHotPathOptimizationTests(unittest.TestCase):
         self.assertEqual(mail._ocr_remaining_mail_count_state.call_count, 3)
         mail._schedule_after_ineligible.assert_called_once_with(top_2d)
 
+    def test_mail_discards_invalid_or_transitional_settled_observation_and_re_reads(self):
+        # Adversarial cases:
+        # 1) after_state.valid=False -> must discard cache and re-read fresh screenshot
+        # 2) after_count.valid=False -> must discard cache and re-read fresh screenshot
+        # 3) receive_available=False with after_count>0 (transitional UI frame) -> must NOT drop remaining mails!
+        top_1d = MailRemainingState("1天", "1天", unit="d", value=1, valid=True)
+        top_bad = MailRemainingState("", "", valid=False)
+        top_2d = MailRemainingState("2天", "2天", unit="d", value=2, valid=True)
+        cnt_10 = MailRemainingCountState("10/100", "10/100", value=10, valid=True)
+        cnt_9 = MailRemainingCountState("9/100", "9/100", value=9, valid=True)
+        cnt_bad = MailRemainingCountState("", "", valid=False)
+
+        cases = (
+            ("invalid_top_time", top_bad, cnt_9, True),
+            ("invalid_count", top_2d, cnt_bad, True),
+            ("transitional_no_receive_with_positive_count", top_1d, cnt_9, False),
+        )
+        for label, bad_state, bad_count, bad_recv in cases:
+            with self.subTest(label=label):
+                mail = Mail.__new__(Mail)
+                mail.device = SimpleNamespace(
+                    app_is_running=lambda: True,
+                    screenshot=Mock(),
+                    click_record_clear=Mock(),
+                )
+                mail.config = SimpleNamespace(task_delay=Mock(), Mail_CollectWithin="1d")
+                mail._skip_goto_link_recognition = lambda: False
+                mail._enter_mail = lambda skip_first_screenshot=False: True
+                mail._ensure_remaining_time_ascending = lambda skip_first_screenshot=True: True
+                mail._clear_remaining_observation = Mock()
+                mail.ui_goto = Mock()
+                mail._schedule_after_ineligible = Mock()
+                mail._schedule_after_no_receive = Mock()
+
+                recv_seq = iter([True, True, bad_recv, True])
+                mail._receive_available = lambda interval=0, seq=recv_seq: next(seq)
+                time_seq = iter([top_1d, bad_state, top_2d])
+                mail._ocr_top_remaining_state = Mock(side_effect=lambda seq=time_seq: next(seq))
+                count_seq = iter([cnt_10, bad_count])
+                mail._ocr_remaining_mail_count_state = Mock(side_effect=lambda seq=count_seq: next(seq))
+
+                def fake_claim(state, skip_first_screenshot=True, before_count=None, m=mail):
+                    bc = before_count or m._ocr_remaining_mail_count_state()
+                    res = m._mail_claim_result(before_state=state, before_count=bc)
+                    self.assertTrue(res)
+                    self.assertIsNone(m._settled_mail_observation)
+                    return True
+
+                mail._claim_top_mail = Mock(side_effect=fake_claim)
+
+                self.assertTrue(mail.run())
+                # Took 2 fresh screenshots (initial + post-discard fallback) and did NOT drop remaining mails.
+                self.assertEqual(mail.device.screenshot.call_count, 2)
+                mail._schedule_after_no_receive.assert_not_called()
+                mail._schedule_after_ineligible.assert_called_once_with(top_2d)
+
+    def test_gacha_ten_pull_collector_enforces_dwell_time_and_keeps_interval_on_continue(self):
+        # At 0.5s sampling, 3 frames + 1.0s dwell must not finish on frame 2 (0.5s).
+        clean = np.zeros((720, 1280, 3), dtype=np.uint8)
+        with ControlledClock() as clock:
+            collector = TenPullResultCollector(clean_confirm_frames=3, clean_confirm_seconds=1.0)
+            self.assertFalse(collector.observe(clean))  # frame 1, t=0.0
+            clock.advance(0.5)
+            self.assertFalse(collector.observe(clean))  # frame 2, t=0.5 (< 3 frames and < 1.0s)
+            clock.advance(0.5)
+            self.assertTrue(collector.observe(clean))   # frame 3, t=1.0 (>= 3 frames and >= 1.0s)
+
+        # Multi-pull with free_continue must NOT restore default screenshot interval prematurely.
+        intervals = []
+        frames = iter(["continue", "continue_mid", "final", "gacha"])
+        cur = ["continue"]
+
+        class _Device:
+            image = object()
+
+            @staticmethod
+            def screenshot():
+                cur[0] = next(frames)
+
+            @staticmethod
+            def screenshot_interval_set(*args):
+                intervals.append(args)
+
+            @staticmethod
+            def click(_button):
+                pass
+
+        gacha = object.__new__(Gacha)
+        gacha.device = _Device()
+        gacha._draw_count = 1
+        gacha._save_result = lambda tag: None
+        gacha._read_next_free_summon_count = lambda _img: 1
+        gacha.appear = lambda button: (
+            (cur[0] == "continue" and button in (SUMMON_RESULT_BACK, SUMMON_FREE_CONTINUE))
+            or (cur[0] == "final" and button is SUMMON_RESULT_BACK)
+        )
+        gacha.interval_is_reached = lambda *_args, **_kwargs: True
+        gacha.interval_reset = lambda *_args, **_kwargs: None
+        gacha.ui_page_appear = lambda _page: cur[0] == "gacha"
+        gacha.ui_additional = lambda: False
+        gacha.handle_network_error = lambda: False
+
+        gacha._handle_summon_flow()
+        # First call sets 0.5s; restore () only happens on final back click + finally, never on continue.
+        self.assertEqual(intervals[0], (0.5,))
+        self.assertEqual(intervals.count(()), 2)
+
     def test_gacha_summon_flow_uses_faster_interval_and_restores_immediately_on_back(self):
         intervals = []
         state = SimpleNamespace(value="result")
@@ -500,19 +766,157 @@ class DailyHotPathOptimizationTests(unittest.TestCase):
         self.assertEqual(intervals[0], (0.5,))
         self.assertIn((), intervals[1:])
 
-    def test_pets_skip_first_screenshot_reuses_fresh_entry_frame(self):
+    def test_pets_adoption_retries_swallowed_click_and_blocks_premature_x_close(self):
+        # Swallowed first click: ADOPTION_ONE_FREE stays visible for 2 frames before disappearing.
+        frames = iter([
+            {ADOPTION_CHECK, ADOPTION_ONE_FREE},
+            {ADOPTION_CHECK, ADOPTION_ONE_FREE},
+            {ADOPTION_RESULT},
+        ])
+        cur = [None]
+        clicks = []
         pets = object.__new__(Pets)
-        pets.device = SimpleNamespace(image=object(), screenshot=Mock(), click=Mock())
-        pets.appear = lambda button, **_kw: button is ADOPTION_CHECK
-        pets.appear_then_click = lambda button, **_kw: button is ADOPTION_ONE_FREE
+        pets.device = SimpleNamespace(
+            image=object(),
+            screenshot=Mock(side_effect=lambda: cur.__setitem__(0, next(frames))),
+            click=Mock(),
+        )
+        pets.appear = lambda button, **_kw: button in (cur[0] or set())
+
+        def appear_then_click(button, **_kw):
+            if button in (cur[0] or set()):
+                clicks.append(button.name)
+                return True
+            return False
+
+        pets.appear_then_click = appear_then_click
         pets.ui_additional = lambda: False
         pets.handle_network_error = lambda: False
         pets._pack_full_checked = True
         pets._pack_full_retry = 0
 
-        self.assertTrue(pets._enter_adoption(skip_first_screenshot=True))
-        self.assertTrue(pets._adopt_one_free(skip_first_screenshot=True))
-        pets.device.screenshot.assert_not_called()
+        self.assertTrue(pets._adopt_one_free(skip_first_screenshot=False))
+        # Must click twice until ADOPTION_ONE_FREE actually disappears!
+        self.assertEqual(clicks, ["ADOPTION_ONE_FREE", "ADOPTION_ONE_FREE"])
+
+        # In _wait_adoption_result, ADOPTION_CHECK still visible before result must NOT trigger X close.
+        wait_frames = iter([
+            {ADOPTION_CHECK},
+            {ADOPTION_RESULT},
+            {"page_pets"},
+        ])
+        wcur = [None]
+        x_closes = []
+        pets.device.screenshot = Mock(side_effect=lambda: wcur.__setitem__(0, next(wait_frames)))
+        pets.appear = lambda button, **_kw: (
+            "page_pets" in (wcur[0] or set()) if button.name == "PETS_CHECK" else button in (wcur[0] or set())
+        )
+        pets._save_result = Mock()
+
+        def fake_x_close(interval=0):
+            x_closes.append(set(wcur[0] or set()))
+            return True
+
+        pets.handle_ad_buff_x_close = fake_x_close
+        self.assertTrue(pets._wait_adoption_result())
+        # X close must NEVER fire on the ADOPTION_CHECK frame before result_saved!
+        self.assertTrue(all(ADOPTION_CHECK not in seen for seen in x_closes))
+        pets._save_result.assert_called_once_with(tag="adoption")
+
+
+class KnightsShopSinglePopupMultiStockTests(unittest.TestCase):
+    def setUp(self):
+        previous_lang = server.lang
+        self.addCleanup(server.set_lang, previous_lang)
+        server.set_lang("global_cn")
+        self.gold_stone = next(
+            item for item in KNIGHTS_SHOP_ITEMS if item.option == "KnightsShopMonthly_GoldTransmitStone"
+        )
+
+    def test_single_popup_multi_stock_validates_remaining_price_and_color(self):
+        task = KnightsShop.__new__(KnightsShop)
+        task.config = SimpleNamespace(Emulator_GameLanguage="cn")
+        task.device = SimpleNamespace(image=np.zeros((720, 1280, 3), dtype=np.uint8))
+        task.appear = lambda asset, **_kw: asset is BUY_CONFIRM_SINGLE
+
+        with patch.object(BUY_CONFIRM_SINGLE, "match_template_color", return_value=True), \
+                patch("tasks.knights.shop.ocr_remaining_buy_times", return_value=2), \
+                patch.object(task, "_text", return_value="300"):
+            self.assertEqual(
+                task._popup_evidence(PurchaseAttempt(self.gold_stone, 2, 2), BUY_CONFIRM_SINGLE, False),
+                (1, 2),
+            )
+
+        # Rejects wrong price (skystone/mismatch guard), wrong remaining, dimmed button, or BUY_CONFIRM_MULTI conflict.
+        with patch.object(BUY_CONFIRM_SINGLE, "match_template_color", return_value=True), \
+                patch("tasks.knights.shop.ocr_remaining_buy_times", return_value=2), \
+                patch.object(task, "_text", return_value="600"):
+            self.assertIsNone(
+                task._popup_evidence(PurchaseAttempt(self.gold_stone, 2, 2), BUY_CONFIRM_SINGLE, False)
+            )
+        with patch.object(BUY_CONFIRM_SINGLE, "match_template_color", return_value=True), \
+                patch("tasks.knights.shop.ocr_remaining_buy_times", return_value=1), \
+                patch.object(task, "_text", return_value="300"):
+            self.assertIsNone(
+                task._popup_evidence(PurchaseAttempt(self.gold_stone, 2, 2), BUY_CONFIRM_SINGLE, False)
+            )
+        with patch.object(BUY_CONFIRM_SINGLE, "match_template_color", return_value=False), \
+                patch("tasks.knights.shop.ocr_remaining_buy_times", return_value=2), \
+                patch.object(task, "_text", return_value="300"):
+            self.assertIsNone(
+                task._popup_evidence(PurchaseAttempt(self.gold_stone, 2, 2), BUY_CONFIRM_SINGLE, False)
+            )
+        task.appear = lambda asset, **_kw: asset in (BUY_CONFIRM_SINGLE, BUY_CONFIRM_MULTI)
+        with patch.object(BUY_CONFIRM_SINGLE, "match_template_color", return_value=True), \
+                patch("tasks.knights.shop.ocr_remaining_buy_times", return_value=2), \
+                patch.object(task, "_text", return_value="300"):
+            self.assertIsNone(
+                task._popup_evidence(PurchaseAttempt(self.gold_stone, 2, 2), BUY_CONFIRM_SINGLE, False)
+            )
+
+    def test_execute_shop_completes_two_unit_single_popup_target_step_by_step(self):
+        from tests.knights.test_shop import popup_frame, replay_task, shop_frame
+
+        frames = [
+            # Initial shop view: GoldTransmitStone remaining=2, price=300
+            shop_frame(remaining=2, price=300, balance=12980),
+            shop_frame(remaining=2, price=300, balance=12980),
+            # Single-buy popup for 1st unit (2/2 -> 1/2)
+            popup_frame(current=1, total=2, multi=False),
+            popup_frame(current=1, total=2, multi=False),
+            popup_frame(current=1, total=2, multi=False),
+            # Back on shop: stock dropped to 1/2 (2 consecutive frames settle unit #1,
+            # then 2 frames + action click card for unit #2)
+            shop_frame(remaining=1, price=300, balance=12680),
+            shop_frame(remaining=1, price=300, balance=12680),
+            shop_frame(remaining=1, price=300, balance=12680),
+            shop_frame(remaining=1, price=300, balance=12680),
+            shop_frame(remaining=1, price=300, balance=12680),
+            # Single-buy popup for 2nd unit (1/2 -> 0/2)
+            popup_frame(current=1, total=1, multi=False),
+            popup_frame(current=1, total=1, multi=False),
+            popup_frame(current=1, total=1, multi=False),
+            # Back on shop: stock dropped to 0/2 -> completes target=2!
+            shop_frame(remaining=0, price=300, balance=12380, active=False),
+            shop_frame(remaining=0, price=300, balance=12380, active=False),
+            shop_frame(remaining=0, price=300, balance=12380, active=False),
+            shop_frame(remaining=0, price=300, balance=12380, active=False),
+        ]
+        with ControlledClock() as clock:
+            task = replay_task(frames, clock)
+            task.config.Emulator_PackageName = "OVERSEA-Play"
+            task.config.Scheduler_ServerUpdate = "18:00"
+            task.config.KnightsShopRuntime_Purchases = {}
+            self.assertTrue(task._execute_shop([(self.gold_stone, 2)]))
+
+        buy_clicks = [a for a in task.device.actions if a[1] == "BUY_CONFIRM_SINGLE"]
+        price_clicks = [a for a in task.device.actions if a[1] == "PRICE"]
+        self.assertEqual(len(price_clicks), 2)
+        self.assertEqual(len(buy_clicks), 2)
+        self.assertEqual(
+            task.config.KnightsShopRuntime_Purchases[self.gold_stone.option]["purchased"],
+            2,
+        )
 
 
 if __name__ == "__main__":

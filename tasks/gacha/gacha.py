@@ -47,6 +47,9 @@ class Gacha(SummonResultRecorder, UI):
     TAB_SWIPE_START = (105, 600)
     TAB_SWIPE_END = (105, 300)
     GOLDEN_INHERITANCE_TIMEOUT_SECONDS = 6
+    SUMMON_FLOW_SCREENSHOT_INTERVAL = 0.5
+    TEN_PULL_CLEAN_CONFIRM_FRAMES = 3
+    TEN_PULL_CLEAN_CONFIRM_SECONDS = 1.0
 
     @staticmethod
     def _should_schedule_mission_reward_after_free_summon(free_summon_completed: bool) -> bool:
@@ -153,7 +156,7 @@ class Gacha(SummonResultRecorder, UI):
         awaiting_first_result = True
 
         # Slow down screenshot interval during animation without lagging skip/back transitions
-        self.device.screenshot_interval_set(0.5)
+        self.device.screenshot_interval_set(self.SUMMON_FLOW_SCREENSHOT_INTERVAL)
         try:
             while 1:
                 self.device.screenshot()
@@ -215,7 +218,10 @@ class Gacha(SummonResultRecorder, UI):
                 if back and free_continue:
                     if self._draw_count == 10 and self._result_recording_enabled():
                         if ten_pull_collector is None:
-                            ten_pull_collector = TenPullResultCollector()
+                            ten_pull_collector = TenPullResultCollector(
+                                clean_confirm_frames=self.TEN_PULL_CLEAN_CONFIRM_FRAMES,
+                                clean_confirm_seconds=self.TEN_PULL_CLEAN_CONFIRM_SECONDS,
+                            )
                         if not ten_pull_collector.observe(self.device.image):
                             continue
                         ten_pull_collector.save_once(self)
@@ -236,7 +242,10 @@ class Gacha(SummonResultRecorder, UI):
                 if back:
                     if self._draw_count == 10 and self._result_recording_enabled():
                         if ten_pull_collector is None:
-                            ten_pull_collector = TenPullResultCollector()
+                            ten_pull_collector = TenPullResultCollector(
+                                clean_confirm_frames=self.TEN_PULL_CLEAN_CONFIRM_FRAMES,
+                                clean_confirm_seconds=self.TEN_PULL_CLEAN_CONFIRM_SECONDS,
+                            )
                         if not ten_pull_collector.observe(self.device.image):
                             continue
                         ten_pull_collector.save_once(self)
@@ -245,8 +254,9 @@ class Gacha(SummonResultRecorder, UI):
                     if self.interval_is_reached(SUMMON_RESULT_BACK, interval=2):
                         self.device.click(SUMMON_RESULT_BACK)
                         self.interval_reset(SUMMON_RESULT_BACK, interval=2)
-                        returning_to_gacha = True
-                        self.device.screenshot_interval_set()
+                        if not returning_to_gacha:
+                            returning_to_gacha = True
+                            self.device.screenshot_interval_set()
                         timeout.reset()
                     continue
 

@@ -1,9 +1,17 @@
 from datetime import datetime, timedelta
 
 from module.config import server
-from module.config.utils import get_server_last_update, get_server_next_update
+from module.config.utils import (
+    get_server_last_update,
+    server_time_offset,
+)
+from module.config.utils import (
+    get_server_next_update as _utils_get_server_next_update,
+)
 from module.logger import logger
 from module.ocr.language import resolve_ocr_lang
+
+get_server_next_update = _utils_get_server_next_update
 
 DAILY_PLAN_PATH = "MissionReward.MissionReward.DailyPlan"
 STAMINA_MISSIONS = frozenset(("stamina_50", "stamina_100", "stamina_150"))
@@ -16,6 +24,8 @@ ALL_DAILY_MISSION_KEYS = (
     | frozenset(("login", "gacha", "flower", "hero", "equipment"))
 )
 DAILY_COALESCE_MINUTES = 4
+DAILY_COALESCE_MIN_RESET_BUFFER_MINUTES = 10
+DAILY_COALESCE_HOARDING_EXTRA_MINUTES = 5
 _COALESCE_CHAIN = (
     "Gacha",
     "SanctuaryDaily",
@@ -157,6 +167,48 @@ def _has_due_later_daily_task(config, source: str, now: datetime) -> bool:
     return False
 
 
+def _next_server_update_at(daily_trigger, reference_now: datetime | None) -> datetime:
+    """Resolve the next server reset using ``reference_now`` when supplied.
+
+    If a caller or test patches ``get_server_next_update`` on this module,
+    honor that patch; otherwise compute the reset directly from
+    ``reference_now`` so the coalescing window and reset guard share one clock.
+    """
+    if reference_now is None or get_server_next_update is not _utils_get_server_next_update:
+        return get_server_next_update(daily_trigger)
+    triggers = (
+        daily_trigger.replace(" ", "").split(",")
+        if isinstance(daily_trigger, str)
+        else daily_trigger
+    )
+    diff = server_time_offset()
+    candidates = []
+    for item in triggers:
+        hour, minute = (int(part) for part in item.split(":"))
+        future = reference_now.replace(hour=hour, minute=minute, second=0, microsecond=0) + diff
+        seconds = (future - reference_now).total_seconds() % 86400
+        if seconds == 0:
+            seconds = 86400
+        candidates.append(reference_now + timedelta(seconds=seconds))
+    return min(candidates)
+
+
+def _coalesce_reset_buffer(config) -> timedelta:
+    raw_hoarding = config.cross_get("Alas.Optimization.TaskHoardingDuration", default=0)
+    if isinstance(raw_hoarding, bool):
+        hoarding_minutes = 0
+    else:
+        try:
+            hoarding_minutes = max(0, int(raw_hoarding))
+        except (TypeError, ValueError):
+            hoarding_minutes = 0
+    minutes = max(
+        DAILY_COALESCE_MIN_RESET_BUFFER_MINUTES,
+        hoarding_minutes + DAILY_COALESCE_HOARDING_EXTRA_MINUTES,
+    )
+    return timedelta(minutes=minutes)
+
+
 def _complete_daily_plan(config) -> dict | None:
     plan = _current_daily_plan(config)
     if plan is None or not plan["rewards_claimed"]:
@@ -210,16 +262,17 @@ def schedule_mission_reward_review(
                 "MissionReward.Scheduler.ServerUpdate",
                 default=config.Scheduler_ServerUpdate,
             )
-            next_update = get_server_next_update(update)
+            next_update = _next_server_update_at(update, now)
             target = (current_now + timedelta(minutes=DAILY_COALESCE_MINUTES)).replace(
                 microsecond=0
             )
+            reset_buffer = _coalesce_reset_buffer(config)
             current_next = _parse_schedule_time(
                 config.cross_get("MissionReward.Scheduler.NextRun", default=None)
             )
             if (
                 max_possible_points < 100
-                and target < next_update
+                and target + reset_buffer < next_update
                 and current_next is not None
                 and current_next > current_now
                 and _has_due_later_daily_task(config, source, current_now)

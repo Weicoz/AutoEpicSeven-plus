@@ -389,6 +389,18 @@ class Mail(UI):
     def _mail_popup_open(self) -> bool:
         return self.match_template_luma(POPUP_WINDOW)
 
+    @staticmethod
+    def _is_reusable_settled_observation(
+        after_state: MailRemainingState,
+        after_count: MailRemainingCountState,
+        receive_available: bool,
+    ) -> bool:
+        return (
+            after_state.valid
+            and after_count.valid
+            and (receive_available or after_count.value == 0)
+        )
+
     def _mail_claim_result(
         self,
         before_state: MailRemainingState,
@@ -404,7 +416,11 @@ class Mail(UI):
             after_state=after_state,
             receive_available=receive_available,
         )
-        if result is True:
+        if result is True and self._is_reusable_settled_observation(
+            after_state=after_state,
+            after_count=after_count,
+            receive_available=receive_available,
+        ):
             self._settled_mail_observation = (after_state, after_count, receive_available)
         else:
             self._settled_mail_observation = None
@@ -714,7 +730,14 @@ class Mail(UI):
         while 1:
             settled = getattr(self, "_settled_mail_observation", None)
             self._settled_mail_observation = None
-            if settled is not None:
+            if (
+                settled is not None
+                and self._is_reusable_settled_observation(
+                    after_state=settled[0],
+                    after_count=settled[1],
+                    receive_available=settled[2],
+                )
+            ):
                 state, settled_count, receive_available = settled
                 if not receive_available:
                     self.ui_goto(page_main, skip_first_screenshot=True)
