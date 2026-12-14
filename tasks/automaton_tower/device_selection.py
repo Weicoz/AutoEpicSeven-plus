@@ -289,5 +289,6 @@ class DeviceSelector:
                     select_retry.reset()
                 continue
 
-            if task.ui_additional() or task.handle_network_error():
+            ui_additional = getattr(task, "_ui_additional_without_device", task.ui_additional)
+            if ui_additional() or task.handle_network_error():
                 continue

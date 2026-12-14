@@ -18,10 +18,12 @@ server.set_lang("global_cn")
 
 from tasks.automaton_tower.assets.assets_automaton_tower import (
     AUTOMATON_TOWER_CHECK,
+    AUTOMATON_TOWER_CLEAR,
     AUTOMATON_TOWER_DEVICE_CONFIRM,
     AUTOMATON_TOWER_DEVICE_DIALOG,
     AUTOMATON_TOWER_ENTER,
     AUTOMATON_TOWER_LANDING_CHECK,
+    AUTOMATON_TOWER_NEXT_FLOOR,
 )
 from tasks.automaton_tower.assets.assets_automaton_tower_entry import (
     TOWER_SEASON_INFO,
@@ -364,22 +366,168 @@ class AutomatonTowerBiweeklyClosedLoopTests(unittest.TestCase):
                 self.assertTrue(task._is_battle_or_clear_state())
                 self.assertTrue(task._enter_tower())
 
-        # AutomatonTower.ui_additional resolves device dialog if it pops during navigation
+        # P0-1: AutomatonTower.ui_additional MUST NOT recursively re-enter
+        # _select_first_device when DEVICE_DIALOG.2 matches without DEVICE_CONFIRM.
         prompt_only = _compose_canvas(
             "assets/global_cn/automaton_tower/AUTOMATON_TOWER_DEVICE_DIALOG.2.png",
         )
         with ControlledClock() as clock:
-            replay2 = _CustomTowerReplay(
-                [capture("custom:dlg", 0.5)],
-                clock,
-                {"custom:dlg": prompt_only},
-            )
+            frames = [capture("custom:dlg", 6.0) for _ in range(10)]
+            replay2 = _CustomTowerReplay(frames, clock, {"custom:dlg": prompt_only})
             task2 = replay2.task
             from tasks.automaton_tower.automaton_tower import AutomatonTower
 
-            with patch.object(task2, "_select_first_device", return_value=True) as sel:
-                self.assertTrue(AutomatonTower.ui_additional(task2))
-                sel.assert_called_once_with(skip_first_screenshot=True)
+            # Bind real AutomatonTower.ui_additional (NO mock of _select_first_device!)
+            del task2.__dict__["ui_additional"]
+            self.assertFalse(task2._selecting_device)
+            # Runs real _select_first_device -> _ui_additional_without_device -> clean timeout (False), 0 RecursionError.
+            self.assertFalse(AutomatonTower.ui_additional(task2))
+            self.assertGreaterEqual(replay2.index, 3)
+            self.assertFalse(task2._selecting_device)
+
+        # P0-1 (DeviceSelector path): DeviceSelector.run() with prompt_only never recurses into ui_additional.
+        with ControlledClock() as clock:
+            from module.exception import RequestHumanTakeover
+            from tasks.automaton_tower.device_record import DeviceRecord
+            from tasks.automaton_tower.device_selection import DeviceSelector
+            from tasks.automaton_tower.policy import parse_profile
+            from tests.automaton_tower.test_device_profiles import (
+                profile_text,
+                workspace,
+            )
+
+            frames = [capture("custom:dlg", 6.0) for _ in range(10)]
+            replay3 = _CustomTowerReplay(frames, clock, {"custom:dlg": prompt_only})
+            task3 = replay3.task
+            del task3.__dict__["ui_additional"]
+            task3.device.save_screenshot = lambda *args, **kwargs: None
+            profile = parse_profile(profile_text())
+            selector = DeviceSelector(
+                task3,
+                profile,
+                DeviceRecord("test", "global_cn", profile.name, root=workspace()),
+            )
+            with self.assertRaises(RequestHumanTakeover):
+                selector.run(skip_first_screenshot=True)
+            self.assertGreaterEqual(replay3.index, 4)
+            self.assertFalse(task3._selecting_device)
+
+        # P2-1: _return_to_main() never invokes _select_first_device even when DEVICE_DIALOG is visible.
+        with ControlledClock() as clock:
+            replay4 = _CustomTowerReplay(
+                [capture("custom:dlg", 1.0), capture("custom:dlg", 1.0)],
+                clock,
+                {"custom:dlg": prompt_only},
+            )
+            task4 = replay4.task
+            del task4.__dict__["ui_additional"]
+            task4.is_in_main = lambda interval=0: replay4.index >= 1
+            with patch.object(task4, "_select_first_device", side_effect=AssertionError("must not select in cleanup")):
+                task4._return_to_main()
+
+    def test_device_overlay_on_clear_screen_selects_and_advances_next_floor_without_timeout(self) -> None:
+        # P1-1: Recovering from Origin 8.8 device dialog over Clear/Next-Floor background
+        # selects card, confirms, exits _enter_floor immediately on Clear, and clicks NEXT_FLOOR.
+        dlg_with_confirm = _compose_canvas(
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_DEVICE_DIALOG.2.png",
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_DEVICE_CONFIRM.png",
+        )
+        clear_with_next = _compose_canvas(
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_CLEAR.png",
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_NEXT_FLOOR.png",
+        )
+        prepare_frame = _compose_canvas(
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_PREPARE_CHECK.png",
+        )
+        with ControlledClock() as clock:
+            replay = _CustomTowerReplay(
+                [
+                    capture("custom:dlg_confirm", 0.5),  # 0: _enter_tower -> _enter_floor -> _select_first_device (select card)
+                    capture("custom:dlg_confirm", 1.5),  # 1: confirm device (green match mocked below)
+                    capture("custom:clear_next", 0.5),   # 2: device closed -> lands on Clear + NEXT_FLOOR
+                    capture("custom:clear_next", 0.5),   # 3: _next_floor clicks NEXT_FLOOR
+                    capture("custom:prepare", 0.5),      # 4: reached PREPARE -> loop stops cleanly
+                ],
+                clock,
+                {
+                    "custom:dlg_confirm": dlg_with_confirm,
+                    "custom:clear_next": clear_with_next,
+                    "custom:prepare": prepare_frame,
+                },
+            )
+            task = replay.task
+            del task.__dict__["ui_additional"]
+            task.config.config_name = "test_tower"
+            task.config.Scheduler_ServerUpdate = "18:00"
+            task._ensure_app_running = lambda: None
+            battle_called_on_prepare = []
+
+            def _record_battle():
+                # Must only enter battle AFTER advancing from Clear to Prepare
+                self.assertEqual(replay.index, 4)
+                self.assertIn("AUTOMATON_TOWER_NEXT_FLOOR", [name for _, name in replay.actions])
+                battle_called_on_prepare.append(replay.index)
+                return "stamina"
+
+            from tasks.automaton_tower.profile_store import StaminaSettings
+
+            with (
+                patch("tasks.automaton_tower.automaton_tower.ProfileStore") as store_cls,
+                patch.object(
+                    AUTOMATON_TOWER_DEVICE_CONFIRM,
+                    "match_color",
+                    side_effect=lambda image, threshold=30: replay.index >= 1,
+                ),
+                patch.object(task, "_run_battle", side_effect=_record_battle),
+                patch.object(task, "_cancel_stamina_dialog"),
+            ):
+                store_cls.return_value.stamina.return_value = StaminaSettings()
+                store_cls.return_value.active.return_value = None
+                store_cls.return_value.debug_enabled.return_value = False
+                self.assertTrue(AUTOMATON_TOWER_CLEAR.match_template(clear_with_next))
+                self.assertTrue(AUTOMATON_TOWER_NEXT_FLOOR.match_template(clear_with_next))
+                task.run()
+
+            self.assertEqual(battle_called_on_prepare, [4])
+            action_names = [name for _, name in replay.actions]
+            self.assertIn("AUTOMATON_TOWER_FIRST_DEVICE", action_names)
+            self.assertIn("AUTOMATON_TOWER_DEVICE_CONFIRM", action_names)
+            self.assertIn("AUTOMATON_TOWER_NEXT_FLOOR", action_names)
+
+    def test_is_in_battle_hud_requires_color_and_rejects_dark_non_battle_result_screen(self) -> None:
+        # P1-2: Dark blue non-battle screen (e.g. Hall of Trials Result) must NOT match AUTO_COMBAT_EXIST.
+        dark_result = _compose_canvas(
+            "assets/global_cn/hall_of_trials/HALL_OF_TRIALS_RESULT_CHECK.png",
+            "assets/global_cn/hall_of_trials/HALL_OF_TRIALS_RESULT_CONFIRM.png",
+        )
+        # Fill background with dark navy tone similar to real Result backdrop
+        bg_mask = ~np.any(dark_result > 0, axis=2)
+        dark_result[bg_mask] = np.array([14, 24, 46], dtype=np.uint8)
+        with ControlledClock() as clock:
+            replay = _CustomTowerReplay(
+                [capture("custom:dark_result", 0.5)],
+                clock,
+                {"custom:dark_result": dark_result},
+            )
+            task = replay.task
+            self.assertFalse(task._is_in_battle_hud())
+            self.assertFalse(task._is_battle_or_clear_state())
+
+    def test_origin_88_live_device_cards_resolve_in_catalog(self) -> None:
+        # P1-3: All 3 Origin 8.8 live device cards resolve cleanly in DeviceCatalog.
+        from tasks.automaton_tower.policy import DeviceCatalog
+
+        catalog = DeviceCatalog()
+        expected = (
+            ("伤害量叠加提升1级装置", "damage_stack_lv1", 3),
+            ("多属性强化装置", "multi_element", None),
+            ("单一攻击1级强化装置", "single_attack_lv1", 3),
+        )
+        for raw_name, expected_id, expected_max in expected:
+            with self.subTest(raw_name=raw_name):
+                device = catalog.resolve(raw_name)
+                self.assertEqual(device.id, expected_id)
+                self.assertEqual(device.max_level, expected_max)
 
 
 if __name__ == "__main__":

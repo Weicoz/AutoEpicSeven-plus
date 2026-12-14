@@ -38,6 +38,8 @@ $py = '.\.venv\Scripts\python.exe'
 & $py .\aesctl.py upstream
 ```
 
+- **欧多马顿塔装置选择说明**：默认未配置方案（`active_profile=null`）时自动按内置保底顺序直选首张装置卡并确认；启用自定义 YAML 装置方案时按 `tasks/automaton_tower/device_catalog.json` 词典解析卡名并按优先级打分（已收录 Origin 8.8 常用装置，如新赛季新增未收录卡需补录词典或切回无方案直选）。
+
 ## 3. MCP 接入（`aes_mcp.py`）
 
 零第三方依赖，直接作为 stdio MCP Server 启动：

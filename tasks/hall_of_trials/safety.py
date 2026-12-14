@@ -69,7 +69,7 @@ _RANKED_SCORE_RE = re.compile(
     r"(?:SSS\+?|SS\+?|S\+?|A\+?|B|C|D)\s*级(?:别)?|"
     r"级(?:别)?\s*[:：]?\s*(?:SSS\+?|SS\+?|S\+?|A\+?|B|C|D)\b|"
     r"(?<!\d)[1-9]\d{0,2}(?:,\d{3})+(?!\d)|"
-    r"(?<![\d/\-:])[1-9]\d{3,8}(?![\d/\-:]))"
+    r"(?<![\d/\-:.])[1-9]\d{3,8}(?![\d/\-:.]))"
 )
 _COUNTDOWN_NOISE_RE = re.compile(r"(?:剩[余餘]\s*\d+\s*(?:天|日|小?[时時]|分))")
 
@@ -171,7 +171,12 @@ def pick_modal_cancel_box(
             continue
         x1, y1, x2, y2 = box
         cx = (x1 + x2) / 2.0
-        if y1 >= MODAL_CANCEL_MIN_Y and y2 < BOTTOM_BAR_MIN_Y and cx < MODAL_CANCEL_MAX_CENTER_X and not is_in_challenge_mode_zone(box):
+        if (
+            y1 >= MODAL_CANCEL_MIN_Y
+            and y2 < BOTTOM_BAR_MIN_Y
+            and HALL_MODAL_OCR_AREA[0] <= cx < MODAL_CANCEL_MAX_CENTER_X
+            and not is_in_challenge_mode_zone(box)
+        ):
             candidates.append((cx, box))
     if not candidates:
         return None

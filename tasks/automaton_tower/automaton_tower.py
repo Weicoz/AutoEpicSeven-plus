@@ -138,6 +138,7 @@ class AutomatonTower(AutomatonTowerEntry):
     SEASON_MISSING_STABLE_FRAMES = 3
     SEASON_MISSING_MIN_SECONDS = 1.0
     SEASON_SETTLE_MIN_SECONDS = 0.6
+    _selecting_device = False
     SEASON_SETTLE_MAX_SECONDS = 1.5
     SEASON_SETTLE_DIFF_THRESHOLD = 3.0
     SEASON_SWIPE_DIFF_THRESHOLD = 5.0
@@ -409,7 +410,7 @@ class AutomatonTower(AutomatonTowerEntry):
             self.match_template_color(AUTOMATON_TOWER_SPEED_1X, threshold=30)
             or self.match_template_color(AUTOMATON_TOWER_SPEED_2X, threshold=30)
             or detect_auto_combat_state(self.appear) is not None
-            or self.appear(AUTO_COMBAT_EXIST, interval=0)
+            or self.match_template_color(AUTO_COMBAT_EXIST, threshold=30)
         )
 
     def _is_battle_or_clear_state(self) -> bool:
@@ -419,10 +420,16 @@ class AutomatonTower(AutomatonTowerEntry):
             self._is_in_battle_hud()
             or self.appear(AUTOMATON_TOWER_CLEAR, interval=0)
             or self.appear(COMBAT_RESULT_CLEAR, interval=0)
+            or self.appear(AUTOMATON_TOWER_NEXT_FLOOR, interval=0)
         )
 
+    def _ui_additional_without_device(self) -> bool:
+        if "ui_additional" in getattr(self, "__dict__", ()):
+            return self.ui_additional()
+        return super().ui_additional()
+
     def ui_additional(self) -> bool:
-        if self._is_device_dialog():
+        if not getattr(self, "_selecting_device", False) and self._is_device_dialog():
             return self._select_first_device(skip_first_screenshot=True)
         return super().ui_additional()
 
@@ -646,9 +653,18 @@ class AutomatonTower(AutomatonTowerEntry):
                 return False
 
             device_dialog = self._is_device_dialog()
-            if not device_dialog and self._is_prepare_page():
-                self._read_floor(OCR_FLOOR_PREPARE, "prepare")
-                return True
+            if not device_dialog:
+                if self._is_prepare_page():
+                    self._read_floor(OCR_FLOOR_PREPARE, "prepare")
+                    return True
+                if (
+                    self.appear(AUTOMATON_TOWER_CLEAR, interval=0)
+                    or self.appear(COMBAT_RESULT_CLEAR, interval=0)
+                    or self.appear(AUTOMATON_TOWER_NEXT_FLOOR, interval=0)
+                    or self._settlement_state() is not None
+                ):
+                    logger.info("Automaton Tower: landed on post-battle clear/settlement state")
+                    return True
 
             if timeout.reached():
                 logger.warning("Automaton Tower: enter floor timeout")
@@ -715,78 +731,83 @@ class AutomatonTower(AutomatonTowerEntry):
             in: pending or already selected device dialog
             out: floor list, battle preparation or clear result
         """
-        if getattr(self, "device_policy", None) is not None:
-            from tasks.automaton_tower.device_selection import DeviceSelector
+        prev_selecting = getattr(self, "_selecting_device", False)
+        self._selecting_device = True
+        try:
+            if getattr(self, "device_policy", None) is not None:
+                from tasks.automaton_tower.device_selection import DeviceSelector
 
-            return DeviceSelector(self, self.device_policy, self.device_record).run(skip_first_screenshot)
+                return DeviceSelector(self, self.device_policy, self.device_record).run(skip_first_screenshot)
 
-        x, y = self.DEVICE_SELECT_POINT
-        first_device = ClickButton((x, y, x + 1, y + 1), name="AUTOMATON_TOWER_FIRST_DEVICE")
-        select_retry = Timer(2)
-        confirm_retry = Timer(2)
-        timeout = Timer(20).start()
-        debug = getattr(self, "device_debug", None)
-        debug_started = False
-        while 1:
-            if skip_first_screenshot:
-                skip_first_screenshot = False
-            else:
-                self.device.screenshot()
+            x, y = self.DEVICE_SELECT_POINT
+            first_device = ClickButton((x, y, x + 1, y + 1), name="AUTOMATON_TOWER_FIRST_DEVICE")
+            select_retry = Timer(2)
+            confirm_retry = Timer(2)
+            timeout = Timer(20).start()
+            debug = getattr(self, "device_debug", None)
+            debug_started = False
+            while 1:
+                if skip_first_screenshot:
+                    skip_first_screenshot = False
+                else:
+                    self.device.screenshot()
 
-            if self._is_entry_overlay():
+                if self._is_entry_overlay():
+                    if timeout.reached():
+                        if debug is not None:
+                            debug.finish("timeout")
+                        return False
+                    self._handle_tower_entry()
+                    continue
+
+                device_dialog = self._is_device_dialog()
+                if not device_dialog:
+                    destination = None
+                    if self._is_floor_page():
+                        destination = "floor_list"
+                    elif self._is_prepare_page():
+                        destination = "prepare"
+                    elif self.appear(AUTOMATON_TOWER_CLEAR, interval=0) or self.appear(
+                        COMBAT_RESULT_CLEAR, interval=0
+                    ):
+                        destination = "clear"
+                    if destination is not None:
+                        if debug is not None:
+                            debug.finish(destination, confirmed=True)
+                        return True
+
                 if timeout.reached():
                     if debug is not None:
                         debug.finish("timeout")
+                    logger.warning("Automaton Tower: device selection timeout")
                     return False
-                self._handle_tower_entry()
-                continue
 
-            device_dialog = self._is_device_dialog()
-            if not device_dialog:
-                destination = None
-                if self._is_floor_page():
-                    destination = "floor_list"
-                elif self._is_prepare_page():
-                    destination = "prepare"
-                elif self.appear(AUTOMATON_TOWER_CLEAR, interval=0) or self.appear(
-                    COMBAT_RESULT_CLEAR, interval=0
-                ):
-                    destination = "clear"
-                if destination is not None:
-                    if debug is not None:
-                        debug.finish(destination, confirmed=True)
-                    return True
+                if device_dialog and self.appear(AUTOMATON_TOWER_DEVICE_CONFIRM, interval=0):
+                    if debug is not None and not debug_started:
+                        debug.begin(self.device.image, getattr(self, "current_floor", None), "first_card")
+                        debug_started = True
+                    # A request is not a selection. The disabled confirmation
+                    # proves the choice is still pending, so the same first card
+                    # can be retried. A green button preserves an existing choice.
+                    # Observe readiness without reserving the confirm interval:
+                    # selection and confirmation must not delay each other's first
+                    # action. Retries never extend the original deadline, and
+                    # unknown transition frames cannot authorize either click.
+                    if AUTOMATON_TOWER_DEVICE_CONFIRM.match_color(self.device.image, threshold=30):
+                        if confirm_retry.reached():
+                            if debug is not None:
+                                debug.requested(self.device.image)
+                            self.device.click(AUTOMATON_TOWER_DEVICE_CONFIRM)
+                            confirm_retry.reset()
+                    elif select_retry.reached():
+                        self.device.click(first_device)
+                        select_retry.reset()
+                    continue
 
-            if timeout.reached():
-                if debug is not None:
-                    debug.finish("timeout")
-                logger.warning("Automaton Tower: device selection timeout")
-                return False
-
-            if device_dialog and self.appear(AUTOMATON_TOWER_DEVICE_CONFIRM, interval=0):
-                if debug is not None and not debug_started:
-                    debug.begin(self.device.image, getattr(self, "current_floor", None), "first_card")
-                    debug_started = True
-                # A request is not a selection. The disabled confirmation
-                # proves the choice is still pending, so the same first card
-                # can be retried. A green button preserves an existing choice.
-                # Observe readiness without reserving the confirm interval:
-                # selection and confirmation must not delay each other's first
-                # action. Retries never extend the original deadline, and
-                # unknown transition frames cannot authorize either click.
-                if AUTOMATON_TOWER_DEVICE_CONFIRM.match_color(self.device.image, threshold=30):
-                    if confirm_retry.reached():
-                        if debug is not None:
-                            debug.requested(self.device.image)
-                        self.device.click(AUTOMATON_TOWER_DEVICE_CONFIRM)
-                        confirm_retry.reset()
-                elif select_retry.reached():
-                    self.device.click(first_device)
-                    select_retry.reset()
-                continue
-
-            if self.ui_additional() or self.handle_popup_confirm(interval=1):
-                continue
+                if self._ui_additional_without_device() or self.handle_popup_confirm(interval=1):
+                    continue
+        finally:
+            self._selecting_device = prev_selecting
 
     def _run_battle(self, skip_first_screenshot=True) -> str:
         """Run one tower battle, or stop on an unresolved stamina shortage.
@@ -1051,7 +1072,7 @@ class AutomatonTower(AutomatonTowerEntry):
                 continue
             if self.is_in_main(interval=0):
                 return True
-            if self.ui_additional() or self.handle_popup_confirm(interval=1):
+            if self._ui_additional_without_device() or self.handle_popup_confirm(interval=1):
                 timeout.reset()
                 continue
             if self.appear(BACK, interval=1):
@@ -1105,9 +1126,20 @@ class AutomatonTower(AutomatonTowerEntry):
                 success = True
             elif entered and (self._is_battle_or_clear_state() or self._enter_floor()):
                 while True:
-                    floor = self.current_floor if self.current_floor is not None else "unknown"
-                    logger.info(f"Automaton Tower: run floor {floor}")
-                    result = self._run_battle()
+                    if (settlement := self._settlement_state()) is not None:
+                        self._finish_tower(settlement)
+                        success = True
+                        break
+                    if not self._is_device_dialog() and (
+                        self.appear(AUTOMATON_TOWER_CLEAR, interval=0)
+                        or self.appear(COMBAT_RESULT_CLEAR, interval=0)
+                        or self.appear(AUTOMATON_TOWER_NEXT_FLOOR, interval=0)
+                    ):
+                        result = "clear"
+                    else:
+                        floor = self.current_floor if self.current_floor is not None else "unknown"
+                        logger.info(f"Automaton Tower: run floor {floor}")
+                        result = self._run_battle()
                     stamina_stop = result == "stamina"
                     if result != "clear":
                         break

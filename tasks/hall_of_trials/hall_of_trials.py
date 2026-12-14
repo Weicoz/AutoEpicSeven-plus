@@ -132,7 +132,8 @@ class HallOfTrials(HallOfTrialsEntry):
         return dimmed_prepare or dimmed_main
 
     def _safe_click(self, button) -> bool:
-        area = tuple(int(v) for v in button.button)
+        x1, y1, x2, y2 = button.button
+        area = (int(x1), int(y1), int(x2), int(y2))
         if is_in_challenge_mode_zone(area):
             logger.error(f"Hall of Trials: blocked forbidden Challenge Mode click {button.name} at {area}")
             self.exit_reason = "blocked_challenge_mode"
@@ -509,7 +510,7 @@ class HallOfTrials(HallOfTrialsEntry):
                         logger.info("Hall of Trials: confirm Result settlement")
                         if not self._safe_click(HALL_OF_TRIALS_RESULT_CONFIRM):
                             return "blocked"
-                        settlement_retry.reset()
+                    settlement_retry.reset()
                 continue
 
             if self.appear(COMBAT_RESULT_LEAVE, interval=0):

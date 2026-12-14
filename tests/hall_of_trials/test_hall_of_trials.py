@@ -240,8 +240,19 @@ class HallOfTrialsSafetyAndRulesTests(unittest.TestCase):
         self.assertEqual(classify_hall_rank_status("排名之外", "当前排名奖励 100,000"), "ranked")
         self.assertEqual(classify_hall_rank_status("", ""), "unknown")
         self.assertEqual(classify_hall_rank_status("加载中"), "unknown")
-        # Tail-letter noise, bare "排名之外", dates, and sub-1000 noise must NEVER be ranked.
-        for noisy in ("剩余16天S", "剩余16天 S", "16天 A", "Rank D", "S", "排名之外", "999", "2026/10/08"):
+        # Tail-letter noise, bare "排名之外", dates (slash or dot), and sub-1000 noise must NEVER be ranked.
+        for noisy in (
+            "剩余16天S",
+            "剩余16天 S",
+            "16天 A",
+            "Rank D",
+            "S",
+            "排名之外",
+            "999",
+            "2026/10/08",
+            "2026.10.08",
+            "12.3456",
+        ):
             with self.subTest(noisy=noisy):
                 self.assertEqual(classify_hall_rank_status(noisy, ""), "unknown")
 
@@ -253,7 +264,8 @@ class HallOfTrialsSafetyAndRulesTests(unittest.TestCase):
         self.assertEqual(filtered, ["正常提示"])
         self.assertIsNone(inspect_hall_modal_safety(filtered))
 
-        # 3-button cancel picker selects left 取消, never middle 确认 or right 不再显示.
+        # 3-button cancel picker selects left 取消 inside modal bounds (>=260),
+        # never middle 确认, right 不再显示, or outside-left x < 260 controls.
         self.assertEqual(
             pick_modal_cancel_box([
                 ((380, 540, 470, 572), "取消"),
@@ -261,6 +273,11 @@ class HallOfTrialsSafetyAndRulesTests(unittest.TestCase):
                 ((805, 540, 905, 572), "不再显示"),
             ]),
             (380, 540, 470, 572),
+        )
+        self.assertIsNone(
+            pick_modal_cancel_box([
+                ((100, 540, 180, 572), "取消"),
+            ])
         )
 
         self.assertEqual(inspect_hall_modal_safety(["消耗天空石购买入场券"]), "spending")
@@ -759,6 +776,28 @@ class HallOfTrialsStateMachineTests(unittest.TestCase):
             with patch.object(replay4.task, "_detect_ocr_boxes", return_value=[]) as ocr_mock:
                 self.assertEqual(replay4.task._run_battle(skip_first_screenshot=True), "settled")
             self.assertEqual(ocr_mock.call_count, 1)
+
+        # 5. P2-2: RESULT_CHECK without RESULT_CONFIRM resets settlement_retry to throttle OCR.
+        result_check_only = _compose("assets/global_cn/hall_of_trials/HALL_OF_TRIALS_RESULT_CHECK.png")
+        with ControlledClock() as clock:
+            replay5 = HallReplay(
+                [
+                    (_hall_prepare_canvas(), 0.5),
+                    (result_check_only, 0.5),  # t=0.5 -> first settlement_retry fires (1st OCR call)
+                    (result_check_only, 0.5),  # t=1.0 -> throttled (< 2.0s)
+                    (result_check_only, 1.5),  # t=1.5 -> throttled (< 2.0s), then advances to t=3.0
+                    (result_frame, 0.5),       # t=3.0 -> settlement_retry fires & clicks confirm (2nd OCR call)
+                    (_hall_main_ranked_canvas(), 0.5),
+                ],
+                clock,
+            )
+            with patch.object(replay5.task, "_detect_ocr_boxes", return_value=[]) as ocr_mock5:
+                self.assertEqual(replay5.task._run_battle(skip_first_screenshot=True), "settled")
+            self.assertEqual(ocr_mock5.call_count, 2)
+            self.assertEqual(
+                replay5.actions,
+                [(0, "HALL_OF_TRIALS_BATTLE_START"), (4, "HALL_OF_TRIALS_RESULT_CONFIRM")],
+            )
 
 
 if __name__ == "__main__":

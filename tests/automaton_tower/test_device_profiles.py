@@ -201,7 +201,12 @@ class TowerProfileTests(unittest.TestCase):
             self.assertIsNotNone(
                 self.catalog.resolve(name.replace("（", "(").replace("）", ")"))
             )
-        for name in ("未知开拓者佛里蒂丝强化装", "暴击强化装置", "单一攻击1级强化装置"):
+        lv1 = self.catalog.resolve("单一攻击1级强化装置")
+        lv2 = self.catalog.resolve("单一攻击2级强化装置")
+        self.assertIsNotNone(lv1)
+        self.assertIsNotNone(lv2)
+        self.assertNotEqual(lv1.id, lv2.id)
+        for name in ("未知开拓者佛里蒂丝强化装", "暴击强化装置", "单一攻击3级强化装置"):
             self.assertIsNone(self.catalog.resolve(name))
 
     def test_profile_import_export_and_accounts_are_separate_without_overwrite(self):
