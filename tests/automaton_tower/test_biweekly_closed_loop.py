@@ -1390,6 +1390,51 @@ class SmartDeviceAndStaminaExitTests(unittest.TestCase):
                 arr = np.array(Image.open(fdir / fname).convert("RGB"))
                 self.assertEqual(reader.selected_slot(arr), expected)
 
+        # P1-1 + P2-1 adversarial selected_slot checks: dual-bright slots, dual real-image
+        # composite, solid uniform canvas, and green/purple non-cyan colors MUST all return None.
+        from tasks.automaton_tower.device_selection import SELECT_BUTTONS
+
+        def _paint_arcs(colors: dict[int, tuple[int, int, int]]) -> np.ndarray:
+            canvas = np.zeros((720, 1280, 3), dtype=np.uint8)
+            for idx, rgb in colors.items():
+                x1, y1, x2, y2 = SELECT_BUTTONS[idx].area
+                canvas[y1:y2, x1:x2] = rgb
+            return canvas
+
+        for label, bad_img in (
+            ("dual_01_cyan", _paint_arcs({0: (78, 126, 149), 1: (78, 126, 149)})),
+            ("dual_12_cyan", _paint_arcs({1: (78, 126, 149), 2: (78, 126, 149)})),
+            ("solid_106_135_155", np.full((720, 1280, 3), (106, 135, 155), dtype=np.uint8)),
+            ("bright_green", _paint_arcs({1: (10, 220, 140)})),
+            ("emerald_green", _paint_arcs({1: (30, 180, 136)})),
+            ("purple", _paint_arcs({1: (150, 118, 200)})),
+            ("lavender", _paint_arcs({1: (180, 140, 230)})),
+        ):
+            with self.subTest(adversarial_selected_slot=label):
+                self.assertIsNone(reader.selected_slot(bad_img))
+
+        # Dual real-image composite: slot 0 from 18-05-46 (slot 0 selected) + slot 1 from 00-21-36 (slot 1 selected).
+        img_180546 = np.array(Image.open(fdir / "2026-11-15_18-05-46-907553.png").convert("RGB"))
+        img_002136_src = np.array(Image.open(fdir / "2026-11-15_00-21-36-380571.png").convert("RGB"))
+        dual_real = img_180546.copy()
+        x1, y1, x2, y2 = SELECT_BUTTONS[1].area
+        dual_real[y1:y2, x1:x2] = img_002136_src[y1:y2, x1:x2]
+        self.assertIsNone(reader.selected_slot(dual_real))
+
+        # P2-2: 45%-dimmed AUTOMATON_TOWER_MANAGE_TEAM triggers _is_dimmed_prepare_backdrop(),
+        # while bright AUTOMATON_TOWER_MANAGE_TEAM does NOT.
+        manage_bright = _compose_canvas("assets/global_cn/automaton_tower/AUTOMATON_TOWER_MANAGE_TEAM.png")
+        manage_dim45 = (manage_bright.astype(np.float32) * 0.45).astype(np.uint8)
+        with ControlledClock() as clock:
+            replay_dim = _CustomTowerReplay(
+                [capture("m:bright", 0.5), capture("m:dim45", 0.5)],
+                clock,
+                {"m:bright": manage_bright, "m:dim45": manage_dim45},
+            )
+            self.assertFalse(replay_dim.task._is_dimmed_prepare_backdrop())
+            replay_dim.task.device.screenshot()
+            self.assertTrue(replay_dim.task._is_dimmed_prepare_backdrop())
+
         # P0-1 + P0-3 live replay on 00-21-36 WITHOUT mocking selected_slot: confirms slot 1 immediately!
         img_002136 = np.array(Image.open(fdir / "2026-11-15_00-21-36-380571.png").convert("RGB"))
         clear = _compose_canvas("assets/global_cn/automaton_tower/AUTOMATON_TOWER_CLEAR.png")

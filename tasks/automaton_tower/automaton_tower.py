@@ -265,7 +265,7 @@ class AutomatonTower(AutomatonTowerEntry):
             AUTOMATON_TOWER_BATTLE_START, threshold=30
         )
         dimmed_manage = self.appear(AUTOMATON_TOWER_MANAGE_TEAM, interval=0) and not self.match_template_color(
-            AUTOMATON_TOWER_MANAGE_TEAM, threshold=30
+            AUTOMATON_TOWER_MANAGE_TEAM, threshold=20
         )
         return dimmed_prepare or dimmed_start or dimmed_manage
 
@@ -1361,7 +1361,8 @@ class AutomatonTower(AutomatonTowerEntry):
         Returns:
             ``"next"`` when a new preparation page is visible,
             ``"finished"`` when the tower confirms conquest,
-            ``"failed"`` when the page never reaches either state.
+            ``"stamina"`` when the stamina-insufficient dialog appears,
+            ``"failed"`` when the page never reaches any of those states.
         """
         timeout = Timer(self.FLOOR_TIMEOUT_SECONDS, count=90).start()
         # The result page may return to a floor list before opening the next
