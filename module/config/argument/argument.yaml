@@ -581,6 +581,9 @@ AutomatonTower:
     value: 5
     option: [ 0, 1, 2, 3, 4, 5 ]
   AutoReplaceDeadHero: false
+  SmartDevicePreset:
+    value: none
+    option: [ none, violet_front ]
 
 HallOfTrials:
   SkipIfRanked: true

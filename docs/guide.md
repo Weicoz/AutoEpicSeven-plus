@@ -29,7 +29,7 @@ $py = '.\.venv\Scripts\python.exe'
 & $py .\aesctl.py config set Alas.Emulator.ServerRegion=Global   # 国际服子区服（Asia/Korea/Japan=02:00, Global=18:00, Europe=11:00）
 & $py .\aesctl.py tower-config get
 & $py .\aesctl.py tower-config set --stamina-enabled true --reserve-leaves 30 --debug-enabled false
-& $py .\aesctl.py tower-config set --auto-replace-dead-hero true
+& $py .\aesctl.py tower-config set --auto-replace-dead-hero true --smart-device-preset violet_front
 & $py .\aesctl.py config set AutomatonTower.AutomatonTower.TargetStage=5 AutomatonTower.Scheduler.Enable=true
 & $py .\aesctl.py config set HallOfTrials.Scheduler.Enable=true HallOfTrials.HallOfTrials.SkipIfRanked=true
 & $py .\aesctl.py run HallOfTrials --replace
@@ -39,8 +39,8 @@ $py = '.\.venv\Scripts\python.exe'
 & $py .\aesctl.py upstream
 ```
 
-- **欧多马顿塔装置选择说明**：默认未配置方案（`active_profile=null`）时自动按内置保底顺序直选首张装置卡并确认；启用自定义 YAML 装置方案时按 `tasks/automaton_tower/device_catalog.json` 词典解析卡名并按优先级打分（已收录 Origin 8.8 常用装置，如新赛季新增未收录卡需补录词典或切回无方案直选）。
-- **欧多马顿塔阵亡自动换角色（`AutomatonTower.AutomatonTower.AutoReplaceDeadHero`）**：默认关闭（`false`），关闭时备战页检测到 HP 0% 阵亡英雄立即安全停止（`dead_hero_in_team`）；显式开启（`true`）后自动打开「管理队伍」从右侧候选列表替换存活角色继续爬塔，严守**零复活、零雌蕊圣叶、零天空石、零生命之叶**红线，遇任何复活或消费弹窗立刻取消并中止。
+- **欧多马顿塔装置选择说明**：优先级为「自定义 YAML 装置方案（`active_profile`） > 智能装置偏好（`SmartDevicePreset`，默认 `none`，可选 `violet_front` 菲奥雷托前排主核） > 默认直选第一张」。启用 `SmartDevicePreset=violet_front` 时，对 3 张装置卡完整标题/标签/效果正文做确定性打分（优先菲奥雷托专属、前排反击、盗贼/单一攻击/基本技能、自然属性，强避坑其他英雄/职业/属性专属，未知新装置零卡死；OCR 全空安全回退 0 号槽）。
+- **欧多马顿塔阵亡自动换角色（`AutomatonTower.AutomatonTower.AutoReplaceDeadHero`）**：默认关闭（`false`），关闭时备战页检测到 HP 0% 阵亡英雄立即安全停止（`dead_hero_in_team`）；显式开启（`true`）后自动打开「管理队伍」从右侧候选列表替换存活角色继续爬塔，严守**零复活、零雌蕊圣叶、零天空石、零生命之叶**红线，遇任何复活或消费弹窗立刻取消并中止。体力不足停步时会先只点左侧「取消」关闭「行动力不足」弹窗并安全返回大厅。
 
 ## 3. MCP 接入（`aes_mcp.py`）
 

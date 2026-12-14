@@ -1844,6 +1844,14 @@
       "AutoReplaceDeadHero": {
         "type": "checkbox",
         "value": false
+      },
+      "SmartDevicePreset": {
+        "type": "select",
+        "value": "none",
+        "option": [
+          "none",
+          "violet_front"
+        ]
       }
     }
   },

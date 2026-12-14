@@ -1390,6 +1390,12 @@
     "AutoReplaceDeadHero": {
       "name": "Auto Replace Dead Hero",
       "help": "When a 0% HP fallen hero is detected in the tower team, automatically open Manage Team and swap in a living hero from the right-hand roster without ever spending Stigma to revive. Disabled by default; stops safely when disabled."
+    },
+    "SmartDevicePreset": {
+      "name": "Smart Device Preset",
+      "help": "When no custom YAML device profile is active, deterministically scores all 3 device cards via OCR without blocking on unknown devices. Custom YAML profiles still take priority when enabled.",
+      "none": "Off (Profile or First Card)",
+      "violet_front": "Violet Front-Row Carry"
     }
   },
   "HallOfTrials": {

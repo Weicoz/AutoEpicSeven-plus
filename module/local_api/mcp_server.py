@@ -40,7 +40,7 @@ _TOOL_SPECS: tuple[tuple[str, str, dict[str, dict[str, Any]], tuple[str, ...]], 
     ("aes_upstream", "Check upstream Rea1-ms/AutoEpicSeven commits, activity scripts, calendar, and conflicts.", {
         "fetch": {"type": "boolean", "default": True},
     }, ()),
-    ("aes_tower_config", "Read or update Automaton Tower settings (stamina, active_profile, debug_enabled, target_stage, auto_replace_dead_hero, scheduler_enable) and list profiles.", {
+    ("aes_tower_config", "Read or update Automaton Tower settings (stamina, active_profile, debug_enabled, target_stage, auto_replace_dead_hero, smart_device_preset, scheduler_enable) and list profiles.", {
         "config": _CFG,
         "stamina": {
             "type": "object",
@@ -68,6 +68,11 @@ _TOOL_SPECS: tuple[tuple[str, str, dict[str, dict[str, Any]], tuple[str, ...]], 
         "auto_replace_dead_hero": {
             "type": "boolean",
             "description": "Optional toggle for AutomatonTower.AutomatonTower.AutoReplaceDeadHero (swap fallen hero without reviving).",
+        },
+        "smart_device_preset": {
+            "type": "string",
+            "enum": ["none", "violet_front"],
+            "description": "Optional deterministic device scoring preset when no custom YAML profile is active.",
         },
         "scheduler_enable": {
             "type": "boolean",
@@ -102,6 +107,7 @@ def _call_tower_config(client: LocalApiClient, args: dict[str, Any]) -> dict[str
         "debug_enabled",
         "target_stage",
         "auto_replace_dead_hero",
+        "smart_device_preset",
         "scheduler_enable",
     }
     if unknown := set(args) - allowed:
@@ -111,8 +117,9 @@ def _call_tower_config(client: LocalApiClient, args: dict[str, Any]) -> dict[str
     has_debug = "debug_enabled" in args
     has_stage = "target_stage" in args
     has_replace = "auto_replace_dead_hero" in args
+    has_preset = "smart_device_preset" in args
     has_sched = "scheduler_enable" in args
-    if not (has_stamina or has_active or has_debug or has_stage or has_replace or has_sched):
+    if not (has_stamina or has_active or has_debug or has_stage or has_replace or has_preset or has_sched):
         return client.get_tower_settings(args.get("config"))
     if has_debug and type(args["debug_enabled"]) is not bool:
         raise TypeError(f"Parameter 'debug_enabled' must be a boolean, got {args['debug_enabled']!r}")
@@ -121,6 +128,10 @@ def _call_tower_config(client: LocalApiClient, args: dict[str, Any]) -> dict[str
     if has_replace and type(args["auto_replace_dead_hero"]) is not bool:
         raise TypeError(
             f"Parameter 'auto_replace_dead_hero' must be a boolean, got {args['auto_replace_dead_hero']!r}"
+        )
+    if has_preset and (type(args["smart_device_preset"]) is not str or args["smart_device_preset"] not in ("none", "violet_front")):
+        raise ValueError(
+            f"Parameter 'smart_device_preset' must be one of ('none', 'violet_front'), got {args['smart_device_preset']!r}"
         )
     if has_sched and type(args["scheduler_enable"]) is not bool:
         raise TypeError(f"Parameter 'scheduler_enable' must be a boolean, got {args['scheduler_enable']!r}")
@@ -131,6 +142,7 @@ def _call_tower_config(client: LocalApiClient, args: dict[str, Any]) -> dict[str
         debug_enabled=args["debug_enabled"] if has_debug else UNSET,
         target_stage=args["target_stage"] if has_stage else UNSET,
         auto_replace_dead_hero=args["auto_replace_dead_hero"] if has_replace else UNSET,
+        smart_device_preset=args["smart_device_preset"] if has_preset else UNSET,
         scheduler_enable=args["scheduler_enable"] if has_sched else UNSET,
     )
 

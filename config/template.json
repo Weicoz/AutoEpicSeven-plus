@@ -404,7 +404,8 @@
     },
     "AutomatonTower": {
       "TargetStage": 5,
-      "AutoReplaceDeadHero": false
+      "AutoReplaceDeadHero": false,
+      "SmartDevicePreset": "none"
     }
   },
   "SanctuaryMonthly": {

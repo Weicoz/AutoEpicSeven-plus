@@ -481,6 +481,7 @@ class AutomatonTowerBiweeklyClosedLoopTests(unittest.TestCase):
                 ),
                 patch.object(task, "_run_battle", side_effect=_record_battle),
                 patch.object(task, "_cancel_stamina_dialog"),
+                patch.object(task, "_return_to_main", return_value=True),
             ):
                 store_cls.return_value.stamina.return_value = StaminaSettings()
                 store_cls.return_value.active.return_value = None
@@ -768,9 +769,10 @@ class DeadHeroSwapTests(unittest.TestCase):
             pick_swap_modal_cancel_box,
         )
 
-        # 1. config/template.json defaults: AutoReplaceDeadHero=false & both schedulers Enable=false.
+        # 1. config/template.json defaults: AutoReplaceDeadHero=false, SmartDevicePreset=none, both schedulers false.
         template = json.loads((ROOT / "config/template.json").read_text(encoding="utf-8"))
         self.assertIs(template["AutomatonTower"]["AutomatonTower"]["AutoReplaceDeadHero"], False)
+        self.assertEqual(template["AutomatonTower"]["AutomatonTower"]["SmartDevicePreset"], "none")
         self.assertIs(template["AutomatonTower"]["Scheduler"]["Enable"], False)
         self.assertIs(template["HallOfTrials"]["Scheduler"]["Enable"], False)
 
@@ -969,6 +971,263 @@ class DeadHeroSwapTests(unittest.TestCase):
             replay2.drag = lambda p1, p2, **kw: None
             self.assertFalse(replay2.task._replace_dead_heroes(skip_first_screenshot=True))
             self.assertEqual(replay2.task.exit_reason, "dead_hero_swap_failed")
+
+
+class SmartDeviceAndStaminaExitTests(unittest.TestCase):
+    def setUp(self) -> None:
+        server.set_lang("global_cn")
+
+    def test_violet_front_scoring_tiers_exclusions_and_unknown_cards(self) -> None:
+        from tasks.automaton_tower.smart_device import (
+            DeviceCardObservation,
+            choose_smart_device,
+            score_device_for_preset,
+        )
+
+        # 1. Violet exclusive (+150) vs Remnant Violet (MUST NOT match Green Violet -> -120!)
+        violet = score_device_for_preset("violet_front", "菲奥雷托强化装置", "专属", "菲奥雷托闪避后反击")
+        remnant = score_device_for_preset("violet_front", "残影的菲奥雷托强化装置", "专属", "残影的菲奥雷托闪避提升")
+        other_hero = score_device_for_preset("violet_front", "未知开拓者佛里蒂丝强化装置", "专属", "速度提升")
+        unknown_hero = score_device_for_preset("violet_front", "海斯特强化装置", "专属", "攻击力提升")
+        self.assertGreaterEqual(violet.score, 150)
+        self.assertLess(remnant.score, 0)
+        self.assertLess(other_hero.score, 0)
+        self.assertLess(unknown_hero.score, 0)
+
+        # 2. Front counter > Single attack extra dmg > Generic damage stack
+        front_counter = score_device_for_preset(
+            "violet_front", "前排英雄反击强化装置", "All 共用", "前排英雄受击时有几率反击"
+        )
+        single_extra = score_device_for_preset(
+            "violet_front",
+            "单一攻击1级强化装置",
+            "All 共用",
+            "我军人员发动单一攻击时，根据自身攻击力等比对全体敌人造成额外伤害。",
+            rarity="高级装置",
+            level_text="Lv.1/3",
+        )
+        dmg_stack = score_device_for_preset(
+            "violet_front",
+            "伤害量叠加提升1级装置",
+            "All 共用",
+            "回合开始时，伤害量提升13%/26%/40%，最多可叠加5次。",
+            rarity="一般装置",
+            level_text="Lv.1/3",
+        )
+        multi_elem = score_device_for_preset(
+            "violet_front",
+            "多属性强化装置",
+            "All 共用",
+            "战斗开始时，我军人员属性越多样，攻击力分别提升30%、50%、100%。",
+            rarity="高级装置",
+        )
+        self.assertGreater(front_counter.score, single_extra.score)
+        self.assertGreater(single_extra.score, multi_elem.score)
+        self.assertGreater(multi_elem.score, dmg_stack.score)
+
+        # 3. Exact Origin 8.8 3-card offer chooses slot 2 (单一攻击1级强化装置)
+        offer = [
+            DeviceCardObservation(
+                slot=0,
+                title="伤害量叠加提升1级装置",
+                rarity="一般装置",
+                tag="All 共用",
+                desc="回合开始时，伤害量提升13%/26%/40%，最多可叠加5次。",
+                level_text="Lv.1/3",
+            ),
+            DeviceCardObservation(
+                slot=1,
+                title="多属性强化装置",
+                rarity="高级装置",
+                tag="All 共用",
+                desc="战斗开始时，我军人员属性越多样，攻击力分别提升30%、50%、100%。",
+            ),
+            DeviceCardObservation(
+                slot=2,
+                title="单一攻击1级强化装置",
+                rarity="高级装置",
+                tag="All 共用",
+                desc="我军人员发动单一攻击时，根据自身攻击力等比对全体敌人造成额外伤害。",
+                level_text="Lv.1/3",
+            ),
+        ]
+        best_slot, scored = choose_smart_device("violet_front", offer)
+        self.assertEqual(best_slot, 2)
+        self.assertGreater(scored[2][1].score, scored[1][1].score)
+        self.assertGreater(scored[2][1].score, scored[0][1].score)
+
+        # 4. Incompatible class/element/back-row/pure-effectiveness penalties
+        warrior = score_device_for_preset("violet_front", "战士攻击力强化装置", "战士", "战士攻击力提升50%")
+        fire = score_device_for_preset("violet_front", "(火焰)暴击强化装置", "火焰", "火焰属性英雄暴击率提升")
+        back_only = score_device_for_preset("violet_front", "后排英雄强化装置", "All 共用", "后排英雄防御提升")
+        pure_eff = score_device_for_preset("violet_front", "命中提升装置", "All 共用", "效果命中提升40%")
+        self.assertLess(warrior.score, 0)
+        self.assertLess(fire.score, 0)
+        self.assertLess(back_only.score, 0)
+        self.assertLess(pure_eff.score, 0)
+
+        # 5. Uncataloged brand-new device scores cleanly with zero exception
+        brand_new = score_device_for_preset(
+            "violet_front",
+            "新赛季神秘闪避反击装置",
+            "盗贼 自然",
+            "回避后发动基本技能追加攻击并附带特殊钉",
+            rarity="传说",
+        )
+        self.assertGreater(brand_new.score, 250)
+
+        # 6. All-empty OCR gracefully falls back to slot 0 without raising
+        empty_cards = [DeviceCardObservation(slot=i, title="", rarity="", tag="", desc="") for i in range(3)]
+        fallback_slot, _ = choose_smart_device("violet_front", empty_cards)
+        self.assertEqual(fallback_slot, 0)
+
+    def test_smart_device_selector_halo_verification_fallback_and_profile_priority(self) -> None:
+        from tasks.automaton_tower.assets.assets_automaton_tower_device import (
+            DEVICE_LEFT_SELECTED,
+            DEVICE_RIGHT_SELECTED,
+        )
+        from tasks.automaton_tower.smart_device import DeviceCardObservation
+
+        dlg = _compose_canvas(
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_DEVICE_DIALOG.2.png",
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_DEVICE_CONFIRM.png",
+        )
+        clear = _compose_canvas("assets/global_cn/automaton_tower/AUTOMATON_TOWER_CLEAR.png")
+
+        # 1. Picks slot 2, checks blue halo before confirming, never raises RequestHumanTakeover.
+        offer = [
+            DeviceCardObservation(0, "战士攻击力强化装置", "一般装置", "战士", "战士攻击力提升"),
+            DeviceCardObservation(1, "伤害量叠加提升1级装置", "一般装置", "All 共用", "伤害量提升"),
+            DeviceCardObservation(2, "单一攻击1级强化装置", "高级装置", "All 共用", "单一攻击对全体造成额外伤害"),
+        ]
+        with ControlledClock() as clock:
+            replay = _CustomTowerReplay(
+                [capture("c:d0", 0.5), capture("c:d1", 0.5), capture("c:clr", 0.5)],
+                clock,
+                {"c:d0": dlg, "c:d1": dlg, "c:clr": clear},
+            )
+            task = replay.task
+            del task.__dict__["ui_additional"]
+            task.device_policy = None
+            task.config.AutomatonTower_SmartDevicePreset = "violet_front"
+            with (
+                patch("tasks.automaton_tower.smart_device.read_device_cards", return_value=offer),
+                patch(
+                    "tasks.automaton_tower.smart_device.DeviceReader.selected_slot",
+                    side_effect=lambda img: 2 if replay.index >= 1 else None,
+                ),
+                patch.object(
+                    AUTOMATON_TOWER_DEVICE_CONFIRM,
+                    "match_color",
+                    side_effect=lambda img, threshold=30: replay.index >= 1,
+                ),
+            ):
+                self.assertTrue(task._select_first_device(skip_first_screenshot=True))
+            self.assertEqual(
+                replay.actions,
+                [(0, DEVICE_RIGHT_SELECTED.name), (1, AUTOMATON_TOWER_DEVICE_CONFIRM.name)],
+            )
+
+        # 2. All-empty OCR falls back to slot 0 safely without raising RequestHumanTakeover.
+        empty_offer = [DeviceCardObservation(i, "", "", "", "") for i in range(3)]
+        with ControlledClock() as clock:
+            replay_empty = _CustomTowerReplay(
+                [capture("c:d0", 0.5), capture("c:d1", 0.5), capture("c:clr", 0.5)],
+                clock,
+                {"c:d0": dlg, "c:d1": dlg, "c:clr": clear},
+            )
+            task_empty = replay_empty.task
+            del task_empty.__dict__["ui_additional"]
+            task_empty.device_policy = None
+            task_empty.config.AutomatonTower_SmartDevicePreset = "violet_front"
+            with (
+                patch("tasks.automaton_tower.smart_device.read_device_cards", return_value=empty_offer),
+                patch(
+                    "tasks.automaton_tower.smart_device.DeviceReader.selected_slot",
+                    side_effect=lambda img: 0 if replay_empty.index >= 1 else None,
+                ),
+                patch.object(
+                    AUTOMATON_TOWER_DEVICE_CONFIRM,
+                    "match_color",
+                    side_effect=lambda img, threshold=30: replay_empty.index >= 1,
+                ),
+            ):
+                self.assertTrue(task_empty._select_first_device(skip_first_screenshot=True))
+            self.assertEqual(
+                replay_empty.actions,
+                [(0, DEVICE_LEFT_SELECTED.name), (1, AUTOMATON_TOWER_DEVICE_CONFIRM.name)],
+            )
+
+        # 3. Custom YAML device_policy keeps priority over SmartDevicePreset.
+        with ControlledClock() as clock:
+            replay_pri = _CustomTowerReplay([capture("c:d0", 0.5)], clock, {"c:d0": dlg})
+            task_pri = replay_pri.task
+            task_pri.device_policy = object()
+            task_pri.device_record = object()
+            task_pri.config.AutomatonTower_SmartDevicePreset = "violet_front"
+            with (
+                patch("tasks.automaton_tower.device_selection.DeviceSelector") as custom_sel,
+                patch(
+                    "tasks.automaton_tower.smart_device.SmartDeviceSelector",
+                    side_effect=AssertionError("custom profile must take priority"),
+                ),
+            ):
+                custom_sel.return_value.run.return_value = True
+                self.assertTrue(task_pri._select_first_device(skip_first_screenshot=True))
+                custom_sel.assert_called_once()
+
+    def test_stamina_stop_cancels_dialog_then_returns_to_main_without_back_spam(self) -> None:
+        from tasks.base.assets.assets_base_page import BACK
+        from tasks.knights.assets.assets_knights_world_boss_entry_resources import (
+            WORLD_BOSS_NO_STAMINA as STAMINA_DIALOG,
+        )
+        from tasks.knights.assets.assets_knights_world_boss_entry_resources import (
+            WORLD_BOSS_STAMINA_CANCEL as STAMINA_CANCEL,
+        )
+
+        # Build a dimmed prepare screen overlaid with the exact stamina dialog + Cancel button.
+        dimmed_prep = (
+            _compose_canvas(
+                "assets/global_cn/automaton_tower/AUTOMATON_TOWER_PREPARE_CHECK.png",
+                BACK.buttons[0].file,
+            ).astype(np.float32)
+            * 0.45
+        ).astype(np.uint8)
+        for rel in (STAMINA_DIALOG.buttons[0].file, STAMINA_CANCEL.buttons[0].file):
+            arr = np.array(Image.open(ROOT / rel).convert("RGB"))
+            mask = np.any(arr > 0, axis=2)
+            dimmed_prep[mask] = arr[mask]
+
+        bright_prep = _compose_canvas(
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_PREPARE_CHECK.png",
+            BACK.buttons[0].file,
+        )
+        main_blank = np.zeros((720, 1280, 3), dtype=np.uint8)
+
+        # Verify STAMINA_CANCEL stays strictly left of the Purchase button (x >= 680).
+        self.assertLess(STAMINA_CANCEL.button[2], 640)
+        self.assertTrue(STAMINA_DIALOG.match_template_color(dimmed_prep, threshold=30))
+        self.assertTrue(STAMINA_CANCEL.match_template_color(dimmed_prep, threshold=30))
+
+        # Scenario: stamina popup appears right as _return_to_main runs -> MUST click ONLY STAMINA_CANCEL first,
+        # NEVER click BACK against the dimmed popup, then click BACK once on bright prepare -> main.
+        with ControlledClock() as clock:
+            replay = _CustomTowerReplay(
+                [
+                    capture("c:stam", 0.5),  # 0: initial frame
+                    capture("c:stam", 0.5),  # 1: _return_to_main sees stamina dialog -> clicks STAMINA_CANCEL
+                    capture("c:prep", 0.5),  # 2: dialog closed -> exits _cancel_stamina_dialog
+                    capture("c:prep", 0.5),  # 3: _return_to_main sees bright BACK -> clicks BACK
+                    capture("c:main", 0.5),  # 4: arrived at main!
+                ],
+                clock,
+                {"c:stam": dimmed_prep, "c:prep": bright_prep, "c:main": main_blank},
+            )
+            task = replay.task
+            del task.__dict__["ui_additional"]
+            task.is_in_main = lambda interval=0: replay.index >= 4
+            self.assertTrue(task._return_to_main())
+            self.assertEqual(replay.actions, [(1, STAMINA_CANCEL.name), (3, BACK.name)])
 
 
 if __name__ == "__main__":

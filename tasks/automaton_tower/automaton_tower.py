@@ -187,6 +187,10 @@ class AutomatonTower(AutomatonTowerEntry):
     def _auto_replace_dead_hero_enabled(self) -> bool:
         return bool(getattr(self.config, "AutomatonTower_AutoReplaceDeadHero", False))
 
+    def _smart_device_preset(self) -> str:
+        raw = getattr(self.config, "AutomatonTower_SmartDevicePreset", "none")
+        return raw if isinstance(raw, str) and raw in ("none", "violet_front") else "none"
+
     def _detect_dead_hero_slots(self) -> list[int]:
         return detect_dead_hero_slots(getattr(self.device, "image", None))
 
@@ -1004,6 +1008,12 @@ class AutomatonTower(AutomatonTowerEntry):
 
                 return DeviceSelector(self, self.device_policy, self.device_record).run(skip_first_screenshot)
 
+            preset = self._smart_device_preset()
+            if preset != "none" and server.lang == "global_cn":
+                from tasks.automaton_tower.smart_device import SmartDeviceSelector
+
+                return SmartDeviceSelector(self, preset).run(skip_first_screenshot)
+
             x, y = self.DEVICE_SELECT_POINT
             first_device = ClickButton((x, y, x + 1, y + 1), name="AUTOMATON_TOWER_FIRST_DEVICE")
             select_retry = Timer(2)
@@ -1314,7 +1324,15 @@ class AutomatonTower(AutomatonTowerEntry):
                 self._read_floor(OCR_FLOOR_PREPARE, "prepare")
                 return "next"
 
-            if self.appear_then_click(AUTOMATON_TOWER_NEXT_FLOOR, interval=1):
+            if self._is_stamina_dialog():
+                self._cancel_stamina_dialog()
+                continue
+
+            if (
+                self.appear(AUTOMATON_TOWER_CLEAR, interval=0)
+                or self.appear(COMBAT_RESULT_CLEAR, interval=0)
+            ) and self.match_template_color(AUTOMATON_TOWER_NEXT_FLOOR, interval=2, threshold=30):
+                self.device.click(AUTOMATON_TOWER_NEXT_FLOOR)
                 timeout.reset()
                 continue
 
@@ -1336,7 +1354,7 @@ class AutomatonTower(AutomatonTowerEntry):
                 timeout.reset()
 
     def _cancel_stamina_dialog(self) -> None:
-        """Dismiss a visible refill prompt without leaving the tower."""
+        """Dismiss a visible refill prompt safely by clicking ONLY the left Cancel button."""
         if not self._is_stamina_dialog():
             return
 
@@ -1344,7 +1362,13 @@ class AutomatonTower(AutomatonTowerEntry):
         cancel_retry = Timer(3)
         while not deadline.reached():
             if self._is_stamina_dialog():
-                if cancel_retry.reached() and self.match_template_color(STAMINA_CANCEL, threshold=30):
+                # Safety guard: STAMINA_CANCEL must stay strictly on the left Cancel button,
+                # well separated from the right-side green Purchase button (x >= 680).
+                if (
+                    cancel_retry.reached()
+                    and STAMINA_CANCEL.button[2] < 640
+                    and self.match_template_color(STAMINA_CANCEL, threshold=30)
+                ):
                     self.device.click(STAMINA_CANCEL)
                     cancel_retry.reset()
             elif self._is_prepare_page() or self._is_floor_page() or self._is_tower_page():
@@ -1352,6 +1376,8 @@ class AutomatonTower(AutomatonTowerEntry):
             self.device.screenshot()
 
         logger.warning("Automaton Tower: could not confirm that the stamina dialog closed; stopping")
+
+    _close_stamina_dialog = _cancel_stamina_dialog
 
     def _return_to_main(self) -> bool:
         """Leave tower-local pages and confirm the main page."""
@@ -1362,8 +1388,7 @@ class AutomatonTower(AutomatonTowerEntry):
             if timeout.reached():
                 return False
             if self._is_stamina_dialog():
-                if self.match_template_color(STAMINA_CANCEL, interval=3, threshold=30):
-                    self.device.click(STAMINA_CANCEL)
+                self._cancel_stamina_dialog()
                 continue
             if self._is_entry_overlay():
                 self._handle_tower_entry()
@@ -1471,7 +1496,7 @@ class AutomatonTower(AutomatonTowerEntry):
             if not human_takeover:
                 if stamina_stop:
                     self._cancel_stamina_dialog()
-                elif not self.is_in_main(interval=0) and not self._return_to_main():
+                if not self.is_in_main(interval=0) and not self._return_to_main():
                     success = False
                 self._schedule_next_run(success=success, stamina_stop=stamina_stop)
 

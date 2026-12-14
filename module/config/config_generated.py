@@ -262,6 +262,7 @@ class GeneratedConfig:
     # Group `AutomatonTower`
     AutomatonTower_TargetStage = 5  # 0, 1, 2, 3, 4, 5
     AutomatonTower_AutoReplaceDeadHero = False
+    AutomatonTower_SmartDevicePreset = 'none'  # none, violet_front
 
     # Group `HallOfTrials`
     HallOfTrials_SkipIfRanked = True

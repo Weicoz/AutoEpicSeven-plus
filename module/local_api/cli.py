@@ -31,6 +31,7 @@ def _extract_tower_updates(args: argparse.Namespace) -> dict[str, Any]:
     debug_enabled: Any = UNSET
     target_stage: Any = UNSET
     auto_replace_dead_hero: Any = UNSET
+    smart_device_preset: Any = UNSET
     scheduler_enable: Any = UNSET
 
     if args.pairs:
@@ -47,13 +48,16 @@ def _extract_tower_updates(args: argparse.Namespace) -> dict[str, Any]:
                 target_stage = val
             elif key == "auto_replace_dead_hero":
                 auto_replace_dead_hero = val
+            elif key == "smart_device_preset":
+                smart_device_preset = val
             elif key == "scheduler_enable":
                 scheduler_enable = val
             else:
                 raise ValueError(
                     f"Unknown tower-config key {key!r}; allowed: "
                     "stamina.enabled, stamina.reserve_leaves, active_profile, "
-                    "debug_enabled, target_stage, auto_replace_dead_hero, scheduler_enable"
+                    "debug_enabled, target_stage, auto_replace_dead_hero, "
+                    "smart_device_preset, scheduler_enable"
                 )
 
     if args.stamina_enabled is not None:
@@ -72,6 +76,8 @@ def _extract_tower_updates(args: argparse.Namespace) -> dict[str, Any]:
         target_stage = args.target_stage
     if args.auto_replace_dead_hero is not None:
         auto_replace_dead_hero = _parse_bool_flag(args.auto_replace_dead_hero, "--auto-replace-dead-hero")
+    if args.smart_device_preset is not None:
+        smart_device_preset = args.smart_device_preset.strip()
     if args.scheduler_enable is not None:
         scheduler_enable = _parse_bool_flag(args.scheduler_enable, "--scheduler-enable")
 
@@ -81,6 +87,7 @@ def _extract_tower_updates(args: argparse.Namespace) -> dict[str, Any]:
         and debug_enabled is UNSET
         and target_stage is UNSET
         and auto_replace_dead_hero is UNSET
+        and smart_device_preset is UNSET
         and scheduler_enable is UNSET
     ):
         raise ValueError("tower-config set requires at least one setting flag or key=value pair")
@@ -90,6 +97,7 @@ def _extract_tower_updates(args: argparse.Namespace) -> dict[str, Any]:
         "debug_enabled": debug_enabled,
         "target_stage": target_stage,
         "auto_replace_dead_hero": auto_replace_dead_hero,
+        "smart_device_preset": smart_device_preset,
         "scheduler_enable": scheduler_enable,
     }
 
@@ -126,13 +134,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--auto-replace-dead-hero",
         help="Auto-replace 0%% HP dead hero from roster without reviving (true/false)",
     )
+    tcfg_set.add_argument(
+        "--smart-device-preset",
+        help="Smart device scoring preset when no custom YAML profile is active (none/violet_front)",
+    )
     tcfg_set.add_argument("--scheduler-enable", help="Enable/disable AutomatonTower scheduler (true/false)")
     tcfg_set.add_argument(
         "pairs",
         nargs="*",
         help=(
             "Optional key=value pairs (stamina.enabled, stamina.reserve_leaves, "
-            "active_profile, debug_enabled, target_stage, auto_replace_dead_hero, scheduler_enable)"
+            "active_profile, debug_enabled, target_stage, auto_replace_dead_hero, "
+            "smart_device_preset, scheduler_enable)"
         ),
     )
 

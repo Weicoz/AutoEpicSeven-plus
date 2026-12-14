@@ -351,6 +351,8 @@ def _read_automaton_tower_settings(account: str, store: Any) -> dict[str, Any]:
     raw_stage = tower_opts.get("TargetStage", 5)
     target_stage = raw_stage if type(raw_stage) is int and 0 <= raw_stage <= 5 else 5
     auto_replace_dead_hero = bool(tower_opts.get("AutoReplaceDeadHero", False))
+    raw_preset = tower_opts.get("SmartDevicePreset", "none")
+    smart_device_preset = raw_preset if raw_preset in ("none", "violet_front") else "none"
     scheduler_enable = bool(tower_sched.get("Enable", False))
     return {
         "config": account,
@@ -360,6 +362,7 @@ def _read_automaton_tower_settings(account: str, store: Any) -> dict[str, Any]:
         },
         "target_stage": target_stage,
         "auto_replace_dead_hero": auto_replace_dead_hero,
+        "smart_device_preset": smart_device_preset,
         "scheduler_enable": scheduler_enable,
         "active_profile": store.active_id(account),
         "debug_enabled": store.debug_enabled(account),
@@ -394,6 +397,7 @@ def update_automaton_tower_settings(config_name: str | None, payload: Any) -> di
         "debug_enabled",
         "target_stage",
         "auto_replace_dead_hero",
+        "smart_device_preset",
         "scheduler_enable",
     }
     if unknown := set(payload) - allowed:
@@ -403,11 +407,12 @@ def update_automaton_tower_settings(config_name: str | None, payload: Any) -> di
     has_debug = "debug_enabled" in payload
     has_stage = "target_stage" in payload
     has_replace = "auto_replace_dead_hero" in payload
+    has_preset = "smart_device_preset" in payload
     has_sched = "scheduler_enable" in payload
-    if not (has_stamina or has_active or has_debug or has_stage or has_replace or has_sched):
+    if not (has_stamina or has_active or has_debug or has_stage or has_replace or has_preset or has_sched):
         raise ValueError(
             "At least one of 'stamina', 'active_profile', 'debug_enabled', "
-            "'target_stage', 'auto_replace_dead_hero', or 'scheduler_enable' must be provided"
+            "'target_stage', 'auto_replace_dead_hero', 'smart_device_preset', or 'scheduler_enable' must be provided"
         )
 
     cfg_override = payload.get("config")
@@ -463,6 +468,13 @@ def update_automaton_tower_settings(config_name: str | None, payload: Any) -> di
         if type(replace_in) is not bool:
             raise TypeError(f"Parameter 'auto_replace_dead_hero' must be a boolean, got {replace_in!r}")
         cfg_updates["AutomatonTower.AutomatonTower.AutoReplaceDeadHero"] = replace_in
+    if has_preset:
+        preset_in = payload["smart_device_preset"]
+        if type(preset_in) is not str or preset_in not in ("none", "violet_front"):
+            raise ValueError(
+                f"Parameter 'smart_device_preset' must be one of ('none', 'violet_front'), got {preset_in!r}"
+            )
+        cfg_updates["AutomatonTower.AutomatonTower.SmartDevicePreset"] = preset_in
     if has_sched:
         sched_in = payload["scheduler_enable"]
         if type(sched_in) is not bool:
@@ -492,6 +504,8 @@ def update_automaton_tower_settings(config_name: str | None, payload: Any) -> di
                 updated["target_stage"] = cfg_updates["AutomatonTower.AutomatonTower.TargetStage"]
             if has_replace:
                 updated["auto_replace_dead_hero"] = cfg_updates["AutomatonTower.AutomatonTower.AutoReplaceDeadHero"]
+            if has_preset:
+                updated["smart_device_preset"] = cfg_updates["AutomatonTower.AutomatonTower.SmartDevicePreset"]
             if has_sched:
                 updated["scheduler_enable"] = cfg_updates["AutomatonTower.Scheduler.Enable"]
         snapshot = _read_automaton_tower_settings(account, store)

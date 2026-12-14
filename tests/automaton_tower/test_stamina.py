@@ -143,7 +143,7 @@ class TowerStaminaTests(unittest.TestCase):
                 replay = TowerReplay(frames, clock)
                 task = replay.task
                 task.config.config_name = "offline"
-                task._return_to_main = Mock(side_effect=AssertionError("Stop does not require main page"))
+                task._return_to_main = Mock(return_value=True)
                 task._next_floor = Mock(side_effect=AssertionError("Do not advance on low stamina"))
                 task.handle_popup_confirm = Mock(side_effect=AssertionError("Generic confirm is unsafe"))
                 store = ProfileStore(workspace())
@@ -156,7 +156,7 @@ class TowerStaminaTests(unittest.TestCase):
                 task.config.task_delay.assert_called_once_with(minute=expected_delay)
                 task.handle_popup_confirm.assert_not_called()
                 task._next_floor.assert_not_called()
-                task._return_to_main.assert_not_called()
+                task._return_to_main.assert_called_once()
 
     def test_unsolicited_dialog_and_unsupported_server_never_purchase(self):
         with ControlledClock() as clock:

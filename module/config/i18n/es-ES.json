@@ -1390,6 +1390,12 @@
     "AutoReplaceDeadHero": {
       "name": "Reemplazar héroe caído automáticamente",
       "help": "Cuando se detecta un héroe caído con 0% PV en el equipo, abre Gestionar equipo y lo reemplaza por un héroe vivo de la lista derecha sin gastar Estigma para revivir. Desactivado por defecto."
+    },
+    "SmartDevicePreset": {
+      "name": "Preajuste inteligente de dispositivos",
+      "help": "Sin perfil YAML activo, puntúa de forma determinista las 3 tarjetas mediante OCR sin detenerse ante dispositivos nuevos. Un perfil YAML activo mantiene prioridad.",
+      "none": "Desactivado (Perfil o primera tarjeta)",
+      "violet_front": "Violet núcleo en vanguardia"
     }
   },
   "HallOfTrials": {
