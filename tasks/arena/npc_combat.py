@@ -657,6 +657,15 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
                             stage = self.ARENA_NPC_STAGE_PREPARE
                             timeout.reset()
                             continue
+                        if self.appear(FAST_BATTLE_OFF):
+                            logger.info(
+                                "Arena NPC: fast battle toggle reverted to off on start retry, return to prepare"
+                            )
+                            fast_times_off_ocr_ran = False
+                            fast_off_toggle_clicks = 0
+                            stage = self.ARENA_NPC_STAGE_PREPARE
+                            timeout.reset()
+                            continue
                         if self.appear(FAST_BATTLE_ON):
                             remaining, _, total = self._ocr_fast_battle_times()
                             fast_times_checked = True

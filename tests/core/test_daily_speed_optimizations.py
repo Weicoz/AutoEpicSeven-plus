@@ -21,8 +21,10 @@ from tasks.gacha.result import TenPullResultCollector
 from tasks.knights.shop import (
     BUY_CONFIRM_MULTI,
     BUY_CONFIRM_SINGLE,
+    SKYSTONE_ICON,
     KnightsShop,
     PurchaseAttempt,
+    parse_single_popup_remaining,
 )
 from tasks.knights.shop import (
     ITEMS as KNIGHTS_SHOP_ITEMS,
@@ -204,6 +206,37 @@ class MissionRewardCoalescingTests(DailyPlanningCase, unittest.TestCase):
                 schedule_mission_reward_review(self.config, source="Gacha", now=early_now),
                 "deferred",
             )
+
+    def test_production_now_none_passes_current_now_to_next_server_update(self):
+        from tasks.mission_reward import scheduling as sched_mod
+
+        self._plan_with_points(25)
+        self.set("Alas.Optimization.TaskHoardingDuration", 0)
+        observed_refs: list[datetime | None] = []
+        real_next_update_at = sched_mod._next_server_update_at
+
+        def spy_next_update(daily_trigger, reference_now):
+            observed_refs.append(reference_now)
+            return real_next_update_at(daily_trigger, reference_now)
+
+        # Even with now=None (production path), _next_server_update_at MUST receive
+        # the single-source current_now instead of None, and must not re-read system clock.
+        with patch.object(
+            sched_mod, "get_server_next_update", sched_mod._utils_get_server_next_update
+        ), patch.object(
+            sched_mod, "_utils_get_server_next_update", side_effect=AssertionError("second clock read forbidden")
+        ), patch.object(
+            sched_mod, "server_time_offset", return_value=timedelta()
+        ), patch.object(
+            sched_mod, "_next_server_update_at", side_effect=spy_next_update
+        ):
+            # Force _utils_get_server_next_update identity match for unpatched path.
+            sched_mod.get_server_next_update = sched_mod._utils_get_server_next_update
+            schedule_mission_reward_review(self.config, source="Gacha")
+
+        self.assertEqual(len(observed_refs), 1)
+        self.assertIsInstance(observed_refs[0], datetime)
+        self.assertEqual(observed_refs[0].microsecond, 0)
 
     def test_cannot_defer_near_server_reset_or_when_no_later_task_is_due(self):
         self._plan_with_points(25)
@@ -502,6 +535,38 @@ class ArenaFastBattleOcrOptimizationTests(unittest.TestCase):
         self.assertEqual(len(replay.clicks("BATTLE_START")), 1)
         self.assertEqual(len(replay.clicks("AUTO_BATTLE_RESULT_CONFIRM")), 1)
 
+    def test_battle_start_retry_returns_to_prepare_when_fast_battle_reverts_to_off(self):
+        # Fast battle was ON when BATTLE_START was clicked, but on start-retry timeout
+        # the toggle reverted to FAST_BATTLE_OFF with 0/10 remaining. Must return to
+        # PREPARE, degrade to normal battle, and run normal AUTO_FIGHT check (click AUTO_FIGHT).
+        prep_on = scene("BATTLE_START", "FAST_BATTLE_ON", flags=(5, 5), fast_times=(9, 1, 10))
+        retry_off_zero = scene("BATTLE_START", "FAST_BATTLE_OFF", flags=(5, 5), fast_times=(0, 10, 10), seconds=7)
+        prep_off_zero = scene("BATTLE_START", "FAST_BATTLE_OFF", flags=(5, 5), fast_times=(0, 10, 10))
+        battle_manual = scene("OPPONENT", seconds=3.5)
+        replay = ArenaReplay(
+            [
+                prep_on,
+                prep_on,
+                retry_off_zero,
+                prep_off_zero,
+                battle_manual,
+                battle_manual,
+                battle_manual,
+                battle_manual,
+                scene("AUTO_BATTLE_RESULT_CONFIRM"),
+                scene(home_ready=True),
+            ],
+            self.clock,
+        )
+        ocr_mock = Mock(side_effect=replay.fast_times)
+        replay.task._ocr_fast_battle_times = ocr_mock
+
+        self.assertEqual(replay.task._npc_combat_once(True), "completed")
+        self.assertEqual(ocr_mock.call_count, 2)
+        # Returned to PREPARE -> degraded to normal battle -> clicked AUTO_FIGHT when OPPONENT appeared!
+        self.assertGreaterEqual(len(replay.clicks("AUTO_FIGHT")), 1)
+        self.assertEqual(len(replay.clicks("AUTO_BATTLE_RESULT_CONFIRM")), 1)
+
 
 class DailyHotPathOptimizationTests(unittest.TestCase):
     def setUp(self):
@@ -630,17 +695,27 @@ class DailyHotPathOptimizationTests(unittest.TestCase):
         # 1) after_state.valid=False -> must discard cache and re-read fresh screenshot
         # 2) after_count.valid=False -> must discard cache and re-read fresh screenshot
         # 3) receive_available=False with after_count>0 (transitional UI frame) -> must NOT drop remaining mails!
+        # 4) receive_available=False with after_count==0 -> must still re-read fresh screenshot to confirm empty!
+        # 5) receive_available=True with after_count==0 (contradictory OCR) -> must discard cache and re-read!
         top_1d = MailRemainingState("1天", "1天", unit="d", value=1, valid=True)
         top_bad = MailRemainingState("", "", valid=False)
         top_2d = MailRemainingState("2天", "2天", unit="d", value=2, valid=True)
         cnt_10 = MailRemainingCountState("10/100", "10/100", value=10, valid=True)
         cnt_9 = MailRemainingCountState("9/100", "9/100", value=9, valid=True)
+        cnt_0 = MailRemainingCountState("0/100", "0/100", value=0, valid=True)
         cnt_bad = MailRemainingCountState("", "", valid=False)
+
+        self.assertFalse(Mail._is_reusable_settled_observation(top_1d, cnt_0, False))
+        self.assertFalse(Mail._is_reusable_settled_observation(top_1d, cnt_0, True))
+        self.assertFalse(Mail._is_reusable_settled_observation(top_1d, cnt_9, False))
+        self.assertTrue(Mail._is_reusable_settled_observation(top_1d, cnt_9, True))
 
         cases = (
             ("invalid_top_time", top_bad, cnt_9, True),
             ("invalid_count", top_2d, cnt_bad, True),
             ("transitional_no_receive_with_positive_count", top_1d, cnt_9, False),
+            ("no_receive_zero_count_requires_fresh_confirm", top_1d, cnt_0, False),
+            ("contradictory_receive_true_zero_count", top_1d, cnt_0, True),
         )
         for label, bad_state, bad_count, bad_recv in cases:
             with self.subTest(label=label):
@@ -799,14 +874,17 @@ class DailyHotPathOptimizationTests(unittest.TestCase):
         # Must click twice until ADOPTION_ONE_FREE actually disappears!
         self.assertEqual(clicks, ["ADOPTION_ONE_FREE", "ADOPTION_ONE_FREE"])
 
-        # In _wait_adoption_result, ADOPTION_CHECK still visible before result must NOT trigger X close.
+        # In _wait_adoption_result, ADOPTION_CHECK still visible before result must NOT
+        # trigger handle_ad_buff_x_close OR ui_additional (which itself calls handle_ad_buff_x_close).
         wait_frames = iter([
             {ADOPTION_CHECK},
+            set(),
             {ADOPTION_RESULT},
             {"page_pets"},
         ])
         wcur = [None]
         x_closes = []
+        ui_additional_frames = []
         pets.device.screenshot = Mock(side_effect=lambda: wcur.__setitem__(0, next(wait_frames)))
         pets.appear = lambda button, **_kw: (
             "page_pets" in (wcur[0] or set()) if button.name == "PETS_CHECK" else button in (wcur[0] or set())
@@ -814,13 +892,24 @@ class DailyHotPathOptimizationTests(unittest.TestCase):
         pets._save_result = Mock()
 
         def fake_x_close(interval=0):
-            x_closes.append(set(wcur[0] or set()))
-            return True
+            frame_snapshot = set(wcur[0] or set())
+            x_closes.append(frame_snapshot)
+            return ADOPTION_RESULT in frame_snapshot
+
+        def spy_ui_additional():
+            frame_snapshot = set(wcur[0] or set())
+            ui_additional_frames.append(frame_snapshot)
+            if ADOPTION_CHECK in frame_snapshot:
+                raise AssertionError("ui_additional() must NOT run while ADOPTION_CHECK is visible")
+            return False
 
         pets.handle_ad_buff_x_close = fake_x_close
+        pets.ui_additional = spy_ui_additional
         self.assertTrue(pets._wait_adoption_result())
-        # X close must NEVER fire on the ADOPTION_CHECK frame before result_saved!
+        # Neither X close nor ui_additional ever fired on the ADOPTION_CHECK frame before result_saved,
+        # while ui_additional still ran normally once ADOPTION_CHECK disappeared.
         self.assertTrue(all(ADOPTION_CHECK not in seen for seen in x_closes))
+        self.assertEqual(ui_additional_frames, [set()])
         pets._save_result.assert_called_once_with(tag="adoption")
 
 
@@ -833,46 +922,141 @@ class KnightsShopSinglePopupMultiStockTests(unittest.TestCase):
             item for item in KNIGHTS_SHOP_ITEMS if item.option == "KnightsShopMonthly_GoldTransmitStone"
         )
 
-    def test_single_popup_multi_stock_validates_remaining_price_and_color(self):
-        task = KnightsShop.__new__(KnightsShop)
-        task.config = SimpleNamespace(Emulator_GameLanguage="cn")
-        task.device = SimpleNamespace(image=np.zeros((720, 1280, 3), dtype=np.uint8))
-        task.appear = lambda asset, **_kw: asset is BUY_CONFIRM_SINGLE
+    @staticmethod
+    def _make_single_popup_image(
+        *,
+        green_rgb=(23, 55, 28),
+        offset=(0, 0),
+        icon_rgb=(63, 50, 29),
+        paste_skystone=False,
+    ):
+        image = np.full((720, 1280, 3), 24, dtype=np.uint8)
+        dx, dy = offset
+        image[495 + dy : 525 + dy, 845 + dx : 885 + dx] = green_rgb
+        image[492 + dy : 528 + dy, 630 + dx : 666 + dx] = icon_rgb
+        if paste_skystone:
+            tpl = next(iter(SKYSTONE_ICON.iter_buttons())).image
+            h, w = tpl.shape[:2]
+            image[490 + dy : 490 + dy + h, 635 + dx : 635 + dx + w] = tpl
+        return image
 
-        with patch.object(BUY_CONFIRM_SINGLE, "match_template_color", return_value=True), \
-                patch("tasks.knights.shop.ocr_remaining_buy_times", return_value=2), \
-                patch.object(task, "_text", return_value="300"):
+    def test_single_popup_green_fill_distinguishes_active_from_gray_and_cool_gray_for_all_stocks(self):
+        single_item = KNIGHTS_SHOP_ITEMS[0]
+
+        def make_task(image, *, multi_visible=False, remaining_text="剩余可购买次数：2次", price_text="300"):
+            task = KnightsShop.__new__(KnightsShop)
+            task.config = SimpleNamespace(Emulator_GameLanguage="cn")
+            task.device = SimpleNamespace(image=image)
+            task.appear = lambda asset, **_kw: (
+                asset is BUY_CONFIRM_SINGLE
+                or (multi_visible and asset is BUY_CONFIRM_MULTI)
+            )
+            task._text = Mock(
+                side_effect=lambda _area, name: (
+                    remaining_text if name == "GuildShopSingleRemaining" else price_text
+                )
+            )
+            return task
+
+        # Active green fill passes for BOTH before==1 (zero OCR!) and before==2 (real pixel check, no patch).
+        active_img = self._make_single_popup_image(green_rgb=(23, 55, 28))
+        task_one = make_task(active_img)
+        task_one._text = Mock(side_effect=AssertionError("before==1 must use zero OCR"))
+        with patch("tasks.knights.shop.Ocr", side_effect=AssertionError("before==1 must use zero OCR")):
             self.assertEqual(
-                task._popup_evidence(PurchaseAttempt(self.gold_stone, 2, 2), BUY_CONFIRM_SINGLE, False),
-                (1, 2),
+                task_one._popup_evidence(PurchaseAttempt(single_item, 1, 1), BUY_CONFIRM_SINGLE, False),
+                (1, 1),
+            )
+        task_two = make_task(active_img)
+        self.assertEqual(
+            task_two._popup_evidence(PurchaseAttempt(self.gold_stone, 2, 2), BUY_CONFIRM_SINGLE, False),
+            (1, 2),
+        )
+
+        # Confirm button offset shifts green fill & currency icon sampling cleanly.
+        shifted_confirm = SimpleNamespace(button_offset=(45, -35))
+        shifted_img = self._make_single_popup_image(green_rgb=(23, 55, 28), offset=(45, -35))
+        task_shifted = make_task(shifted_img)
+        task_shifted.appear = lambda asset, **_kw: asset is shifted_confirm
+        self.assertEqual(
+            task_shifted._popup_evidence(PurchaseAttempt(single_item, 1, 1), shifted_confirm, False),
+            (1, 1),
+        )
+        self.assertEqual(
+            task_shifted._popup_evidence(PurchaseAttempt(self.gold_stone, 2, 2), shifted_confirm, False),
+            (1, 2),
+        )
+        # Unshifted image with shifted confirm offset must fail.
+        task_unshifted = make_task(active_img)
+        task_unshifted.appear = lambda asset, **_kw: asset is shifted_confirm
+        self.assertIsNone(
+            task_unshifted._popup_evidence(PurchaseAttempt(single_item, 1, 1), shifted_confirm, False)
+        )
+
+        # Desaturated pure gray, cool gray, and black disabled buttons MUST fail for BOTH before==1 and before==2!
+        for label, rgb in (
+            ("desaturated_gray", (42, 42, 42)),
+            ("cool_gray", (39, 41, 45)),
+            ("black_blank", (0, 0, 0)),
+        ):
+            with self.subTest(disabled_color=label):
+                img = self._make_single_popup_image(green_rgb=rgb)
+                t = make_task(img)
+                self.assertIsNone(
+                    t._popup_evidence(PurchaseAttempt(single_item, 1, 1), BUY_CONFIRM_SINGLE, False)
+                )
+                self.assertIsNone(
+                    t._popup_evidence(PurchaseAttempt(self.gold_stone, 2, 2), BUY_CONFIRM_SINGLE, False)
+                )
+
+    def test_single_popup_remaining_regex_and_currency_skystone_guards(self):
+        # Strict Chinese-anchored remaining-count parser.
+        self.assertEqual(parse_single_popup_remaining("剩余可购买次数：2次"), 2)
+        self.assertEqual(parse_single_popup_remaining("剩余可购买次数: 10 次"), 10)
+        self.assertEqual(parse_single_popup_remaining("剩余购买次数2次"), 2)
+        for bad in ("", "300", "2", "等级2", "购买2次", "剩余0次", "剩余15次", "剩余2个"):
+            with self.subTest(bad_remaining=bad):
+                self.assertIsNone(parse_single_popup_remaining(bad))
+
+        single_item = KNIGHTS_SHOP_ITEMS[0]
+
+        def run_evidence(image, *, attempt=None, multi_visible=False, rem="剩余可购买次数：2次", price="300"):
+            task = KnightsShop.__new__(KnightsShop)
+            task.config = SimpleNamespace(Emulator_GameLanguage="cn")
+            task.device = SimpleNamespace(image=image)
+            task.appear = lambda asset, **_kw: (
+                asset is BUY_CONFIRM_SINGLE
+                or (multi_visible and asset is BUY_CONFIRM_MULTI)
+            )
+            task._text = Mock(
+                side_effect=lambda _area, name: (
+                    rem if name == "GuildShopSingleRemaining" else price
+                )
+            )
+            return task._popup_evidence(
+                attempt or PurchaseAttempt(self.gold_stone, 2, 2), BUY_CONFIRM_SINGLE, False
             )
 
-        # Rejects wrong price (skystone/mismatch guard), wrong remaining, dimmed button, or BUY_CONFIRM_MULTI conflict.
-        with patch.object(BUY_CONFIRM_SINGLE, "match_template_color", return_value=True), \
-                patch("tasks.knights.shop.ocr_remaining_buy_times", return_value=2), \
-                patch.object(task, "_text", return_value="600"):
-            self.assertIsNone(
-                task._popup_evidence(PurchaseAttempt(self.gold_stone, 2, 2), BUY_CONFIRM_SINGLE, False)
-            )
-        with patch.object(BUY_CONFIRM_SINGLE, "match_template_color", return_value=True), \
-                patch("tasks.knights.shop.ocr_remaining_buy_times", return_value=1), \
-                patch.object(task, "_text", return_value="300"):
-            self.assertIsNone(
-                task._popup_evidence(PurchaseAttempt(self.gold_stone, 2, 2), BUY_CONFIRM_SINGLE, False)
-            )
-        with patch.object(BUY_CONFIRM_SINGLE, "match_template_color", return_value=False), \
-                patch("tasks.knights.shop.ocr_remaining_buy_times", return_value=2), \
-                patch.object(task, "_text", return_value="300"):
-            self.assertIsNone(
-                task._popup_evidence(PurchaseAttempt(self.gold_stone, 2, 2), BUY_CONFIRM_SINGLE, False)
-            )
-        task.appear = lambda asset, **_kw: asset in (BUY_CONFIRM_SINGLE, BUY_CONFIRM_MULTI)
-        with patch.object(BUY_CONFIRM_SINGLE, "match_template_color", return_value=True), \
-                patch("tasks.knights.shop.ocr_remaining_buy_times", return_value=2), \
-                patch.object(task, "_text", return_value="300"):
-            self.assertIsNone(
-                task._popup_evidence(PurchaseAttempt(self.gold_stone, 2, 2), BUY_CONFIRM_SINGLE, False)
-            )
+        # Rejects bare/unanchored remaining OCR, wrong price, wrong remaining, or BUY_CONFIRM_MULTI conflict.
+        active_img = self._make_single_popup_image()
+        self.assertIsNone(run_evidence(active_img, rem="2"))
+        self.assertIsNone(run_evidence(active_img, rem="等级2"))
+        self.assertIsNone(run_evidence(active_img, rem="剩余可购买次数：1次"))
+        self.assertIsNone(run_evidence(active_img, price="600"))
+        self.assertIsNone(run_evidence(active_img, multi_visible=True))
+
+        # Rejects SKYSTONE_ICON template match AND vivid cyan skystone icon pixels for BOTH before==1 and before==2.
+        skystone_tpl_img = self._make_single_popup_image(paste_skystone=True)
+        self.assertIsNone(run_evidence(skystone_tpl_img, attempt=PurchaseAttempt(single_item, 1, 1)))
+        self.assertIsNone(run_evidence(skystone_tpl_img, attempt=PurchaseAttempt(self.gold_stone, 2, 2)))
+
+        skystone_cyan_img = self._make_single_popup_image(icon_rgb=(55, 165, 225))
+        self.assertIsNone(run_evidence(skystone_cyan_img, attempt=PurchaseAttempt(single_item, 1, 1)))
+        self.assertIsNone(run_evidence(skystone_cyan_img, attempt=PurchaseAttempt(self.gold_stone, 2, 2)))
+
+        # Warm guild currencies (crest, proof, armband) pass cleanly.
+        for rgb in ((113, 65, 43), (125, 104, 46), (74, 75, 42)):
+            self.assertEqual(run_evidence(self._make_single_popup_image(icon_rgb=rgb)), (1, 2))
 
     def test_execute_shop_completes_two_unit_single_popup_target_step_by_step(self):
         from tests.knights.test_shop import popup_frame, replay_task, shop_frame

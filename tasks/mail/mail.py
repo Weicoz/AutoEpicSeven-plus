@@ -398,7 +398,9 @@ class Mail(UI):
         return (
             after_state.valid
             and after_count.valid
-            and (receive_available or after_count.value == 0)
+            and receive_available
+            and after_count.value is not None
+            and after_count.value > 0
         )
 
     def _mail_claim_result(
@@ -738,11 +740,7 @@ class Mail(UI):
                     receive_available=settled[2],
                 )
             ):
-                state, settled_count, receive_available = settled
-                if not receive_available:
-                    self.ui_goto(page_main, skip_first_screenshot=True)
-                    self._schedule_after_no_receive()
-                    return True
+                state, settled_count, _ = settled
             else:
                 self.device.screenshot()
 

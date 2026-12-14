@@ -15,6 +15,7 @@ from module.exception import RequestHumanTakeover
 from module.logger import logger
 from module.ocr.ocr import Ocr
 from tasks.base.assets.assets_base_popup import NETWORK_ERROR_ABNORMAL, NETWORK_ERROR_DISCONNECT
+from tasks.base.assets.assets_base_resource_bar import SKYSTONE_ICON
 from tasks.base.ui import UI
 from tasks.knights.assets.assets_knights_shop_actions import (
     SHOP_PURCHASE_CANCEL, SHOP_PURCHASE_FINAL_CHECK,
@@ -43,7 +44,7 @@ from tasks.store.assets.assets_store_actions import (
 )
 from tasks.store.purchase import (
     normalize_config_purchase_quantity, plan_purchase_selection,
-    PurchaseCounterPreset, ocr_purchase_counter, ocr_remaining_buy_times,
+    PurchaseCounterPreset, ocr_purchase_counter,
     resolve_ocr_lang, resolve_period_purchase_quantity,
 )
 
@@ -123,6 +124,15 @@ def parse_amount(text):
     return None
 
 
+def parse_single_popup_remaining(text):
+    normalized = re.sub(r'\s+', '', str(text or ''))
+    matched = re.search(r'剩余[^\d]{0,12}(\d{1,2})次', normalized)
+    if not matched:
+        return None
+    remaining = int(matched.group(1))
+    return remaining if 0 < remaining <= 12 else None
+
+
 @dataclass(frozen=True)
 class ShopCard:
     button: ClickButton
@@ -163,6 +173,12 @@ class KnightsShopMixin:
     QUANTITY_POST_CLICK_SETTLE_SECONDS = 0.6
     SINGLE_POPUP_REMAINING_AREA = (635, 376, 865, 408)
     SINGLE_POPUP_PRICE_AREA = (655, 492, 790, 528)
+    SINGLE_POPUP_GREEN_FILL_AREA = (845, 495, 885, 525)
+    SINGLE_POPUP_ICON_AREA = (615, 488, 710, 532)
+    SINGLE_POPUP_SKYSTONE_SEARCH = (600, 480, 720, 540)
+    SINGLE_POPUP_GREEN_COLOR_DISTANCE = 25.0
+    SINGLE_POPUP_GREEN_DOMINANCE_MIN = 18.0
+    SINGLE_POPUP_SKYSTONE_CYAN_PIXEL_LIMIT = 30
 
     def _shop_record_context(self):
         package = getattr(self.config, 'Emulator_PackageName', '')
@@ -350,6 +366,68 @@ class KnightsShopMixin:
             return BUY_CONFIRM_SINGLE, False
         return None
 
+    @staticmethod
+    def _confirm_offset(confirm):
+        offset = getattr(confirm, 'button_offset', (0, 0))
+        if offset is None or len(offset) < 2:
+            return 0, 0
+        return int(offset[0]), int(offset[1])
+
+    @staticmethod
+    def _shift_area(image, area, offset):
+        if not isinstance(image, np.ndarray) or image.ndim != 3 or image.shape[2] < 3:
+            return None
+        h, w = image.shape[:2]
+        dx, dy = offset
+        x1 = max(0, min(w, area[0] + dx))
+        y1 = max(0, min(h, area[1] + dy))
+        x2 = max(0, min(w, area[2] + dx))
+        y2 = max(0, min(h, area[3] + dy))
+        if x2 <= x1 or y2 <= y1:
+            return None
+        return x1, y1, x2, y2
+
+    def _single_confirm_green_ready(self, confirm):
+        image = getattr(self.device, 'image', None)
+        patch = self._shift_area(
+            image, self.SINGLE_POPUP_GREEN_FILL_AREA, self._confirm_offset(confirm)
+        )
+        if patch is None:
+            return False
+        r, g, b = get_color(image, patch)
+        distance = float(
+            np.linalg.norm(
+                np.array((r, g, b), dtype=float)
+                - np.array(SHOP_PRICE_ACTIVE.color, dtype=float)
+            )
+        )
+        return (
+            distance <= self.SINGLE_POPUP_GREEN_COLOR_DISTANCE
+            and (g - max(r, b)) >= self.SINGLE_POPUP_GREEN_DOMINANCE_MIN
+        )
+
+    def _single_popup_currency_safe(self, confirm):
+        image = getattr(self.device, 'image', None)
+        offset = self._confirm_offset(confirm)
+        icon_area = self._shift_area(image, self.SINGLE_POPUP_ICON_AREA, offset)
+        search_area = self._shift_area(image, self.SINGLE_POPUP_SKYSTONE_SEARCH, offset)
+        if icon_area is None or search_area is None:
+            return False
+        buttons = tuple(SKYSTONE_ICON.iter_buttons())
+        searches = tuple(button.search for button in buttons)
+        try:
+            SKYSTONE_ICON.load_search(search_area)
+            if SKYSTONE_ICON.match_multi_template(image, similarity=0.75):
+                return False
+        finally:
+            for button, search in zip(buttons, searches):
+                button.load_search(search)
+        icon_crop = crop(image, icon_area)
+        r = icon_crop[:, :, 0].astype(np.int16)
+        b = icon_crop[:, :, 2].astype(np.int16)
+        cyan_pixels = int(np.count_nonzero((b - r > 35) & (b > 130)))
+        return cyan_pixels < self.SINGLE_POPUP_SKYSTONE_CYAN_PIXEL_LIMIT
+
     def _popup_evidence(self, attempt, confirm, multi):
         if not self.appear(confirm):
             return None
@@ -367,28 +445,41 @@ class KnightsShopMixin:
                 return None
             return current, total
 
+        # Validate the green confirm button fill (not the white "购买" label
+        # pixels) and non-skystone currency icon for ALL single-buy popups,
+        # including attempt.before == 1, without running any extra OCR.
+        if not self._single_confirm_green_ready(confirm):
+            return None
+        if not self._single_popup_currency_safe(confirm):
+            return None
+
         if attempt.before == 1:
             return 1, 1
 
         # Some multi-stock guild items (e.g. GoldTransmitStone 2/2) open a
         # single-purchase confirmation dialog with no quantity slider, showing
         # "剩余可购买次数：N次" and the unit price on the green confirm button.
-        # Validate stock bounds, active green button color, remaining-count OCR,
+        # Validate stock bounds, strict Chinese-anchored remaining-count OCR,
         # and exact unit price before authorizing a single-unit confirmation.
         if not 1 < attempt.before <= attempt.item.limit:
             return None
         if self.appear(BUY_CONFIRM_MULTI):
             return None
-        if not confirm.match_template_color(self.device.image, threshold=30):
+        offset = self._confirm_offset(confirm)
+        remaining_area = self._shift_area(
+            self.device.image, self.SINGLE_POPUP_REMAINING_AREA, offset
+        )
+        price_area = self._shift_area(
+            self.device.image, self.SINGLE_POPUP_PRICE_AREA, offset
+        )
+        if remaining_area is None or price_area is None:
             return None
-        remaining = ocr_remaining_buy_times(
-            self.device.image,
-            self.config,
-            PurchaseCounterPreset('GuildShopSingleRemaining', self.SINGLE_POPUP_REMAINING_AREA),
+        remaining = parse_single_popup_remaining(
+            self._text(remaining_area, 'GuildShopSingleRemaining')
         )
         if remaining != attempt.before:
             return None
-        price = parse_amount(self._text(self.SINGLE_POPUP_PRICE_AREA, 'GuildShopSinglePrice'))
+        price = parse_amount(self._text(price_area, 'GuildShopSinglePrice'))
         if price != attempt.item.price:
             return None
         return 1, attempt.before

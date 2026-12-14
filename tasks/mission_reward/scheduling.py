@@ -262,7 +262,7 @@ def schedule_mission_reward_review(
                 "MissionReward.Scheduler.ServerUpdate",
                 default=config.Scheduler_ServerUpdate,
             )
-            next_update = _next_server_update_at(update, now)
+            next_update = _next_server_update_at(update, current_now)
             target = (current_now + timedelta(minutes=DAILY_COALESCE_MINUTES)).replace(
                 microsecond=0
             )

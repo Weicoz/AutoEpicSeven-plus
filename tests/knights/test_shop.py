@@ -514,7 +514,9 @@ class ShopRuleTests(unittest.TestCase):
     def test_single_popup_requires_matched_button_and_uses_no_text_ocr(self):
         task = KnightsShop.__new__(KnightsShop)
         task.config = SimpleNamespace(Emulator_GameLanguage='cn')
-        task.device = SimpleNamespace(image=np.zeros((720, 1280, 3), dtype=np.uint8))
+        image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        image[495:525, 845:885] = (24, 59, 34)
+        task.device = SimpleNamespace(image=image)
         task.appear = Mock(return_value=True)
         task._text = Mock(side_effect=AssertionError('single popup text OCR is forbidden'))
         with patch('tasks.knights.shop.Ocr', side_effect=AssertionError('single popup OCR is forbidden')):
@@ -1209,6 +1211,7 @@ class ShopReplayTests(unittest.TestCase):
         frames = [shop_frame(1, price=200)] * 2 + [popup_frame(1, 1, multi=False)] * 6 + [shop_frame(0, active=False)] * 4
         with ControlledClock() as clock, patch('tasks.knights.shop.Ocr', side_effect=AssertionError('popup OCR is forbidden')):
             task = replay_task(frames, clock)
+            task.device.image[495:525, 845:885] = (24, 59, 34)
             # Item/card and popup visibility are explicitly simulated; the
             # production confirmation path must not read any dialog text.
             del task._popup_evidence

@@ -186,22 +186,24 @@ class Pets(UI):
                 )
                 raise RequestHumanTakeover
 
+            in_adoption = self.appear(ADOPTION_CHECK)
+
             # Only dismiss trailing overlays after the adoption dialog is gone
-            # or a result was captured, preventing an early X close from
-            # silently skipping today's free adoption.
+            # or a result was captured, preventing an early X close (directly or
+            # inside ui_additional) from silently skipping today's free adoption.
             if close_need > 0:
                 if self.handle_ad_buff_x_close(interval=0):
                     close_need -= 1
                     timeout.reset()
                 continue
 
-            if (result_saved or not self.appear(ADOPTION_CHECK)) and self.handle_ad_buff_x_close(interval=0):
-                timeout.reset()
-                continue
-
-            if self.ui_additional():
-                timeout.reset()
-                continue
+            if result_saved or not in_adoption:
+                if self.handle_ad_buff_x_close(interval=0):
+                    timeout.reset()
+                    continue
+                if self.ui_additional():
+                    timeout.reset()
+                    continue
             if self.handle_network_error():
                 timeout.reset()
                 continue
