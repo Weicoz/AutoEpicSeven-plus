@@ -137,7 +137,30 @@ class DeviceReader:
             for slot, button in enumerate(SELECT_BUTTONS)
             if button.match_color(image, threshold=30)
         ]
-        return selected[0] if len(selected) == 1 else None
+        if len(selected) == 1:
+            return selected[0]
+        if len(selected) > 1:
+            return None
+
+        # Fallback for global_cn top-arc cyan halo variations (e.g. Lv.X/Y badges
+        # tinting the arc slightly warmer/brighter than the single reference RGB).
+        # Require exactly one bright cyan-dominant arc AND the other two arcs
+        # dimmed/non-cyan so unselected warm-brown frames never false-match.
+        rgbs = [get_color(image, button.area) for button in SELECT_BUTTONS]
+        cyan_slots = [
+            slot
+            for slot, (r, g, b) in enumerate(rgbs)
+            if b >= 135 and g >= 115 and (b - r) >= 45
+        ]
+        if len(cyan_slots) == 1:
+            chosen = cyan_slots[0]
+            if all(
+                b <= 60 and (b - r) <= 10
+                for slot, (r, g, b) in enumerate(rgbs)
+                if slot != chosen
+            ):
+                return chosen
+        return None
 
 
 class DeviceSelector:

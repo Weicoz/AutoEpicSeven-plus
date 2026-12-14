@@ -763,10 +763,13 @@ class DeadHeroSwapTests(unittest.TestCase):
     def test_template_defaults_geometry_safety_and_asset_top70(self) -> None:
         from tasks.automaton_tower.dead_hero_swap import (
             SWAP_MODAL_OCR_AREA,
+            SWAP_SLOT_PRIORITY,
             TEAM_SLOTS,
+            detect_swap_target_areas,
             filter_swap_modal_texts,
             inspect_swap_modal_safety,
             pick_swap_modal_cancel_box,
+            swap_slot_click_button,
         )
 
         # 1. config/template.json defaults: AutoReplaceDeadHero=false, SmartDevicePreset=none, both schedulers false.
@@ -787,6 +790,29 @@ class DeadHeroSwapTests(unittest.TestCase):
             dead_cy = (TEAM_SLOTS[i].dead_search_area[1] + TEAM_SLOTS[i].dead_search_area[3]) / 2.0
             swap_cy = (TEAM_SLOTS[i].swap_click_area[1] + TEAM_SLOTS[i].swap_click_area[3]) / 2.0
             self.assertGreaterEqual(swap_cy - dead_cy, 100.0)
+        # P1-1: slot 2 (bottom) MUST clear before slot 1 (top) because slot 1's swap target
+        # sits close to slot 2's overhead revive icon, and slot 2's search box has >= 11px bottom margin.
+        self.assertLess(SWAP_SLOT_PRIORITY.index(2), SWAP_SLOT_PRIORITY.index(1))
+        self.assertGreaterEqual(TEAM_SLOTS[2].dead_search_area[3], 295)
+        # P1-1: live offset-aware swap target detection tracks shifted icon inside swap_search_area.
+        from tasks.automaton_tower.assets.assets_automaton_tower import (
+            AUTOMATON_TOWER_SWAP_TARGET,
+        )
+
+        shifted = _prep_swap_canvas(dead_slots=(3,), drawer_open=True, hero_add=True)
+        base_slot = TEAM_SLOTS[3].swap_search_area
+        _paste_icon_at_slot(
+            shifted,
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_SWAP_TARGET.png",
+            AUTOMATON_TOWER_SWAP_TARGET.area,
+            (base_slot[0] + 16, base_slot[1] + 12, base_slot[2] + 16, base_slot[3] + 12),
+        )
+        detected_areas = detect_swap_target_areas(shifted)
+        self.assertIn(3, detected_areas)
+        base_btn = swap_slot_click_button(3)
+        live_btn = swap_slot_click_button(3, matched_area=detected_areas[3])
+        self.assertGreater(live_btn.button[0], base_btn.button[0])
+        self.assertGreater(live_btn.button[1], base_btn.button[1])
 
         # 3. All 5 new cropped UI assets strictly satisfy top70 == 0.
         for fname in (
@@ -898,21 +924,24 @@ class DeadHeroSwapTests(unittest.TestCase):
             )
 
     def test_multi_dead_heroes_scroll_between_slots_to_avoid_reselecting_same_candidate(self) -> None:
+        # P1-1: When slots 1 (top) and 2 (bottom) are both dead, slot 2 MUST be replaced
+        # BEFORE slot 1 (clearing slot 2's revive icon before touching slot 1's swap circle),
+        # with a mandatory roster scroll between slots and live offset-based click coordinates.
         imgs = {
-            "c:dead_1_3": _prep_swap_canvas(dead_slots=(1, 3), drawer_open=True, hero_add=True),
-            "c:t_1_3": _prep_swap_canvas(dead_slots=(1, 3), drawer_open=True, hero_add=True, swap_slots=(0, 1, 2, 3)),
-            "c:dead_3": _prep_swap_canvas(dead_slots=(3,), drawer_open=True, hero_add=True),
-            "c:t_3": _prep_swap_canvas(dead_slots=(3,), drawer_open=True, hero_add=True, swap_slots=(0, 1, 2, 3)),
+            "c:dead_1_2": _prep_swap_canvas(dead_slots=(1, 2), drawer_open=True, hero_add=True),
+            "c:t_1_2": _prep_swap_canvas(dead_slots=(1, 2), drawer_open=True, hero_add=True, swap_slots=(0, 1, 2, 3)),
+            "c:dead_1": _prep_swap_canvas(dead_slots=(1,), drawer_open=True, hero_add=True),
+            "c:t_1": _prep_swap_canvas(dead_slots=(1,), drawer_open=True, hero_add=True, swap_slots=(0, 1, 2, 3)),
             "c:alive": _prep_swap_canvas(dead_slots=(), drawer_open=True, hero_add=True),
         }
         with ControlledClock() as clock:
             replay = _CustomTowerReplay(
                 [
-                    capture("c:dead_1_3", 0.5),  # 0: slot 1 first -> click HERO_ADD
-                    capture("c:t_1_3", 0.5),     # 1: click SWAP_SLOT_1
-                    capture("c:dead_3", 0.5),    # 2: slot 1 cleared, slot 3 still dead -> MUST scroll!
-                    capture("c:dead_3", 0.5),    # 3: next candidate -> click HERO_ADD
-                    capture("c:t_3", 0.5),       # 4: click SWAP_SLOT_3
+                    capture("c:dead_1_2", 0.5),  # 0: slot 2 prioritized over slot 1 -> click HERO_ADD
+                    capture("c:t_1_2", 0.5),     # 1: click SWAP_SLOT_2 first!
+                    capture("c:dead_1", 0.5),    # 2: slot 2 cleared, slot 1 still dead -> MUST scroll!
+                    capture("c:dead_1", 0.5),    # 3: next candidate -> click HERO_ADD
+                    capture("c:t_1", 0.5),       # 4: click SWAP_SLOT_1 second!
                     capture("c:alive", 0.5),     # 5: all alive -> done!
                 ],
                 clock,
@@ -926,37 +955,110 @@ class DeadHeroSwapTests(unittest.TestCase):
                 replay.actions,
                 [
                     (0, "AUTOMATON_TOWER_HERO_ADD"),
-                    (1, "AUTOMATON_TOWER_SWAP_SLOT_1"),
+                    (1, "AUTOMATON_TOWER_SWAP_SLOT_2"),
                     (3, "AUTOMATON_TOWER_HERO_ADD"),
-                    (4, "AUTOMATON_TOWER_SWAP_SLOT_3"),
+                    (4, "AUTOMATON_TOWER_SWAP_SLOT_1"),
                 ],
             )
 
+    def test_p1_2_occluded_battle_start_collapses_drawer_and_p2_2_scroll_bounce_waits_without_extra_scroll(
+        self,
+    ) -> None:
+        # P1-2: Drawer open with occluded BATTLE_START collapses drawer before returning True.
+        drawer_no_start = _compose_canvas(
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_PREPARE_CHECK.png",
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_MANAGE_TEAM.png",
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_MANAGE_SEARCH.png",
+        )
+        collapsed_ready = _prep_swap_canvas(dead_slots=(), drawer_open=False, hero_add=False)
+        with ControlledClock() as clock:
+            replay = _CustomTowerReplay(
+                [capture("c:occ", 0.5), capture("c:ready", 0.5)],
+                clock,
+                {"c:occ": drawer_no_start, "c:ready": collapsed_ready},
+            )
+            self.assertTrue(replay.task._replace_dead_heroes(skip_first_screenshot=True))
+            self.assertEqual(replay.actions, [(0, "AUTOMATON_TOWER_MANAGE_TEAM")])
+
+        # P2-2: Scroll bounce frame without HERO_ADD waits briefly (0.3s) for HERO_ADD to reappear
+        # instead of burning an extra scroll quota.
+        bounce_no_add = _prep_swap_canvas(dead_slots=(3,), drawer_open=True, hero_add=False)
+        settled_add = _prep_swap_canvas(dead_slots=(3,), drawer_open=True, hero_add=True)
+        targets = _prep_swap_canvas(dead_slots=(3,), drawer_open=True, hero_add=True, swap_slots=(0, 1, 2, 3))
+        alive = _prep_swap_canvas(dead_slots=(), drawer_open=True, hero_add=True)
+        with ControlledClock() as clock:
+            replay_b = _CustomTowerReplay(
+                [
+                    capture("c:noadd", 0.3),    # 0: missing HERO_ADD -> scroll #1
+                    capture("c:noadd", 0.3),    # 1: bounce frame (0.3s < 0.8s) -> wait, NO scroll #2!
+                    capture("c:add", 0.3),      # 2: HERO_ADD settled -> click HERO_ADD
+                    capture("c:targets", 0.3),  # 3: click SWAP_SLOT_3
+                    capture("c:alive", 0.3),    # 4: done!
+                ],
+                clock,
+                {"c:noadd": bounce_no_add, "c:add": settled_add, "c:targets": targets, "c:alive": alive},
+            )
+            scrolls: list[int] = []
+            replay_b.drag = lambda p1, p2, **kw: scrolls.append(replay_b.index)
+            self.assertTrue(replay_b.task._replace_dead_heroes(skip_first_screenshot=True))
+            self.assertEqual(len(scrolls), 1)
+
     def test_revive_or_spending_modal_is_cancelled_and_aborted_fail_closed(self) -> None:
-        # Real synthetic PIL revive modal over dimmed prepare backdrop (NO OCR mock!).
+        # P0-5: Real synthetic PIL revive modal over dimmed prepare backdrop (NO OCR mock!).
+        # Verify closed-loop cancel confirmation AND that _return_to_main NEVER calls handle_popup_confirm
+        # even if the first cancel click is swallowed and modal persists into _return_to_main.
         modal_frame = _dimmed_prepare_with_revive_modal("是否消耗雌蕊圣叶复活阵亡英雄？")
         drawer_frame = _prep_swap_canvas(dead_slots=(3,), drawer_open=True, hero_add=True)
         with ControlledClock() as clock:
             replay = _CustomTowerReplay(
-                [capture("c:drawer", 0.5), capture("c:modal", 0.5)],
+                [
+                    capture("c:drawer", 0.5),  # 0: drawer open -> click HERO_ADD
+                    capture("c:modal", 1.6),   # 1: revive modal pops -> click CANCEL #1
+                    capture("c:modal", 1.6),   # 2: click #1 swallowed -> click CANCEL #2
+                    capture("c:drawer", 0.5),  # 3: modal confirmed closed -> return False
+                ],
                 clock,
                 {"c:drawer": drawer_frame, "c:modal": modal_frame},
             )
             task = replay.task
             self.assertFalse(task._replace_dead_heroes(skip_first_screenshot=True))
             self.assertEqual(task.exit_reason, "dead_hero_swap_blocked")
-            action_names = [name for _, name in replay.actions]
-            self.assertIn("AUTOMATON_TOWER_SWAP_MODAL_CANCEL", action_names)
+            self.assertEqual([n for _, n in replay.actions].count("AUTOMATON_TOWER_SWAP_MODAL_CANCEL"), 2)
             cancel_area = next(
                 area for _, name, area in replay.click_areas if name == "AUTOMATON_TOWER_SWAP_MODAL_CANCEL"
             )
             self.assertLess((cancel_area[0] + cancel_area[2]) / 2.0, 580.0)
 
+        # P0-5 part 2: lingering revive modal entering _return_to_main MUST NEVER invoke handle_popup_confirm.
+        main_blank = np.zeros((720, 1280, 3), dtype=np.uint8)
+        with ControlledClock() as clock:
+            replay_ret = _CustomTowerReplay(
+                [
+                    capture("c:modal", 0.5),
+                    capture("c:modal", 0.5),
+                    capture("c:drawer", 0.5),
+                    capture("c:main", 0.5),
+                ],
+                clock,
+                {"c:modal": modal_frame, "c:drawer": drawer_frame, "c:main": main_blank},
+            )
+            task_ret = replay_ret.task
+            del task_ret.__dict__["ui_additional"]
+            task_ret.exit_reason = "dead_hero_swap_blocked"
+            task_ret.is_in_main = lambda interval=0: replay_ret.index >= 3
+            with patch.object(
+                task_ret,
+                "handle_popup_confirm",
+                side_effect=AssertionError("handle_popup_confirm MUST NOT run after dead_hero_swap_blocked"),
+            ):
+                self.assertTrue(task_ret._return_to_main())
+            self.assertIn("AUTOMATON_TOWER_SWAP_MODAL_CANCEL", [n for _, n in replay_ret.actions])
+
     def test_exhausted_roster_and_deadline_fail_closed_without_infinite_loop(self) -> None:
         # 1. Roster with no addable candidate hits DEAD_SWAP_MAX_SCROLLS cleanly.
         no_add = _prep_swap_canvas(dead_slots=(3,), drawer_open=True, hero_add=False)
         with ControlledClock() as clock:
-            frames = [capture("c:noadd", 0.5) for _ in range(20)]
+            frames = [capture("c:noadd", 1.0) for _ in range(25)]
             replay = _CustomTowerReplay(frames, clock, {"c:noadd": no_add})
             scrolls: list[int] = []
             replay.drag = lambda p1, p2, **kw: scrolls.append(replay.index)
@@ -1128,11 +1230,17 @@ class SmartDeviceAndStaminaExitTests(unittest.TestCase):
                 [(0, DEVICE_RIGHT_SELECTED.name), (1, AUTOMATON_TOWER_DEVICE_CONFIRM.name)],
             )
 
-        # 2. All-empty OCR falls back to slot 0 safely without raising RequestHumanTakeover.
+        # 2. All-empty OCR retries briefly on fade-in frames before falling back to slot 0 safely.
         empty_offer = [DeviceCardObservation(i, "", "", "", "") for i in range(3)]
         with ControlledClock() as clock:
             replay_empty = _CustomTowerReplay(
-                [capture("c:d0", 0.5), capture("c:d1", 0.5), capture("c:clr", 0.5)],
+                [
+                    capture("c:d0", 0.3),  # 0: empty retry #1
+                    capture("c:d0", 0.3),  # 1: empty retry #2
+                    capture("c:d0", 0.5),  # 2: exhausted retries -> fallback slot 0 -> click LEFT
+                    capture("c:d1", 0.5),  # 3: slot 0 selected -> click CONFIRM
+                    capture("c:clr", 0.5), # 4: clear -> return True
+                ],
                 clock,
                 {"c:d0": dlg, "c:d1": dlg, "c:clr": clear},
             )
@@ -1144,18 +1252,18 @@ class SmartDeviceAndStaminaExitTests(unittest.TestCase):
                 patch("tasks.automaton_tower.smart_device.read_device_cards", return_value=empty_offer),
                 patch(
                     "tasks.automaton_tower.smart_device.DeviceReader.selected_slot",
-                    side_effect=lambda img: 0 if replay_empty.index >= 1 else None,
+                    side_effect=lambda img: 0 if replay_empty.index >= 3 else None,
                 ),
                 patch.object(
                     AUTOMATON_TOWER_DEVICE_CONFIRM,
                     "match_color",
-                    side_effect=lambda img, threshold=30: replay_empty.index >= 1,
+                    side_effect=lambda img, threshold=30: replay_empty.index >= 3,
                 ),
             ):
                 self.assertTrue(task_empty._select_first_device(skip_first_screenshot=True))
             self.assertEqual(
                 replay_empty.actions,
-                [(0, DEVICE_LEFT_SELECTED.name), (1, AUTOMATON_TOWER_DEVICE_CONFIRM.name)],
+                [(2, DEVICE_LEFT_SELECTED.name), (3, AUTOMATON_TOWER_DEVICE_CONFIRM.name)],
             )
 
         # 3. Custom YAML device_policy keeps priority over SmartDevicePreset.
@@ -1228,6 +1336,121 @@ class SmartDeviceAndStaminaExitTests(unittest.TestCase):
             task.is_in_main = lambda interval=0: replay.index >= 4
             self.assertTrue(task._return_to_main())
             self.assertEqual(replay.actions, [(1, STAMINA_CANCEL.name), (3, BACK.name)])
+
+        # P0-4: _next_floor() MUST detect stamina dialog BEFORE _is_prepare_page() and return "stamina"
+        # directly (never cancel + 5s wait + re-click NEXT_FLOOR infinite loop!), and _cancel_stamina_dialog()
+        # exits immediately on CLEAR without waiting 5s.
+        clear_with_next = _compose_canvas(
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_CLEAR.png",
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_NEXT_FLOOR.png",
+        )
+        with ControlledClock() as clock:
+            replay_nf = _CustomTowerReplay(
+                [capture("c:clr", 0.5), capture("c:stam", 0.5)],
+                clock,
+                {"c:clr": clear_with_next, "c:stam": dimmed_prep},
+            )
+            task_nf = replay_nf.task
+            self.assertEqual(task_nf._next_floor(), "stamina")
+            self.assertEqual(replay_nf.actions, [])
+
+        with ControlledClock() as clock:
+            replay_cancel_clr = _CustomTowerReplay(
+                [capture("c:stam", 0.5), capture("c:clr", 0.5)],
+                clock,
+                {"c:stam": dimmed_prep, "c:clr": clear_with_next},
+            )
+            replay_cancel_clr.task._cancel_stamina_dialog()
+            self.assertEqual(replay_cancel_clr.actions, [(0, STAMINA_CANCEL.name)])
+            self.assertEqual(replay_cancel_clr.index, 1)
+
+    def test_real_in_repo_fixtures_selected_slot_without_mock_and_scoring_matrix(self) -> None:
+        from tasks.automaton_tower.device_selection import DeviceReader
+        from tasks.automaton_tower.smart_device import (
+            choose_smart_device,
+            read_device_cards,
+            score_device_for_preset,
+        )
+
+        fdir = ROOT / "tests/fixtures/automaton_tower/global_cn"
+        reader = DeviceReader("cn")
+
+        # P0-1: All 6 real selected fixtures + unselected fixtures (NO mock of selected_slot!).
+        for fname, expected in (
+            ("2026-11-15_00-21-36-380571.png", 1),
+            ("2026-11-15_14-43-21-857733.png", 0),
+            ("2026-11-15_18-05-42-922214.png", 1),
+            ("2026-11-15_18-05-46-907553.png", 0),
+            ("2026-11-15_18-05-52-680786.png", 2),
+            ("2026-11-15_18-18-48-486917.png", 0),
+            ("2026-11-15_00-21-33-720501.png", None),
+            ("2026-11-15_18-10-02-444204.png", None),
+        ):
+            with self.subTest(fixture=fname):
+                arr = np.array(Image.open(fdir / fname).convert("RGB"))
+                self.assertEqual(reader.selected_slot(arr), expected)
+
+        # P0-1 + P0-3 live replay on 00-21-36 WITHOUT mocking selected_slot: confirms slot 1 immediately!
+        img_002136 = np.array(Image.open(fdir / "2026-11-15_00-21-36-380571.png").convert("RGB"))
+        clear = _compose_canvas("assets/global_cn/automaton_tower/AUTOMATON_TOWER_CLEAR.png")
+        with ControlledClock() as clock:
+            replay_real = _CustomTowerReplay(
+                [capture("real:002136", 0.5), capture("real:clr", 0.5)],
+                clock,
+                {"real:002136": img_002136, "real:clr": clear},
+            )
+            t_real = replay_real.task
+            del t_real.__dict__["ui_additional"]
+            t_real.device_policy = None
+            t_real.config.AutomatonTower_SmartDevicePreset = "violet_front"
+            self.assertTrue(t_real._select_first_device(skip_first_screenshot=True))
+            self.assertEqual(replay_real.actions, [(0, AUTOMATON_TOWER_DEVICE_CONFIRM.name)])
+
+        # P0-2 / P0-3 / P1-3 real fixture OCR scoring assertions
+        # 1) 18-05-42: front counter > element advantage > other hero exclusive (<0)
+        b_0542, s_0542 = choose_smart_device(
+            "violet_front", read_device_cards(np.array(Image.open(fdir / "2026-11-15_18-05-42-922214.png").convert("RGB")))
+        )
+        self.assertEqual(b_0542, 0)
+        self.assertLess(s_0542[1][1].score, 0)
+
+        # 2) 18-10-02: single attack Lv.2 > crit rate > back-row hero (no double-dip on 暴击伤害提升!)
+        b_1002, s_1002 = choose_smart_device(
+            "violet_front", read_device_cards(np.array(Image.open(fdir / "2026-11-15_18-10-02-444204.png").convert("RGB")))
+        )
+        self.assertEqual(b_1002, 2)
+        self.assertGreater(s_1002[0][1].score, s_1002[1][1].score)
+
+        # 3) 18-11-36: earth crit (+125) > light/dark & fire crit (both hard-excluded < 0)
+        b_1136, s_1136 = choose_smart_device(
+            "violet_front", read_device_cards(np.array(Image.open(fdir / "2026-11-15_18-11-36-127159.png").convert("RGB")))
+        )
+        self.assertEqual(b_1136, 1)
+        self.assertLess(s_1136[0][1].score, 0)
+        self.assertLess(s_1136[2][1].score, 0)
+
+        # 4) 18-18-38: thief basic repeat > soul weaver action (NOT falsely -120!) > warrior attack (< 0)
+        b_1838, s_1838 = choose_smart_device(
+            "violet_front", read_device_cards(np.array(Image.open(fdir / "2026-11-15_18-18-38-564782.png").convert("RGB")))
+        )
+        self.assertEqual(b_1838, 0)
+        self.assertGreater(s_1838[2][1].score, 0)
+        self.assertLess(s_1838[1][1].score, 0)
+
+        # P0-2 adversarial hard-exclude PoCs: MUST NEVER surpass 0 even with rich carry keywords!
+        for title, tag, desc in (
+            ("残影的菲奥雷托强化装置", "英雄", "残影的菲奥雷托闪避后反击并提升暴击伤害与单一攻击"),
+            ("（火焰）单一攻击暴击强化装置", "火焰", "火焰英雄单一攻击造成全体额外伤害且暴击率提升"),
+            ("赛瑞丝专属装置", "英雄", "赛瑞丝基本技能连射并附加特殊钉"),
+            ("（战士）攻击强化装置", "战士", "战士英雄伤害量、暴击率提升40%"),
+        ):
+            with self.subTest(hard_excl=title):
+                self.assertLess(score_device_for_preset("violet_front", title, tag, desc, rarity="传说").score, 0)
+
+        # P2-3: "对后排敌人造成伤害" is NOT back_row_only, and Lv.Max / 英雄装置 get tie-breakers.
+        enemy_back = score_device_for_preset("violet_front", "追击装置", "All 共用", "对后排敌人造成额外伤害", rarity="英雄装置", level_text="Lv.Max")
+        self.assertGreaterEqual(enemy_back.score, 8)
+        self.assertNotIn("exclude:back_row(-50)", enemy_back.reasons)
 
 
 if __name__ == "__main__":

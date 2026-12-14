@@ -46,9 +46,10 @@ _TITLE_Y_MIN = 228
 _TITLE_Y_MAX = 282
 _TAG_Y_MAX = 326
 
-_HERO_TITLE_RE = re.compile(r"^(.+?)(?:[1-3]级)?强化装置$")
-_LEVEL_RE = re.compile(r"(?:lv\.?\s*([1-3])|([1-3])\s*级)", re.IGNORECASE)
+_HERO_TITLE_RE = re.compile(r"^(.+?)(?:(?:[1-3]级)?强化装置|专属装置)$")
+_LEVEL_RE = re.compile(r"(?:lv\.?\s*([1-3]|max)|([1-3])\s*级)", re.IGNORECASE)
 _ATK_BUFF_RE = re.compile(r"(?:攻击力.{0,6}(?:提升|增加)|(?:提升|增加).{0,6}攻击力|攻击强化)")
+_DMG_BUFF_RE = re.compile(r"(?<!暴击)伤害(?:量)?(?:叠加)?提升")
 
 _GENERIC_TITLE_TERMS: tuple[str, ...] = (
     "盗贼",
@@ -57,6 +58,19 @@ _GENERIC_TITLE_TERMS: tuple[str, ...] = (
     "射手",
     "魔导士",
     "精灵师",
+    "职业",
+    "行动",
+    "英雄",
+    "克制",
+    "技能",
+    "冷却",
+    "命中",
+    "抗性",
+    "资源",
+    "专注",
+    "斗志",
+    "治愈",
+    "辅助",
     "自然",
     "火焰",
     "寒气",
@@ -123,6 +137,8 @@ _GENERIC_TITLE_TERMS: tuple[str, ...] = (
     "发动",
 )
 
+_ALL_PROFESSIONS: tuple[str, ...] = ("盗贼", "骑士", "战士", "射手", "魔导士", "精灵师")
+_ALL_ELEMENTS: tuple[str, ...] = ("自然", "火焰", "寒气", "光明", "黑暗")
 _OTHER_PROFESSIONS: tuple[str, ...] = ("骑士", "战士", "射手", "魔导士")
 _OTHER_ELEMENTS: tuple[str, ...] = ("火焰", "寒气", "光明", "黑暗")
 
@@ -173,6 +189,24 @@ def _looks_like_other_hero_title(title_norm: str) -> bool:
     return not any(term in prefix for term in _GENERIC_TITLE_TERMS)
 
 
+def _tier_bonus(rarity_n: str, title_n: str, level_n: str, *, cap: int = 8) -> int:
+    tie_bonus = 0
+    lvl_match = _LEVEL_RE.search(f"{level_n} {title_n}")
+    if lvl_match:
+        raw_lvl = (lvl_match.group(1) or lvl_match.group(2) or "").lower()
+        if raw_lvl == "max":
+            tie_bonus = 8
+        elif raw_lvl.isdigit():
+            lvl_num = int(raw_lvl)
+            if lvl_num >= 3:
+                tie_bonus = 8
+            elif lvl_num == 2:
+                tie_bonus = 6
+    if tie_bonus == 0 and any(k in f"{rarity_n} {title_n}" for k in ("传说", "英雄装置", "稀有", "高级装置", "高级")):
+        tie_bonus = 5
+    return min(tie_bonus, cap)
+
+
 def score_device_for_preset(
     preset: str,
     title: str,
@@ -204,49 +238,78 @@ def score_device_for_preset(
     score = 0
     reasons: list[str] = []
 
-    # 1. Hero exclusives & hard exclusions
+    # 1. Hero exclusives & hard exclusions (short-circuit immediately on any exclusion!)
     is_remnant_violet = "残影的菲奥雷托" in combined or "残影菲奥雷托" in combined
     is_green_violet = (
         (info is not None and info.hero == "菲奥雷托")
         or ("菲奥雷托" in combined and not is_remnant_violet)
     )
+    tag_is_shared = "共用" in tag_n or "all" in tag_n
+    tag_has_prof_or_elem = any(k in tag_n for k in _ALL_PROFESSIONS + _ALL_ELEMENTS)
+    tag_is_hero_exclusive = "英雄" in tag_n and not tag_is_shared
+
+    hard_exclude_penalty = 0
+    hard_exclude_reason = ""
     if is_green_violet:
         score += 150
         reasons.append("hero:violet(+150)")
     elif is_remnant_violet:
-        score -= 120
-        reasons.append("exclude:remnant_violet(-120)")
+        hard_exclude_penalty = -120
+        hard_exclude_reason = "exclude:remnant_violet(-120)"
     elif info is not None and info.hero is not None and info.hero != "菲奥雷托":
-        score -= 120
-        reasons.append(f"exclude:hero={info.hero}(-120)")
-    elif _looks_like_other_hero_title(title_n):
-        score -= 120
-        reasons.append("exclude:other_hero(-120)")
+        hard_exclude_penalty = -120
+        hard_exclude_reason = f"exclude:hero={info.hero}(-120)"
+    elif tag_is_hero_exclusive:
+        hard_exclude_penalty = -120
+        hard_exclude_reason = "exclude:hero_tag(-120)"
+    elif info is None and not tag_is_shared and not tag_has_prof_or_elem and _looks_like_other_hero_title(title_n):
+        hard_exclude_penalty = -120
+        hard_exclude_reason = "exclude:other_hero(-120)"
 
-    other_prof_excluded = (
-        info is not None and info.profession is not None and info.profession not in ("盗贼", "精灵师")
-    ) or ("盗贼" not in header_n and any(p in header_n for p in _OTHER_PROFESSIONS))
-    if other_prof_excluded:
-        score -= 100
-        reasons.append("exclude:other_profession(-100)")
+    if hard_exclude_penalty == 0:
+        other_prof_excluded = (
+            info is not None and info.profession is not None and info.profession not in ("盗贼", "精灵师")
+        ) or ("盗贼" not in header_n and any(p in header_n for p in _OTHER_PROFESSIONS))
+        if other_prof_excluded:
+            hard_exclude_penalty = -100
+            hard_exclude_reason = "exclude:other_profession(-100)"
 
-    other_elem_excluded = (info is not None and bool(info.elements) and "自然" not in info.elements) or (
-        "多属性" not in title_n and "自然" not in header_n and any(e in header_n for e in _OTHER_ELEMENTS)
+    if hard_exclude_penalty == 0:
+        other_elem_excluded = (info is not None and bool(info.elements) and "自然" not in info.elements) or (
+            "多属性" not in title_n and "自然" not in header_n and any(e in header_n for e in _OTHER_ELEMENTS)
+        )
+        if other_elem_excluded:
+            hard_exclude_penalty = -90
+            hard_exclude_reason = "exclude:other_element(-90)"
+
+    if hard_exclude_penalty < 0:
+        # Short-circuit: hard-excluded devices MUST NEVER accumulate positive carry bonuses.
+        # Keep only a tiny 0..+5 quality tie-breaker so all-excluded offers still break ties.
+        tb = _tier_bonus(rarity_n, title_n, level_n, cap=5)
+        excl_reasons = [hard_exclude_reason]
+        if tb > 0:
+            excl_reasons.append(f"tier(+{tb})")
+        return DeviceScore(score=hard_exclude_penalty + tb, reasons=tuple(excl_reasons))
+
+    has_front_mention = (
+        (info is not None and info.position == "前排")
+        or "前排" in header_n
+        or "前排英雄" in desc_n
+        or "前排我军" in desc_n
     )
-    if other_elem_excluded:
-        score -= 90
-        reasons.append("exclude:other_element(-90)")
-
-    back_row_only = (info is not None and info.position == "后排") or (
-        "后排" in combined and "前排" not in combined
+    back_row_only = not has_front_mention and (
+        (info is not None and info.position == "后排")
+        or "后排" in header_n
+        or "后排英雄" in desc_n
+        or "后排我军" in desc_n
     )
     if back_row_only:
-        score -= 25
-        reasons.append("exclude:back_row(-25)")
+        score -= 50
+        reasons.append("exclude:back_row(-50)")
 
     # 2. Violet front-row core positive weights
     counted_counter = False
-    has_front = (info is not None and info.position == "前排") or "前排" in combined
+    has_front = has_front_mention or "前排" in combined
     if has_front:
         if any(k in combined for k in ("反击", "反抗", "挑衅")):
             score += 120
@@ -289,7 +352,7 @@ def score_device_for_preset(
         score += 80
         reasons.append("mech:evasion(+80)")
 
-    has_earth = (info is not None and "自然" in info.elements) or (
+    has_earth = (info is not None and info.elements == ("自然",)) or (
         "自然" in header_n and "多属性" not in title_n
     )
     if has_earth:
@@ -309,9 +372,11 @@ def score_device_for_preset(
         score += 50
         reasons.append("synergy:crit(+50)")
 
-    if any(
-        k in combined for k in ("伤害量叠加", "伤害量提升", "伤害提升", "穿透", "速攻值", "速度")
-    ) or _ATK_BUFF_RE.search(combined):
+    if (
+        any(k in combined for k in ("穿透", "速攻值", "速度"))
+        or _DMG_BUFF_RE.search(combined)
+        or _ATK_BUFF_RE.search(combined)
+    ):
         score += 45
         reasons.append("synergy:offense(+45)")
 
@@ -323,9 +388,7 @@ def score_device_for_preset(
         score += 25
         reasons.append("synergy:element_adv(+25)")
 
-    if not other_prof_excluded and (
-        (info is not None and info.profession == "精灵师") or "精灵师" in header_n
-    ):
+    if (info is not None and info.profession == "精灵师") or "精灵师" in header_n:
         score += 15
         reasons.append("synergy:soul_weaver(+15)")
 
@@ -336,18 +399,8 @@ def score_device_for_preset(
         reasons.append("penalty:pure_eff(-10)")
 
     # 4. Quality / level tie-breaker (capped at +8)
-    tie_bonus = 0
-    lvl_match = _LEVEL_RE.search(f"{level_n} {title_n}")
-    if lvl_match:
-        lvl_num = int(lvl_match.group(1) or lvl_match.group(2))
-        if lvl_num >= 3:
-            tie_bonus = 8
-        elif lvl_num == 2:
-            tie_bonus = 6
-    if tie_bonus == 0 and any(k in f"{rarity_n} {title_n}" for k in ("传说", "稀有", "高级装置", "高级")):
-        tie_bonus = 5
+    tie_bonus = _tier_bonus(rarity_n, title_n, level_n, cap=8)
     if tie_bonus > 0:
-        tie_bonus = min(tie_bonus, 8)
         score += tie_bonus
         reasons.append(f"tier(+{tie_bonus})")
 
@@ -494,6 +547,8 @@ class SmartDeviceSelector:
         timeout = Timer(25).start()
         select_retry = Timer(2, count=0).clear()
         confirm_retry = Timer(2, count=0).clear()
+        empty_retry_deadline = Timer(1.0)
+        empty_retries = 0
         last_signature: tuple[str, ...] | None = None
         target_slot: int = 0
         confirm_requested = False
@@ -522,6 +577,12 @@ class SmartDeviceSelector:
             if dialog and task.appear(AUTOMATON_TOWER_DEVICE_CONFIRM, interval=0):
                 if last_signature is None or (confirm_requested and confirm_retry.reached()):
                     cards = self._read_cards(task.device.image)
+                    if all(c.is_empty for c in cards) and last_signature is None:
+                        if not empty_retry_deadline.started():
+                            empty_retry_deadline.start()
+                        if empty_retries < 2 and not empty_retry_deadline.reached():
+                            empty_retries += 1
+                            continue
                     signature = tuple(f"{c.title}|{c.tag}|{c.desc}" for c in cards)
                     if signature != last_signature:
                         best_slot, scored = choose_smart_device(self.preset, cards, catalog=self.catalog)
@@ -537,6 +598,8 @@ class SmartDeviceSelector:
                         logger.info(f"Automaton Tower: smart({self.preset}) offers: {summary} -> pick slot {best_slot}")
                         target_slot = best_slot
                         last_signature = signature
+                        empty_retries = 0
+                        empty_retry_deadline.clear()
                         confirm_requested = False
                         select_retry.clear()
                         confirm_retry.clear()

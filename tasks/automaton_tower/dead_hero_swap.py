@@ -34,12 +34,16 @@ class TowerTeamSlot:
 
 
 # Fixed 4-hero diamond formation on 1280x720 global_cn preparation screen.
-# Each swap_click_area sits 137px..191px strictly below its dead_search_area.
+# Each swap_click_area sits 137px..191px strictly below its own dead_search_area.
+# Swap priority replaces slot 2 (bottom) BEFORE slot 1 (top) because slot 1's
+# swap circle sits near slot 2's overhead revive icon zone.
+SWAP_SLOT_PRIORITY: tuple[int, ...] = (3, 2, 0, 1)
+
 TEAM_SLOTS: tuple[TowerTeamSlot, ...] = (
     TowerTeamSlot(
         index=0,
         name="left_back",
-        dead_search_area=(240, 165, 360, 230),
+        dead_search_area=(240, 155, 360, 230),
         swap_search_area=(255, 310, 355, 410),
         swap_click_area=(281, 345, 321, 385),
     ),
@@ -53,7 +57,7 @@ TEAM_SLOTS: tuple[TowerTeamSlot, ...] = (
     TowerTeamSlot(
         index=2,
         name="bottom",
-        dead_search_area=(400, 215, 520, 285),
+        dead_search_area=(400, 215, 520, 295),
         swap_search_area=(393, 374, 493, 474),
         swap_click_area=(423, 408, 463, 448),
     ),
@@ -182,7 +186,7 @@ def build_slot_swap_button(slot: TowerTeamSlot) -> Button:
         area=base.area,
         search=slot.swap_search_area,
         color=base.color,
-        button=slot.swap_click_area,
+        button=base.area,
     )
     _SLOT_SWAP_BUTTONS[slot.index] = btn
     return btn
@@ -200,18 +204,48 @@ def detect_dead_hero_slots(image, *, similarity: float = 0.82, threshold: int = 
     return dead
 
 
-def detect_swap_target_slots(image, *, similarity: float = 0.85, threshold: int = 30) -> list[int]:
-    """Return sorted indices of team slots displaying the blue-yellow swap circle."""
+def _shrink_and_clamp(box: Area, bounds: Area, inset: int = 6) -> Area:
+    bx1, by1, bx2, by2 = bounds
+    x1 = max(bx1, int(box[0]) + inset)
+    y1 = max(by1, int(box[1]) + inset)
+    x2 = min(bx2, int(box[2]) - inset)
+    y2 = min(by2, int(box[3]) - inset)
+    if x2 <= x1 or y2 <= y1:
+        cx = (int(box[0]) + int(box[2])) // 2
+        cy = (int(box[1]) + int(box[3])) // 2
+        return (max(bx1, cx - 4), max(by1, cy - 4), min(bx2, cx + 4), min(by2, cy + 4))
+    return (x1, y1, x2, y2)
+
+
+def detect_swap_target_areas(image, *, similarity: float = 0.85, threshold: int = 30) -> dict[int, Area]:
+    """Return {slot_index: safe_click_area} using live template offsets for matched swap circles."""
     if server.lang != "global_cn" or image is None:
-        return []
-    ready: list[int] = []
+        return {}
+    ready: dict[int, Area] = {}
     for slot in TEAM_SLOTS:
         btn = build_slot_swap_button(slot)
         if btn.match_template_color(image, similarity=similarity, threshold=threshold):
-            ready.append(slot.index)
+            raw = btn.button
+            matched_box: Area = (int(raw[0]), int(raw[1]), int(raw[2]), int(raw[3]))
+            ready[slot.index] = _shrink_and_clamp(matched_box, slot.swap_search_area, inset=6)
     return ready
 
 
-def swap_slot_click_button(slot_index: int) -> ClickButton:
+def detect_swap_target_slots(image, *, similarity: float = 0.85, threshold: int = 30) -> list[int]:
+    """Return sorted indices of team slots displaying the blue-yellow swap circle."""
+    return sorted(detect_swap_target_areas(image, similarity=similarity, threshold=threshold).keys())
+
+
+def pick_next_dead_slot(dead_slots: Iterable[int]) -> int | None:
+    """Choose the next fallen slot using SWAP_SLOT_PRIORITY (slot 2 strictly before slot 1)."""
+    dead_set = set(dead_slots)
+    for slot_idx in SWAP_SLOT_PRIORITY:
+        if slot_idx in dead_set:
+            return slot_idx
+    return min(dead_set) if dead_set else None
+
+
+def swap_slot_click_button(slot_index: int, matched_area: Area | None = None) -> ClickButton:
     slot = TEAM_SLOTS[slot_index]
-    return ClickButton(slot.swap_click_area, name=f"AUTOMATON_TOWER_SWAP_SLOT_{slot.index}")
+    area = matched_area if matched_area is not None else slot.swap_click_area
+    return ClickButton(area, name=f"AUTOMATON_TOWER_SWAP_SLOT_{slot.index}")

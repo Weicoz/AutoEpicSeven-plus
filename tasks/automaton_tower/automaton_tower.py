@@ -59,9 +59,10 @@ from tasks.automaton_tower.assets.assets_automaton_tower_stage import (
 from tasks.automaton_tower.dead_hero_swap import (
     SWAP_MODAL_OCR_AREA,
     detect_dead_hero_slots,
-    detect_swap_target_slots,
+    detect_swap_target_areas,
     filter_swap_modal_texts,
     inspect_swap_modal_safety,
+    pick_next_dead_slot,
     pick_swap_modal_cancel_box,
     swap_slot_click_button,
 )
@@ -194,8 +195,11 @@ class AutomatonTower(AutomatonTowerEntry):
     def _detect_dead_hero_slots(self) -> list[int]:
         return detect_dead_hero_slots(getattr(self.device, "image", None))
 
+    def _detect_swap_target_areas(self) -> dict[int, tuple[int, int, int, int]]:
+        return detect_swap_target_areas(getattr(self.device, "image", None))
+
     def _detect_swap_target_slots(self) -> list[int]:
-        return detect_swap_target_slots(getattr(self.device, "image", None))
+        return sorted(self._detect_swap_target_areas().keys())
 
     def _scroll_roster_next(self) -> None:
         drag = getattr(self.device, "drag", None)
@@ -213,14 +217,57 @@ class AutomatonTower(AutomatonTowerEntry):
             name="AutomatonTowerRosterScroll",
         )
 
+    def _advance_roster_candidate(self, deadline: Timer) -> bool:
+        """Scroll roster by one step and briefly wait for HERO_ADD to settle."""
+        self._scroll_roster_next()
+        settle = Timer(0.8).start()
+        while True:
+            self.device.screenshot()
+            if self._check_unsafe_swap_popup() is not None:
+                return False
+            if (
+                self.match_template_color(AUTOMATON_TOWER_HERO_ADD, threshold=30)
+                or settle.reached()
+                or deadline.reached()
+            ):
+                return True
+
+    def _ensure_battle_start_ready(self, deadline: Timer) -> bool:
+        """Collapse the Manage Team drawer if it occludes BATTLE_START after swapping."""
+        if self.match_template_color(AUTOMATON_TOWER_BATTLE_START, threshold=30) or not self.match_template_color(
+            AUTOMATON_TOWER_MANAGE_SEARCH, threshold=30
+        ):
+            return True
+        close_wait = Timer(4.0).start()
+        close_retry = Timer(1.5, count=0).clear()
+        while not close_wait.reached() and not deadline.reached():
+            if self._check_unsafe_swap_popup() is not None:
+                return False
+            if (
+                not self.match_template_color(AUTOMATON_TOWER_MANAGE_SEARCH, threshold=30)
+                and self.match_template_color(AUTOMATON_TOWER_BATTLE_START, threshold=30)
+            ):
+                return True
+            if close_retry.reached() and self.match_template_color(AUTOMATON_TOWER_MANAGE_TEAM, threshold=30):
+                logger.info("Automaton Tower: collapse Manage Team drawer to expose BATTLE_START")
+                self.device.click(AUTOMATON_TOWER_MANAGE_TEAM)
+                close_retry.reset()
+            self.device.screenshot()
+        return self.match_template_color(AUTOMATON_TOWER_BATTLE_START, threshold=30)
+
     def _is_dimmed_prepare_backdrop(self) -> bool:
+        if self._is_stamina_dialog():
+            return True
         dimmed_prepare = self.appear(AUTOMATON_TOWER_PREPARE_CHECK, interval=0) and not self.match_template_color(
             AUTOMATON_TOWER_PREPARE_CHECK, threshold=25
         )
         dimmed_start = self.appear(AUTOMATON_TOWER_BATTLE_START, interval=0) and not self.match_template_color(
             AUTOMATON_TOWER_BATTLE_START, threshold=30
         )
-        return dimmed_prepare or dimmed_start
+        dimmed_manage = self.appear(AUTOMATON_TOWER_MANAGE_TEAM, interval=0) and not self.match_template_color(
+            AUTOMATON_TOWER_MANAGE_TEAM, threshold=30
+        )
+        return dimmed_prepare or dimmed_start or dimmed_manage
 
     def _detect_swap_modal_ocr_boxes(
         self, area: tuple[int, int, int, int] = SWAP_MODAL_OCR_AREA
@@ -256,19 +303,37 @@ class AutomatonTower(AutomatonTowerEntry):
         boxes: list[tuple[tuple[int, int, int, int], str]],
         matched_keyword: str,
     ) -> None:
+        """Close an unsafe revive/spending modal via left-side Cancel only and verify closure."""
         logger.warning(
             f"Automaton Tower: blocked unsafe revive/spending modal ({matched_keyword}); cancelling safely"
         )
         self.exit_reason = "dead_hero_swap_blocked"
-        if self.appear(POPUP_CANCEL, interval=0):
-            self.device.click(POPUP_CANCEL)
-            return
-        cancel_box = pick_swap_modal_cancel_box(boxes, SWAP_MODAL_OCR_AREA)
-        if cancel_box is not None:
-            self.device.click(ClickButton(cancel_box, name="AUTOMATON_TOWER_SWAP_MODAL_CANCEL"))
-            return
-        if self.appear(BACK, interval=0):
-            self.device.click(BACK)
+        close_deadline = Timer(5.0).start()
+        cancel_retry = Timer(1.5, count=0).clear()
+        cur_boxes = boxes
+        first_frame = True
+        while not close_deadline.reached():
+            if not first_frame:
+                self.device.screenshot()
+                popup_visible = self.appear(POPUP_CANCEL, interval=0) or self.appear(POPUP_CONFIRM, interval=0)
+                if not popup_visible and not self._is_dimmed_prepare_backdrop():
+                    return
+                cur_boxes = self._detect_swap_modal_ocr_boxes(SWAP_MODAL_OCR_AREA)
+                modal_texts = filter_swap_modal_texts(cur_boxes, SWAP_MODAL_OCR_AREA)
+                if inspect_swap_modal_safety(modal_texts) is None:
+                    return
+            first_frame = False
+
+            if cancel_retry.reached():
+                if self.appear(POPUP_CANCEL, interval=0):
+                    self.device.click(POPUP_CANCEL)
+                    cancel_retry.reset()
+                else:
+                    cancel_box = pick_swap_modal_cancel_box(cur_boxes, SWAP_MODAL_OCR_AREA)
+                    if cancel_box is not None:
+                        self.device.click(ClickButton(cancel_box, name="AUTOMATON_TOWER_SWAP_MODAL_CANCEL"))
+                        cancel_retry.reset()
+        logger.warning("Automaton Tower: unsafe modal closure not confirmed before 5s deadline")
 
     def _check_unsafe_swap_popup(self) -> str | None:
         if server.lang != "global_cn":
@@ -328,6 +393,10 @@ class AutomatonTower(AutomatonTowerEntry):
 
             dead_slots = self._detect_dead_hero_slots()
             if not dead_slots:
+                if not self._ensure_battle_start_ready(deadline):
+                    if self.exit_reason != "dead_hero_swap_blocked":
+                        self.exit_reason = "dead_hero_swap_failed"
+                    return False
                 logger.info(f"Automaton Tower: all fallen heroes replaced (swaps={swaps}, scrolls={scrolls})")
                 return True
 
@@ -345,7 +414,9 @@ class AutomatonTower(AutomatonTowerEntry):
                 self.device.screenshot()
                 continue
 
-            target_slot = dead_slots[0]
+            target_slot = pick_next_dead_slot(dead_slots)
+            if target_slot is None:
+                return True
             if not self.match_template_color(AUTOMATON_TOWER_HERO_ADD, threshold=30):
                 if scrolls >= self.DEAD_SWAP_MAX_SCROLLS:
                     logger.warning(
@@ -353,9 +424,9 @@ class AutomatonTower(AutomatonTowerEntry):
                     )
                     self.exit_reason = "dead_hero_swap_failed"
                     return False
-                self._scroll_roster_next()
                 scrolls += 1
-                self.device.screenshot()
+                if not self._advance_roster_candidate(deadline):
+                    return False
                 continue
 
             logger.info(f"Automaton Tower: select roster candidate for fallen slot {target_slot}")
@@ -363,13 +434,14 @@ class AutomatonTower(AutomatonTowerEntry):
 
             # Wait up to DEAD_SWAP_TARGET_WAIT_SECONDS for target slot swap circle.
             target_wait = Timer(self.DEAD_SWAP_TARGET_WAIT_SECONDS).start()
-            target_ready = False
+            matched_target_area: tuple[int, int, int, int] | None = None
             while not deadline.reached():
                 self.device.screenshot()
                 if self._check_unsafe_swap_popup() is not None:
                     return False
-                if target_slot in self._detect_swap_target_slots():
-                    target_ready = True
+                target_areas = self._detect_swap_target_areas()
+                if target_slot in target_areas:
+                    matched_target_area = target_areas[target_slot]
                     break
                 if target_wait.reached():
                     break
@@ -377,20 +449,20 @@ class AutomatonTower(AutomatonTowerEntry):
             if deadline.reached():
                 break
 
-            if not target_ready:
+            if matched_target_area is None:
                 if scrolls >= self.DEAD_SWAP_MAX_SCROLLS:
                     logger.warning(
                         f"Automaton Tower: swap target unavailable after {scrolls} scrolls (slot={target_slot})"
                     )
                     self.exit_reason = "dead_hero_swap_failed"
                     return False
-                self._scroll_roster_next()
                 scrolls += 1
-                self.device.screenshot()
+                if not self._advance_roster_candidate(deadline):
+                    return False
                 continue
 
             logger.info(f"Automaton Tower: replace fallen hero in slot {target_slot} (swap #{swaps + 1})")
-            self.device.click(swap_slot_click_button(target_slot))
+            self.device.click(swap_slot_click_button(target_slot, matched_area=matched_target_area))
             swaps += 1
 
             # Wait up to DEAD_SWAP_SETTLE_WAIT_SECONDS for swap targets to clear.
@@ -409,6 +481,10 @@ class AutomatonTower(AutomatonTowerEntry):
 
             remaining_dead = self._detect_dead_hero_slots()
             if not remaining_dead:
+                if not self._ensure_battle_start_ready(deadline):
+                    if self.exit_reason != "dead_hero_swap_blocked":
+                        self.exit_reason = "dead_hero_swap_failed"
+                    return False
                 logger.info(f"Automaton Tower: all fallen heroes replaced (swaps={swaps}, scrolls={scrolls})")
                 return True
 
@@ -421,9 +497,9 @@ class AutomatonTower(AutomatonTowerEntry):
                 )
                 self.exit_reason = "dead_hero_swap_failed"
                 return False
-            self._scroll_roster_next()
             scrolls += 1
-            self.device.screenshot()
+            if not self._advance_roster_candidate(deadline):
+                return False
 
         logger.warning("Automaton Tower: dead hero replacement timed out")
         self.exit_reason = "dead_hero_swap_failed"
@@ -1320,13 +1396,13 @@ class AutomatonTower(AutomatonTowerEntry):
                 skip_first_screenshot = True
                 continue
 
+            if self._is_stamina_dialog():
+                logger.info("Automaton Tower: stamina dialog appeared while advancing floor; stopping cleanly")
+                return "stamina"
+
             if self._is_prepare_page():
                 self._read_floor(OCR_FLOOR_PREPARE, "prepare")
                 return "next"
-
-            if self._is_stamina_dialog():
-                self._cancel_stamina_dialog()
-                continue
 
             if (
                 self.appear(AUTOMATON_TOWER_CLEAR, interval=0)
@@ -1362,16 +1438,22 @@ class AutomatonTower(AutomatonTowerEntry):
         cancel_retry = Timer(3)
         while not deadline.reached():
             if self._is_stamina_dialog():
-                # Safety guard: STAMINA_CANCEL must stay strictly on the left Cancel button,
-                # well separated from the right-side green Purchase button (x >= 680).
+                # Safety guard: match current frame FIRST so STAMINA_CANCEL.button reflects
+                # the live matched offset, then verify it stays strictly on the left Cancel button.
                 if (
                     cancel_retry.reached()
-                    and STAMINA_CANCEL.button[2] < 640
                     and self.match_template_color(STAMINA_CANCEL, threshold=30)
+                    and STAMINA_CANCEL.button[2] < 640
                 ):
                     self.device.click(STAMINA_CANCEL)
                     cancel_retry.reset()
-            elif self._is_prepare_page() or self._is_floor_page() or self._is_tower_page():
+            elif (
+                self._is_prepare_page()
+                or self._is_floor_page()
+                or self._is_tower_page()
+                or self.appear(AUTOMATON_TOWER_CLEAR, interval=0)
+                or self.appear(COMBAT_RESULT_CLEAR, interval=0)
+            ):
                 return
             self.device.screenshot()
 
@@ -1390,6 +1472,8 @@ class AutomatonTower(AutomatonTowerEntry):
             if self._is_stamina_dialog():
                 self._cancel_stamina_dialog()
                 continue
+            if self._check_unsafe_swap_popup() is not None:
+                continue
             if self._is_entry_overlay():
                 self._handle_tower_entry()
                 continue
@@ -1403,9 +1487,10 @@ class AutomatonTower(AutomatonTowerEntry):
                 self.device.click(AUTOMATON_TOWER_CLEAR_RETURN)
                 back_clicks += 1
                 continue
+            allow_confirm = self.exit_reason != "dead_hero_swap_blocked"
             if (
                 self._ui_additional_without_device()
-                or self.handle_popup_confirm(interval=1)
+                or (allow_confirm and self.handle_popup_confirm(interval=1))
                 or self.handle_network_error()
             ):
                 continue
@@ -1480,6 +1565,9 @@ class AutomatonTower(AutomatonTowerEntry):
                     if result != "clear":
                         break
                     next_floor = self._next_floor()
+                    if next_floor == "stamina":
+                        stamina_stop = True
+                        break
                     if next_floor == "failed":
                         break
                     if next_floor == "finished":
