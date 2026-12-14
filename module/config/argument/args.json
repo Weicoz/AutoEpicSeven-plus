@@ -1840,6 +1840,10 @@
           4,
           5
         ]
+      },
+      "AutoReplaceDeadHero": {
+        "type": "checkbox",
+        "value": false
       }
     }
   },

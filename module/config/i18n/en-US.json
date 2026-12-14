@@ -1386,6 +1386,10 @@
       "3": "Level 3",
       "4": "Level 4",
       "5": "Level 5"
+    },
+    "AutoReplaceDeadHero": {
+      "name": "Auto Replace Dead Hero",
+      "help": "When a 0% HP fallen hero is detected in the tower team, automatically open Manage Team and swap in a living hero from the right-hand roster without ever spending Stigma to revive. Disabled by default; stops safely when disabled."
     }
   },
   "HallOfTrials": {

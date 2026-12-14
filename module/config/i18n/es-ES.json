@@ -1386,6 +1386,10 @@
       "3": "Nivel 3",
       "4": "Nivel 4",
       "5": "Nivel 5"
+    },
+    "AutoReplaceDeadHero": {
+      "name": "Reemplazar héroe caído automáticamente",
+      "help": "Cuando se detecta un héroe caído con 0% PV en el equipo, abre Gestionar equipo y lo reemplaza por un héroe vivo de la lista derecha sin gastar Estigma para revivir. Desactivado por defecto."
     }
   },
   "HallOfTrials": {

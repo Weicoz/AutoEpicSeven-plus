@@ -200,6 +200,7 @@ class LocalApiClient:
         active_profile: Any = UNSET,
         debug_enabled: Any = UNSET,
         target_stage: Any = UNSET,
+        auto_replace_dead_hero: Any = UNSET,
         scheduler_enable: Any = UNSET,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {}
@@ -213,6 +214,8 @@ class LocalApiClient:
             body["debug_enabled"] = debug_enabled
         if target_stage is not UNSET:
             body["target_stage"] = target_stage
+        if auto_replace_dead_hero is not UNSET:
+            body["auto_replace_dead_hero"] = auto_replace_dead_hero
         if scheduler_enable is not UNSET:
             body["scheduler_enable"] = scheduler_enable
         return self.request("PUT", "/api/v1/automaton-tower/settings", body=body)

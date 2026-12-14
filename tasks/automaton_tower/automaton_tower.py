@@ -30,7 +30,10 @@ from tasks.automaton_tower.assets.assets_automaton_tower import (
     AUTOMATON_TOWER_ENTER,
     AUTOMATON_TOWER_ENTRY,
     AUTOMATON_TOWER_FLOOR_CHECK,
+    AUTOMATON_TOWER_HERO_ADD,
     AUTOMATON_TOWER_LANDING_CHECK,
+    AUTOMATON_TOWER_MANAGE_SEARCH,
+    AUTOMATON_TOWER_MANAGE_TEAM,
     AUTOMATON_TOWER_NEXT_FLOOR,
     AUTOMATON_TOWER_PREPARE_CHECK,
     AUTOMATON_TOWER_SPEED_1X,
@@ -53,6 +56,15 @@ from tasks.automaton_tower.assets.assets_automaton_tower_stage import (
     TOWER_STAGE_5_UNSELECTED,
     TOWER_STAGE_SELECT_CHECK,
 )
+from tasks.automaton_tower.dead_hero_swap import (
+    SWAP_MODAL_OCR_AREA,
+    detect_dead_hero_slots,
+    detect_swap_target_slots,
+    filter_swap_modal_texts,
+    inspect_swap_modal_safety,
+    pick_swap_modal_cancel_box,
+    swap_slot_click_button,
+)
 from tasks.automaton_tower.entry import AutomatonTowerEntry
 from tasks.automaton_tower.policy import ProfileError
 from tasks.automaton_tower.profile_store import ProfileStore, StaminaSettings
@@ -69,6 +81,7 @@ from tasks.automaton_tower.stamina import (
     refill_selection,
 )
 from tasks.base.assets.assets_base_page import BACK
+from tasks.base.assets.assets_base_popup import POPUP_CANCEL, POPUP_CONFIRM
 from tasks.base.page import (
     page_combat_season,
 )
@@ -130,6 +143,14 @@ class AutomatonTower(AutomatonTowerEntry):
     BATTLE_TIMEOUT_SECONDS = 900
     START_MAX_ATTEMPTS = 5
     RETURN_MAX_BACK_CLICKS = 8
+    DEAD_SWAP_TIMEOUT_SECONDS = 45
+    DEAD_SWAP_OPEN_TIMEOUT_SECONDS = 8
+    DEAD_SWAP_TARGET_WAIT_SECONDS = 2.5
+    DEAD_SWAP_SETTLE_WAIT_SECONDS = 2.5
+    DEAD_SWAP_MAX_SCROLLS = 12
+    DEAD_SWAP_MAX_SWAPS = 8
+    ROSTER_SCROLL_START = (1100, 480)
+    ROSTER_SCROLL_END = (1100, 395)
     COMBAT_TOGGLE_INTERVAL_SECONDS = 2
     REFILL_TIMEOUT_SECONDS = 12
     STAMINA_CANCEL_TIMEOUT_SECONDS = 5
@@ -162,6 +183,247 @@ class AutomatonTower(AutomatonTowerEntry):
         except (TypeError, ValueError):
             return 0
         return stage if 1 <= stage <= 5 else 0
+
+    def _auto_replace_dead_hero_enabled(self) -> bool:
+        return bool(getattr(self.config, "AutomatonTower_AutoReplaceDeadHero", False))
+
+    def _detect_dead_hero_slots(self) -> list[int]:
+        return detect_dead_hero_slots(getattr(self.device, "image", None))
+
+    def _detect_swap_target_slots(self) -> list[int]:
+        return detect_swap_target_slots(getattr(self.device, "image", None))
+
+    def _scroll_roster_next(self) -> None:
+        drag = getattr(self.device, "drag", None)
+        if callable(drag):
+            drag(
+                self.ROSTER_SCROLL_START,
+                self.ROSTER_SCROLL_END,
+                name="AutomatonTowerRosterScroll",
+            )
+            return
+        self.device.swipe(
+            self.ROSTER_SCROLL_START,
+            self.ROSTER_SCROLL_END,
+            duration=(0.25, 0.35),
+            name="AutomatonTowerRosterScroll",
+        )
+
+    def _is_dimmed_prepare_backdrop(self) -> bool:
+        dimmed_prepare = self.appear(AUTOMATON_TOWER_PREPARE_CHECK, interval=0) and not self.match_template_color(
+            AUTOMATON_TOWER_PREPARE_CHECK, threshold=25
+        )
+        dimmed_start = self.appear(AUTOMATON_TOWER_BATTLE_START, interval=0) and not self.match_template_color(
+            AUTOMATON_TOWER_BATTLE_START, threshold=30
+        )
+        return dimmed_prepare or dimmed_start
+
+    def _detect_swap_modal_ocr_boxes(
+        self, area: tuple[int, int, int, int] = SWAP_MODAL_OCR_AREA
+    ) -> list[tuple[tuple[int, int, int, int], str]]:
+        image = getattr(self.device, "image", None)
+        if image is None or not hasattr(image, "shape"):
+            return []
+        h, w = image.shape[:2]
+        x1 = max(0, min(int(area[0]), w))
+        y1 = max(0, min(int(area[1]), h))
+        x2 = max(x1, min(int(area[2]), w))
+        y2 = max(y1, min(int(area[3]), h))
+        if x2 <= x1 or y2 <= y1:
+            return []
+        target = image[y1:y2, x1:x2]
+        from module.ocr.models import OCR_MODEL
+
+        try:
+            results = OCR_MODEL.get_by_lang(self._ocr_lang()).detect_and_ocr(target)
+        except (RuntimeError, ValueError, OSError) as exc:
+            logger.warning(f"Automaton Tower: swap modal OCR unavailable: {exc}")
+            return []
+        boxes: list[tuple[tuple[int, int, int, int], str]] = []
+        for item in results or ():
+            pts = item.box
+            xs = [int(pt[0]) + x1 for pt in pts]
+            ys = [int(pt[1]) + y1 for pt in pts]
+            boxes.append(((min(xs), min(ys), max(xs), max(ys)), str(item.ocr_text)))
+        return boxes
+
+    def _dismiss_unsafe_swap_modal(
+        self,
+        boxes: list[tuple[tuple[int, int, int, int], str]],
+        matched_keyword: str,
+    ) -> None:
+        logger.warning(
+            f"Automaton Tower: blocked unsafe revive/spending modal ({matched_keyword}); cancelling safely"
+        )
+        self.exit_reason = "dead_hero_swap_blocked"
+        if self.appear(POPUP_CANCEL, interval=0):
+            self.device.click(POPUP_CANCEL)
+            return
+        cancel_box = pick_swap_modal_cancel_box(boxes, SWAP_MODAL_OCR_AREA)
+        if cancel_box is not None:
+            self.device.click(ClickButton(cancel_box, name="AUTOMATON_TOWER_SWAP_MODAL_CANCEL"))
+            return
+        if self.appear(BACK, interval=0):
+            self.device.click(BACK)
+
+    def _check_unsafe_swap_popup(self) -> str | None:
+        if server.lang != "global_cn":
+            return None
+        popup_visible = self.appear(POPUP_CANCEL, interval=0) or self.appear(POPUP_CONFIRM, interval=0)
+        if not popup_visible and not self._is_dimmed_prepare_backdrop():
+            return None
+        boxes = self._detect_swap_modal_ocr_boxes(SWAP_MODAL_OCR_AREA)
+        modal_texts = filter_swap_modal_texts(boxes, SWAP_MODAL_OCR_AREA)
+        matched = inspect_swap_modal_safety(modal_texts)
+        if matched is not None:
+            self._dismiss_unsafe_swap_modal(boxes, matched)
+            return matched
+        return None
+
+    def _replace_dead_heroes(self, skip_first_screenshot: bool = True) -> bool:
+        """Replace all 0% HP fallen heroes from the right-hand roster without reviving.
+
+        Never spends Stigma, Skystone, or Leifs; cancels and aborts on any
+        revive/spending modal. Uses an immutable deadline and bounded scroll/swap caps.
+        """
+        if server.lang != "global_cn":
+            self.exit_reason = "dead_hero_swap_failed"
+            return False
+
+        deadline = Timer(self.DEAD_SWAP_TIMEOUT_SECONDS).start()
+        open_deadline = Timer(self.DEAD_SWAP_OPEN_TIMEOUT_SECONDS).start()
+        open_retry = Timer(2, count=0).clear()
+        scrolls = 0
+        swaps = 0
+
+        # Phase 1: open Manage Team drawer and confirm search header anchor.
+        while True:
+            if skip_first_screenshot and self.device.image is not None:
+                skip_first_screenshot = False
+            else:
+                skip_first_screenshot = False
+                self.device.screenshot()
+
+            if self._check_unsafe_swap_popup() is not None:
+                return False
+            if self.match_template_color(AUTOMATON_TOWER_MANAGE_SEARCH, threshold=30):
+                break
+            if deadline.reached() or open_deadline.reached():
+                logger.warning("Automaton Tower: manage team drawer did not open before deadline")
+                self.exit_reason = "dead_hero_swap_failed"
+                return False
+            if open_retry.reached() and self.match_template_color(AUTOMATON_TOWER_MANAGE_TEAM, threshold=30):
+                logger.info("Automaton Tower: open Manage Team drawer to replace fallen hero")
+                self.device.click(AUTOMATON_TOWER_MANAGE_TEAM)
+                open_retry.reset()
+
+        # Phase 2: closed-loop swap per fallen slot.
+        while not deadline.reached():
+            if self._check_unsafe_swap_popup() is not None:
+                return False
+
+            dead_slots = self._detect_dead_hero_slots()
+            if not dead_slots:
+                logger.info(f"Automaton Tower: all fallen heroes replaced (swaps={swaps}, scrolls={scrolls})")
+                return True
+
+            if swaps >= self.DEAD_SWAP_MAX_SWAPS:
+                logger.warning(
+                    f"Automaton Tower: dead hero swap cap reached (dead_slots={dead_slots}, swaps={swaps})"
+                )
+                self.exit_reason = "dead_hero_swap_failed"
+                return False
+
+            if not self.match_template_color(AUTOMATON_TOWER_MANAGE_SEARCH, threshold=30):
+                if open_retry.reached() and self.match_template_color(AUTOMATON_TOWER_MANAGE_TEAM, threshold=30):
+                    self.device.click(AUTOMATON_TOWER_MANAGE_TEAM)
+                    open_retry.reset()
+                self.device.screenshot()
+                continue
+
+            target_slot = dead_slots[0]
+            if not self.match_template_color(AUTOMATON_TOWER_HERO_ADD, threshold=30):
+                if scrolls >= self.DEAD_SWAP_MAX_SCROLLS:
+                    logger.warning(
+                        f"Automaton Tower: no addable roster candidate found after {scrolls} scrolls"
+                    )
+                    self.exit_reason = "dead_hero_swap_failed"
+                    return False
+                self._scroll_roster_next()
+                scrolls += 1
+                self.device.screenshot()
+                continue
+
+            logger.info(f"Automaton Tower: select roster candidate for fallen slot {target_slot}")
+            self.device.click(AUTOMATON_TOWER_HERO_ADD)
+
+            # Wait up to DEAD_SWAP_TARGET_WAIT_SECONDS for target slot swap circle.
+            target_wait = Timer(self.DEAD_SWAP_TARGET_WAIT_SECONDS).start()
+            target_ready = False
+            while not deadline.reached():
+                self.device.screenshot()
+                if self._check_unsafe_swap_popup() is not None:
+                    return False
+                if target_slot in self._detect_swap_target_slots():
+                    target_ready = True
+                    break
+                if target_wait.reached():
+                    break
+
+            if deadline.reached():
+                break
+
+            if not target_ready:
+                if scrolls >= self.DEAD_SWAP_MAX_SCROLLS:
+                    logger.warning(
+                        f"Automaton Tower: swap target unavailable after {scrolls} scrolls (slot={target_slot})"
+                    )
+                    self.exit_reason = "dead_hero_swap_failed"
+                    return False
+                self._scroll_roster_next()
+                scrolls += 1
+                self.device.screenshot()
+                continue
+
+            logger.info(f"Automaton Tower: replace fallen hero in slot {target_slot} (swap #{swaps + 1})")
+            self.device.click(swap_slot_click_button(target_slot))
+            swaps += 1
+
+            # Wait up to DEAD_SWAP_SETTLE_WAIT_SECONDS for swap targets to clear.
+            settle_wait = Timer(self.DEAD_SWAP_SETTLE_WAIT_SECONDS).start()
+            while not deadline.reached():
+                self.device.screenshot()
+                if self._check_unsafe_swap_popup() is not None:
+                    return False
+                if not self._detect_swap_target_slots():
+                    break
+                if settle_wait.reached():
+                    break
+
+            if deadline.reached():
+                break
+
+            remaining_dead = self._detect_dead_hero_slots()
+            if not remaining_dead:
+                logger.info(f"Automaton Tower: all fallen heroes replaced (swaps={swaps}, scrolls={scrolls})")
+                return True
+
+            # Either another fallen slot remains (must advance roster to avoid re-picking
+            # the hero just placed) or this candidate failed to clear target_slot (already
+            # in team or also 0% HP). Advance one roster step before the next attempt.
+            if scrolls >= self.DEAD_SWAP_MAX_SCROLLS:
+                logger.warning(
+                    f"Automaton Tower: roster scroll limit reached with remaining dead_slots={remaining_dead}"
+                )
+                self.exit_reason = "dead_hero_swap_failed"
+                return False
+            self._scroll_roster_next()
+            scrolls += 1
+            self.device.screenshot()
+
+        logger.warning("Automaton Tower: dead hero replacement timed out")
+        self.exit_reason = "dead_hero_swap_failed"
+        return False
 
     def _is_stage_select_page(self) -> bool:
         return (
@@ -874,41 +1136,58 @@ class AutomatonTower(AutomatonTowerEntry):
                 logger.warning("Automaton Tower: battle result is not a clear")
                 return "leave"
 
-            if self._is_prepare_page() and (
-                not start_requested or start_retry.reached()
-            ) and self.match_template_color(AUTOMATON_TOWER_BATTLE_START, interval=1, threshold=30):
-                if start_attempts >= self.START_MAX_ATTEMPTS:
-                    logger.warning(
-                        f"Automaton Tower: battle start not accepted after {start_attempts} attempts; "
-                        "check team/hero status"
-                    )
-                    self.exit_reason = "battle_start_failed"
-                    return "failed"
-                current = self._tower_stamina()
-                stamina_before = self._floor_stamina(current)
-                if stamina_before is not None:
-                    logger.info(
-                        f"Automaton Tower: stamina={current}, floor cost={stamina_before.cost}, "
-                        f"rough floors at this cost={stamina_before.current // stamina_before.cost}"
-                    )
-                    missing = stamina_before.cost - stamina_before.current
-                    if missing > 0:
-                        self.stamina_missing = missing
-                    if missing > 0 and (
-                        not self.stamina_settings.enabled or server.lang != "global_cn"
-                        or missing > LEAF_STAMINA or refilled
-                    ):
-                        logger.info("Automaton Tower: insufficient stamina; no leaf refill available")
-                        return "stamina"
-                else:
-                    logger.info(f"Automaton Tower: stamina={current}, floor cost or estimate unavailable")
-                self.device.click(AUTOMATON_TOWER_BATTLE_START)
-                if start_attempts == 0:
-                    timeout.reset()
-                start_requested = True
-                start_attempts += 1
-                start_retry.reset()
-                continue
+            if self._is_prepare_page() and (not start_requested or start_retry.reached()):
+                dead_slots = self._detect_dead_hero_slots()
+                if dead_slots:
+                    if not self._auto_replace_dead_hero_enabled():
+                        logger.warning(
+                            f"Automaton Tower: fallen hero detected in slot(s) {dead_slots}, "
+                            "AutoReplaceDeadHero is disabled; stopping safely"
+                        )
+                        self.exit_reason = "dead_hero_in_team"
+                        return "failed"
+                    if not self._replace_dead_heroes(skip_first_screenshot=True):
+                        return "failed"
+                    start_requested = False
+                    start_attempts = 0
+                    start_retry.clear()
+                    self.interval_clear(AUTOMATON_TOWER_BATTLE_START, interval=1)
+                    skip_first_screenshot = True
+                    continue
+
+                if self.match_template_color(AUTOMATON_TOWER_BATTLE_START, interval=1, threshold=30):
+                    if start_attempts >= self.START_MAX_ATTEMPTS:
+                        logger.warning(
+                            f"Automaton Tower: battle start not accepted after {start_attempts} attempts; "
+                            "check team/hero status"
+                        )
+                        self.exit_reason = "battle_start_failed"
+                        return "failed"
+                    current = self._tower_stamina()
+                    stamina_before = self._floor_stamina(current)
+                    if stamina_before is not None:
+                        logger.info(
+                            f"Automaton Tower: stamina={current}, floor cost={stamina_before.cost}, "
+                            f"rough floors at this cost={stamina_before.current // stamina_before.cost}"
+                        )
+                        missing = stamina_before.cost - stamina_before.current
+                        if missing > 0:
+                            self.stamina_missing = missing
+                        if missing > 0 and (
+                            not self.stamina_settings.enabled or server.lang != "global_cn"
+                            or missing > LEAF_STAMINA or refilled
+                        ):
+                            logger.info("Automaton Tower: insufficient stamina; no leaf refill available")
+                            return "stamina"
+                    else:
+                        logger.info(f"Automaton Tower: stamina={current}, floor cost or estimate unavailable")
+                    self.device.click(AUTOMATON_TOWER_BATTLE_START)
+                    if start_attempts == 0:
+                        timeout.reset()
+                    start_requested = True
+                    start_attempts += 1
+                    start_retry.reset()
+                    continue
 
             # In-battle speed is separate from dungeon's instant fast combat.
             # A missing 2x icon is not proof of 1x: animations can hide both.

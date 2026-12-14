@@ -350,6 +350,7 @@ def _read_automaton_tower_settings(account: str, store: Any) -> dict[str, Any]:
     tower_sched: dict[str, Any] = raw_sched if isinstance(raw_sched, dict) else {}
     raw_stage = tower_opts.get("TargetStage", 5)
     target_stage = raw_stage if type(raw_stage) is int and 0 <= raw_stage <= 5 else 5
+    auto_replace_dead_hero = bool(tower_opts.get("AutoReplaceDeadHero", False))
     scheduler_enable = bool(tower_sched.get("Enable", False))
     return {
         "config": account,
@@ -358,6 +359,7 @@ def _read_automaton_tower_settings(account: str, store: Any) -> dict[str, Any]:
             "reserve_leaves": stamina.reserve_leaves,
         },
         "target_stage": target_stage,
+        "auto_replace_dead_hero": auto_replace_dead_hero,
         "scheduler_enable": scheduler_enable,
         "active_profile": store.active_id(account),
         "debug_enabled": store.debug_enabled(account),
@@ -385,18 +387,27 @@ def update_automaton_tower_settings(config_name: str | None, payload: Any) -> di
 
     if not isinstance(payload, dict):
         raise TypeError("Automaton tower settings payload must be a JSON object")
-    allowed = {"config", "stamina", "active_profile", "debug_enabled", "target_stage", "scheduler_enable"}
+    allowed = {
+        "config",
+        "stamina",
+        "active_profile",
+        "debug_enabled",
+        "target_stage",
+        "auto_replace_dead_hero",
+        "scheduler_enable",
+    }
     if unknown := set(payload) - allowed:
         raise ValueError(f"Unknown automaton tower setting key(s): {sorted(unknown)}")
     has_stamina = "stamina" in payload
     has_active = "active_profile" in payload
     has_debug = "debug_enabled" in payload
     has_stage = "target_stage" in payload
+    has_replace = "auto_replace_dead_hero" in payload
     has_sched = "scheduler_enable" in payload
-    if not (has_stamina or has_active or has_debug or has_stage or has_sched):
+    if not (has_stamina or has_active or has_debug or has_stage or has_replace or has_sched):
         raise ValueError(
             "At least one of 'stamina', 'active_profile', 'debug_enabled', "
-            "'target_stage', or 'scheduler_enable' must be provided"
+            "'target_stage', 'auto_replace_dead_hero', or 'scheduler_enable' must be provided"
         )
 
     cfg_override = payload.get("config")
@@ -447,6 +458,11 @@ def update_automaton_tower_settings(config_name: str | None, payload: Any) -> di
         if type(stage_in) is not int or not (0 <= stage_in <= 5):
             raise ValueError(f"Parameter 'target_stage' must be an integer in 0..5, got {stage_in!r}")
         cfg_updates["AutomatonTower.AutomatonTower.TargetStage"] = stage_in
+    if has_replace:
+        replace_in = payload["auto_replace_dead_hero"]
+        if type(replace_in) is not bool:
+            raise TypeError(f"Parameter 'auto_replace_dead_hero' must be a boolean, got {replace_in!r}")
+        cfg_updates["AutomatonTower.AutomatonTower.AutoReplaceDeadHero"] = replace_in
     if has_sched:
         sched_in = payload["scheduler_enable"]
         if type(sched_in) is not bool:
@@ -474,6 +490,8 @@ def update_automaton_tower_settings(config_name: str | None, payload: Any) -> di
             _apply_prepared_updates_unlocked(account, prepared_cfg)
             if has_stage:
                 updated["target_stage"] = cfg_updates["AutomatonTower.AutomatonTower.TargetStage"]
+            if has_replace:
+                updated["auto_replace_dead_hero"] = cfg_updates["AutomatonTower.AutomatonTower.AutoReplaceDeadHero"]
             if has_sched:
                 updated["scheduler_enable"] = cfg_updates["AutomatonTower.Scheduler.Enable"]
         snapshot = _read_automaton_tower_settings(account, store)

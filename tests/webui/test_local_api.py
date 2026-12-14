@@ -481,36 +481,46 @@ class LocalApiTests(unittest.TestCase):
                 self.assertEqual(initial["config"], "e7_global")
                 self.assertEqual(initial["stamina"], {"enabled": False, "reserve_leaves": 0})
                 self.assertEqual(initial["target_stage"], 5)
+                self.assertIs(initial["auto_replace_dead_hero"], False)
                 self.assertIs(initial["scheduler_enable"], False)
                 self.assertIsNone(initial["active_profile"])
                 self.assertIs(initial["debug_enabled"], False)
                 self.assertTrue(any(p["id"] == valid_profile_id for p in initial["profiles"]))
 
-                # Full update roundtrip via PUT (syncs target_stage & scheduler_enable with config schema)
+                # Full update roundtrip via PUT (syncs target_stage, auto_replace_dead_hero & scheduler_enable)
                 updated = self.client.update_tower_settings(
                     config="e7_global",
                     stamina={"enabled": True, "reserve_leaves": 50},
                     active_profile=valid_profile_id,
                     debug_enabled=True,
                     target_stage=4,
+                    auto_replace_dead_hero=True,
                     scheduler_enable=True,
                 )
                 self.assertEqual(updated["stamina"], {"enabled": True, "reserve_leaves": 50})
                 self.assertEqual(updated["active_profile"], valid_profile_id)
                 self.assertIs(updated["debug_enabled"], True)
                 self.assertEqual(updated["target_stage"], 4)
+                self.assertIs(updated["auto_replace_dead_hero"], True)
                 self.assertIs(updated["scheduler_enable"], True)
                 tower_cfg = self.client.get_config(config="e7_global", task="AutomatonTower")["data"]
                 self.assertEqual(tower_cfg["AutomatonTower"]["TargetStage"], 4)
+                self.assertIs(tower_cfg["AutomatonTower"]["AutoReplaceDeadHero"], True)
                 self.assertIs(tower_cfg["Scheduler"]["Enable"], True)
 
-                # Reset scheduler_enable & target_stage via PUT and verify HallOfTrials catalog discovery
+                # Reset scheduler_enable, auto_replace_dead_hero & target_stage via PUT and verify HallOfTrials discovery
                 reset_resp = self.client.request(
                     "PUT",
                     "/api/v1/automaton-tower/settings",
-                    body={"config": "e7_global", "target_stage": 5, "scheduler_enable": False},
+                    body={
+                        "config": "e7_global",
+                        "target_stage": 5,
+                        "auto_replace_dead_hero": False,
+                        "scheduler_enable": False,
+                    },
                 )
                 self.assertEqual(reset_resp["target_stage"], 5)
+                self.assertIs(reset_resp["auto_replace_dead_hero"], False)
                 self.assertIs(reset_resp["scheduler_enable"], False)
                 self.assertIn("HallOfTrials", get_runnable_task_names())
                 monthly_tasks = self.client.list_tasks(config="e7_global", group="Monthly")["groups"]["Monthly"]
@@ -547,6 +557,8 @@ class LocalApiTests(unittest.TestCase):
                     {"target_stage": 6},
                     {"target_stage": True},
                     {"target_stage": "5"},
+                    {"auto_replace_dead_hero": 1},
+                    {"auto_replace_dead_hero": "true"},
                     {"scheduler_enable": 1},
                     {"scheduler_enable": "true"},
                 )
@@ -643,6 +655,7 @@ class LocalApiTests(unittest.TestCase):
                             "stamina.reserve_leaves=8",
                             f"active_profile={valid_profile_id}",
                             "target_stage=5",
+                            "auto_replace_dead_hero=true",
                             "scheduler_enable=false",
                         ],
                         client=self.client,
@@ -652,6 +665,7 @@ class LocalApiTests(unittest.TestCase):
                 self.assertEqual(cli_out2["stamina"], {"enabled": True, "reserve_leaves": 8})
                 self.assertEqual(cli_out2["active_profile"], valid_profile_id)
                 self.assertEqual(cli_out2["target_stage"], 5)
+                self.assertIs(cli_out2["auto_replace_dead_hero"], True)
                 self.assertIs(cli_out2["scheduler_enable"], False)
 
                 buf3 = io.StringIO()
@@ -671,7 +685,15 @@ class LocalApiTests(unittest.TestCase):
                 self.assertIs(tower_tool["inputSchema"]["additionalProperties"], False)
                 self.assertEqual(
                     set(tower_tool["inputSchema"]["properties"]),
-                    {"config", "stamina", "active_profile", "debug_enabled", "target_stage", "scheduler_enable"},
+                    {
+                        "config",
+                        "stamina",
+                        "active_profile",
+                        "debug_enabled",
+                        "target_stage",
+                        "auto_replace_dead_hero",
+                        "scheduler_enable",
+                    },
                 )
 
                 mcp = StdioMcpServer(client=self.client)
@@ -685,6 +707,7 @@ class LocalApiTests(unittest.TestCase):
                             "arguments": {
                                 "config": "e7_global",
                                 "target_stage": 4,
+                                "auto_replace_dead_hero": False,
                                 "scheduler_enable": True,
                             },
                         },
@@ -694,6 +717,7 @@ class LocalApiTests(unittest.TestCase):
                 self.assertIs(rep_stage["result"]["isError"], False)
                 stage_data = json.loads(rep_stage["result"]["content"][0]["text"])
                 self.assertEqual(stage_data["target_stage"], 4)
+                self.assertIs(stage_data["auto_replace_dead_hero"], False)
                 self.assertIs(stage_data["scheduler_enable"], True)
                 rep_bad_stage = mcp.handle_message(
                     {

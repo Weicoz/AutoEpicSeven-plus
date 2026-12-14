@@ -83,7 +83,19 @@ AUTOMATON_TOWER_CLEAR_RETURN = ButtonWrapper(
         area=(40, 640, 210, 682),
         search=(20, 620, 230, 702),
         color=(72, 57, 44),
-        button=(32, 632, 255, 688),
+        button=(40, 640, 210, 682),
+    ),
+    global_en=None,
+)
+AUTOMATON_TOWER_DEAD_HERO_ICON = ButtonWrapper(
+    name='AUTOMATON_TOWER_DEAD_HERO_ICON',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/automaton_tower/AUTOMATON_TOWER_DEAD_HERO_ICON.png',
+        area=(550, 143, 591, 179),
+        search=(530, 123, 611, 199),
+        color=(161, 117, 94),
+        button=(550, 143, 591, 179),
     ),
     global_en=None,
 )
@@ -195,6 +207,18 @@ AUTOMATON_TOWER_FLOOR_CHECK = ButtonWrapper(
     ),
     global_en=None,
 )
+AUTOMATON_TOWER_HERO_ADD = ButtonWrapper(
+    name='AUTOMATON_TOWER_HERO_ADD',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/automaton_tower/AUTOMATON_TOWER_HERO_ADD.png',
+        area=(926, 250, 976, 300),
+        search=(906, 230, 996, 320),
+        color=(69, 94, 113),
+        button=(926, 250, 976, 300),
+    ),
+    global_en=None,
+)
 AUTOMATON_TOWER_LANDING_CHECK = ButtonWrapper(
     name='AUTOMATON_TOWER_LANDING_CHECK',
     cn=Button(
@@ -220,6 +244,30 @@ AUTOMATON_TOWER_LANDING_CHECK = ButtonWrapper(
             button=(936, 82, 1028, 116),
         ),
     ],
+    global_en=None,
+)
+AUTOMATON_TOWER_MANAGE_SEARCH = ButtonWrapper(
+    name='AUTOMATON_TOWER_MANAGE_SEARCH',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/automaton_tower/AUTOMATON_TOWER_MANAGE_SEARCH.png',
+        area=(1152, 72, 1272, 108),
+        search=(1132, 52, 1280, 128),
+        color=(27, 26, 28),
+        button=(1152, 72, 1272, 108),
+    ),
+    global_en=None,
+)
+AUTOMATON_TOWER_MANAGE_TEAM = ButtonWrapper(
+    name='AUTOMATON_TOWER_MANAGE_TEAM',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/automaton_tower/AUTOMATON_TOWER_MANAGE_TEAM.png',
+        area=(32, 622, 118, 696),
+        search=(12, 602, 138, 716),
+        color=(48, 47, 48),
+        button=(32, 622, 118, 696),
+    ),
     global_en=None,
 )
 AUTOMATON_TOWER_NEXT_FLOOR = ButtonWrapper(
@@ -291,6 +339,18 @@ AUTOMATON_TOWER_SPEED_2X = ButtonWrapper(
         search=(1015, 0, 1115, 75),
         color=(65, 67, 72),
         button=(1015, 0, 1115, 75),
+    ),
+    global_en=None,
+)
+AUTOMATON_TOWER_SWAP_TARGET = ButtonWrapper(
+    name='AUTOMATON_TOWER_SWAP_TARGET',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/automaton_tower/AUTOMATON_TOWER_SWAP_TARGET.png',
+        area=(541, 327, 589, 375),
+        search=(521, 307, 609, 395),
+        color=(88, 91, 84),
+        button=(541, 327, 589, 375),
     ),
     global_en=None,
 )

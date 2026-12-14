@@ -29,6 +29,7 @@ $py = '.\.venv\Scripts\python.exe'
 & $py .\aesctl.py config set Alas.Emulator.ServerRegion=Global   # 国际服子区服（Asia/Korea/Japan=02:00, Global=18:00, Europe=11:00）
 & $py .\aesctl.py tower-config get
 & $py .\aesctl.py tower-config set --stamina-enabled true --reserve-leaves 30 --debug-enabled false
+& $py .\aesctl.py tower-config set --auto-replace-dead-hero true
 & $py .\aesctl.py config set AutomatonTower.AutomatonTower.TargetStage=5 AutomatonTower.Scheduler.Enable=true
 & $py .\aesctl.py config set HallOfTrials.Scheduler.Enable=true HallOfTrials.HallOfTrials.SkipIfRanked=true
 & $py .\aesctl.py run HallOfTrials --replace
@@ -39,6 +40,7 @@ $py = '.\.venv\Scripts\python.exe'
 ```
 
 - **欧多马顿塔装置选择说明**：默认未配置方案（`active_profile=null`）时自动按内置保底顺序直选首张装置卡并确认；启用自定义 YAML 装置方案时按 `tasks/automaton_tower/device_catalog.json` 词典解析卡名并按优先级打分（已收录 Origin 8.8 常用装置，如新赛季新增未收录卡需补录词典或切回无方案直选）。
+- **欧多马顿塔阵亡自动换角色（`AutomatonTower.AutomatonTower.AutoReplaceDeadHero`）**：默认关闭（`false`），关闭时备战页检测到 HP 0% 阵亡英雄立即安全停止（`dead_hero_in_team`）；显式开启（`true`）后自动打开「管理队伍」从右侧候选列表替换存活角色继续爬塔，严守**零复活、零雌蕊圣叶、零天空石、零生命之叶**红线，遇任何复活或消费弹窗立刻取消并中止。
 
 ## 3. MCP 接入（`aes_mcp.py`）
 

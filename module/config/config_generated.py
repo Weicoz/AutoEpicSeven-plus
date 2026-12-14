@@ -261,6 +261,7 @@ class GeneratedConfig:
 
     # Group `AutomatonTower`
     AutomatonTower_TargetStage = 5  # 0, 1, 2, 3, 4, 5
+    AutomatonTower_AutoReplaceDeadHero = False
 
     # Group `HallOfTrials`
     HallOfTrials_SkipIfRanked = True

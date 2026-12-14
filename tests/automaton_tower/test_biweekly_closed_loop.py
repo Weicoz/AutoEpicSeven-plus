@@ -664,5 +664,312 @@ class AutomatonTowerBiweeklyClosedLoopTests(unittest.TestCase):
             self.assertEqual(stuck_clears, [])
 
 
+def _paste_icon_at_slot(
+    canvas: np.ndarray,
+    asset_rel: str,
+    src_area: tuple[int, int, int, int],
+    dst_search_area: tuple[int, int, int, int],
+) -> None:
+    src = np.array(Image.open(ROOT / asset_rel).convert("RGB"))
+    sx1, sy1, sx2, sy2 = src_area
+    patch = src[sy1:sy2, sx1:sx2]
+    h, w = patch.shape[:2]
+    dx1, dy1, dx2, dy2 = dst_search_area
+    ox = dx1 + max(0, (dx2 - dx1 - w) // 2)
+    oy = dy1 + max(0, (dy2 - dy1 - h) // 2)
+    canvas[oy : oy + h, ox : ox + w] = patch
+
+
+def _prep_swap_canvas(
+    *,
+    dead_slots: tuple[int, ...] = (),
+    drawer_open: bool = False,
+    hero_add: bool = False,
+    swap_slots: tuple[int, ...] = (),
+) -> np.ndarray:
+    from tasks.automaton_tower.assets.assets_automaton_tower import (
+        AUTOMATON_TOWER_DEAD_HERO_ICON,
+        AUTOMATON_TOWER_SWAP_TARGET,
+    )
+    from tasks.automaton_tower.dead_hero_swap import TEAM_SLOTS
+
+    parts = [
+        "assets/global_cn/automaton_tower/AUTOMATON_TOWER_PREPARE_CHECK.png",
+        "assets/global_cn/automaton_tower/AUTOMATON_TOWER_BATTLE_START.png",
+        "assets/global_cn/automaton_tower/AUTOMATON_TOWER_MANAGE_TEAM.png",
+    ]
+    if drawer_open:
+        parts.append("assets/global_cn/automaton_tower/AUTOMATON_TOWER_MANAGE_SEARCH.png")
+    if hero_add:
+        parts.append("assets/global_cn/automaton_tower/AUTOMATON_TOWER_HERO_ADD.png")
+    canvas = _compose_canvas(*parts)
+
+    dead_area = AUTOMATON_TOWER_DEAD_HERO_ICON.buttons[0].area
+    swap_area = AUTOMATON_TOWER_SWAP_TARGET.buttons[0].area
+    for slot_idx in dead_slots:
+        _paste_icon_at_slot(
+            canvas,
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_DEAD_HERO_ICON.png",
+            dead_area,
+            TEAM_SLOTS[slot_idx].dead_search_area,
+        )
+    for slot_idx in swap_slots:
+        _paste_icon_at_slot(
+            canvas,
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_SWAP_TARGET.png",
+            swap_area,
+            TEAM_SLOTS[slot_idx].swap_search_area,
+        )
+    return canvas
+
+
+def _dimmed_prepare_with_revive_modal(modal_text: str) -> np.ndarray:
+    from PIL import ImageDraw, ImageFont
+
+    bg = (_prep_swap_canvas(dead_slots=(3,), drawer_open=True, hero_add=True).astype(np.float32) * 0.45).astype(
+        np.uint8
+    )
+    pil = Image.fromarray(bg, mode="RGB")
+    draw = ImageDraw.Draw(pil)
+    font: ImageFont.FreeTypeFont | ImageFont.ImageFont = ImageFont.load_default()
+    for candidate in (
+        "msyh.ttc",
+        "simhei.ttf",
+        "simsun.ttc",
+        "C:/Windows/Fonts/msyh.ttc",
+        "C:/Windows/Fonts/simhei.ttf",
+    ):
+        try:
+            font = ImageFont.truetype(candidate, size=24)
+            break
+        except OSError:
+            continue
+    draw.rectangle((310, 170, 970, 585), fill=(36, 42, 54), outline=(150, 160, 180), width=2)
+    draw.text((380, 260), modal_text, fill=(245, 245, 245), font=font)
+    for box, fill, label, tx in (
+        ((370, 515, 510, 565), (95, 95, 105), "取消", 415),
+        ((730, 515, 870, 565), (62, 128, 72), "确认", 775),
+    ):
+        draw.rectangle(box, fill=fill, outline=(210, 210, 210), width=1)
+        draw.text((tx, 526), label, fill=(255, 255, 255), font=font)
+    return np.array(pil)
+
+
+class DeadHeroSwapTests(unittest.TestCase):
+    def setUp(self) -> None:
+        server.set_lang("global_cn")
+
+    def test_template_defaults_geometry_safety_and_asset_top70(self) -> None:
+        from tasks.automaton_tower.dead_hero_swap import (
+            SWAP_MODAL_OCR_AREA,
+            TEAM_SLOTS,
+            filter_swap_modal_texts,
+            inspect_swap_modal_safety,
+            pick_swap_modal_cancel_box,
+        )
+
+        # 1. config/template.json defaults: AutoReplaceDeadHero=false & both schedulers Enable=false.
+        template = json.loads((ROOT / "config/template.json").read_text(encoding="utf-8"))
+        self.assertIs(template["AutomatonTower"]["AutomatonTower"]["AutoReplaceDeadHero"], False)
+        self.assertIs(template["AutomatonTower"]["Scheduler"]["Enable"], False)
+        self.assertIs(template["HallOfTrials"]["Scheduler"]["Enable"], False)
+
+        # 2. All 4 slot areas are mutually disjoint and swap_click sits >= 100px below dead_search.
+        def _overlaps(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> bool:
+            return not (a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1])
+
+        for i in range(4):
+            for j in range(i + 1, 4):
+                self.assertFalse(_overlaps(TEAM_SLOTS[i].dead_search_area, TEAM_SLOTS[j].dead_search_area))
+                self.assertFalse(_overlaps(TEAM_SLOTS[i].swap_search_area, TEAM_SLOTS[j].swap_search_area))
+            dead_cy = (TEAM_SLOTS[i].dead_search_area[1] + TEAM_SLOTS[i].dead_search_area[3]) / 2.0
+            swap_cy = (TEAM_SLOTS[i].swap_click_area[1] + TEAM_SLOTS[i].swap_click_area[3]) / 2.0
+            self.assertGreaterEqual(swap_cy - dead_cy, 100.0)
+
+        # 3. All 5 new cropped UI assets strictly satisfy top70 == 0.
+        for fname in (
+            "AUTOMATON_TOWER_DEAD_HERO_ICON.png",
+            "AUTOMATON_TOWER_MANAGE_TEAM.png",
+            "AUTOMATON_TOWER_MANAGE_SEARCH.png",
+            "AUTOMATON_TOWER_HERO_ADD.png",
+            "AUTOMATON_TOWER_SWAP_TARGET.png",
+        ):
+            arr = np.array(Image.open(ROOT / "assets/global_cn/automaton_tower" / fname).convert("RGB"))
+            self.assertEqual(int(arr[:70].sum()), 0, fname)
+
+        # 4. Modal safety helpers filter out y >= 630 bottom bar and catch revive/Stigma/Skystone terms.
+        self.assertEqual(
+            filter_swap_modal_texts([((740, 645, 840, 680), "复活"), ((400, 260, 820, 300), "消耗雌蕊圣叶复活")]),
+            ["消耗雌蕊圣叶复活"],
+        )
+        for text in ("消耗雌蕊圣叶复活英雄", "是否花天空石治疗", "前往商店购买恢复道具", "Revive with Stigma"):
+            self.assertIsNotNone(inspect_swap_modal_safety([text]), text)
+        self.assertIsNone(inspect_swap_modal_safety(["普通提示信息"]))
+        self.assertEqual(
+            pick_swap_modal_cancel_box(
+                [((380, 520, 480, 560), "取消"), ((740, 520, 840, 560), "确认")],
+                SWAP_MODAL_OCR_AREA,
+            ),
+            (380, 520, 480, 560),
+        )
+
+    def test_disabled_auto_replace_stops_immediately_with_zero_clicks(self) -> None:
+        prep_dead = _prep_swap_canvas(dead_slots=(3,))
+        with ControlledClock() as clock:
+            replay = _CustomTowerReplay([capture("custom:dead", 0.5)], clock, {"custom:dead": prep_dead})
+            task = replay.task
+            task.config.AutomatonTower_AutoReplaceDeadHero = False
+            self.assertEqual(task._run_battle(skip_first_screenshot=True), "failed")
+            self.assertEqual(task.exit_reason, "dead_hero_in_team")
+            self.assertEqual(replay.actions, [])
+
+    def test_single_dead_hero_swaps_and_continues_to_battle_start(self) -> None:
+        imgs = {
+            "c:prep_dead": _prep_swap_canvas(dead_slots=(3,)),
+            "c:drawer": _prep_swap_canvas(dead_slots=(3,), drawer_open=True, hero_add=True),
+            "c:targets": _prep_swap_canvas(dead_slots=(3,), drawer_open=True, hero_add=True, swap_slots=(0, 1, 2, 3)),
+            "c:alive": _prep_swap_canvas(dead_slots=(), drawer_open=True, hero_add=True),
+            "c:clear": _compose_canvas("assets/global_cn/automaton_tower/AUTOMATON_TOWER_CLEAR.png"),
+        }
+        with ControlledClock() as clock:
+            replay = _CustomTowerReplay(
+                [
+                    capture("c:prep_dead", 0.5),
+                    capture("c:drawer", 0.5),
+                    capture("c:targets", 0.5),
+                    capture("c:alive", 0.5),
+                    capture("c:clear", 0.5),
+                ],
+                clock,
+                imgs,
+            )
+            task = replay.task
+            task.config.AutomatonTower_AutoReplaceDeadHero = True
+            task.stamina_settings = type("S", (), {"enabled": False})()
+            with patch.object(task, "_tower_stamina", return_value=100), patch.object(
+                task, "_floor_stamina", return_value=None
+            ):
+                self.assertEqual(task._run_battle(skip_first_screenshot=True), "clear")
+            self.assertEqual(
+                replay.actions,
+                [
+                    (0, "AUTOMATON_TOWER_MANAGE_TEAM"),
+                    (1, "AUTOMATON_TOWER_HERO_ADD"),
+                    (2, "AUTOMATON_TOWER_SWAP_SLOT_3"),
+                    (3, "AUTOMATON_TOWER_BATTLE_START"),
+                ],
+            )
+
+    def test_candidate_failure_scrolls_to_next_candidate_and_succeeds(self) -> None:
+        # Candidate 1 swaps in an already-in-team or still-dead hero (slot 3 stays dead),
+        # forcing a roster scroll; Candidate 2 succeeds and clears slot 3.
+        imgs = {
+            "c:drawer": _prep_swap_canvas(dead_slots=(3,), drawer_open=True, hero_add=True),
+            "c:targets": _prep_swap_canvas(dead_slots=(3,), drawer_open=True, hero_add=True, swap_slots=(0, 1, 2, 3)),
+            "c:alive": _prep_swap_canvas(dead_slots=(), drawer_open=True, hero_add=True),
+        }
+        with ControlledClock() as clock:
+            replay = _CustomTowerReplay(
+                [
+                    capture("c:drawer", 0.5),   # 0: open -> click HERO_ADD (candidate 1)
+                    capture("c:targets", 0.5),  # 1: swap circles visible -> click SWAP_SLOT_3
+                    capture("c:drawer", 0.5),   # 2: settled, STILL dead -> scroll roster!
+                    capture("c:drawer", 0.5),   # 3: candidate 2 -> click HERO_ADD
+                    capture("c:targets", 0.5),  # 4: swap circles visible -> click SWAP_SLOT_3
+                    capture("c:alive", 0.5),    # 5: settled, slot 3 alive -> success!
+                ],
+                clock,
+                imgs,
+            )
+            scrolls: list[int] = []
+            replay.drag = lambda p1, p2, **kw: scrolls.append(replay.index)
+            self.assertTrue(replay.task._replace_dead_heroes(skip_first_screenshot=True))
+            self.assertEqual(scrolls, [2])
+            self.assertEqual(
+                replay.actions,
+                [
+                    (0, "AUTOMATON_TOWER_HERO_ADD"),
+                    (1, "AUTOMATON_TOWER_SWAP_SLOT_3"),
+                    (3, "AUTOMATON_TOWER_HERO_ADD"),
+                    (4, "AUTOMATON_TOWER_SWAP_SLOT_3"),
+                ],
+            )
+
+    def test_multi_dead_heroes_scroll_between_slots_to_avoid_reselecting_same_candidate(self) -> None:
+        imgs = {
+            "c:dead_1_3": _prep_swap_canvas(dead_slots=(1, 3), drawer_open=True, hero_add=True),
+            "c:t_1_3": _prep_swap_canvas(dead_slots=(1, 3), drawer_open=True, hero_add=True, swap_slots=(0, 1, 2, 3)),
+            "c:dead_3": _prep_swap_canvas(dead_slots=(3,), drawer_open=True, hero_add=True),
+            "c:t_3": _prep_swap_canvas(dead_slots=(3,), drawer_open=True, hero_add=True, swap_slots=(0, 1, 2, 3)),
+            "c:alive": _prep_swap_canvas(dead_slots=(), drawer_open=True, hero_add=True),
+        }
+        with ControlledClock() as clock:
+            replay = _CustomTowerReplay(
+                [
+                    capture("c:dead_1_3", 0.5),  # 0: slot 1 first -> click HERO_ADD
+                    capture("c:t_1_3", 0.5),     # 1: click SWAP_SLOT_1
+                    capture("c:dead_3", 0.5),    # 2: slot 1 cleared, slot 3 still dead -> MUST scroll!
+                    capture("c:dead_3", 0.5),    # 3: next candidate -> click HERO_ADD
+                    capture("c:t_3", 0.5),       # 4: click SWAP_SLOT_3
+                    capture("c:alive", 0.5),     # 5: all alive -> done!
+                ],
+                clock,
+                imgs,
+            )
+            scrolls: list[int] = []
+            replay.drag = lambda p1, p2, **kw: scrolls.append(replay.index)
+            self.assertTrue(replay.task._replace_dead_heroes(skip_first_screenshot=True))
+            self.assertEqual(scrolls, [2])
+            self.assertEqual(
+                replay.actions,
+                [
+                    (0, "AUTOMATON_TOWER_HERO_ADD"),
+                    (1, "AUTOMATON_TOWER_SWAP_SLOT_1"),
+                    (3, "AUTOMATON_TOWER_HERO_ADD"),
+                    (4, "AUTOMATON_TOWER_SWAP_SLOT_3"),
+                ],
+            )
+
+    def test_revive_or_spending_modal_is_cancelled_and_aborted_fail_closed(self) -> None:
+        # Real synthetic PIL revive modal over dimmed prepare backdrop (NO OCR mock!).
+        modal_frame = _dimmed_prepare_with_revive_modal("是否消耗雌蕊圣叶复活阵亡英雄？")
+        drawer_frame = _prep_swap_canvas(dead_slots=(3,), drawer_open=True, hero_add=True)
+        with ControlledClock() as clock:
+            replay = _CustomTowerReplay(
+                [capture("c:drawer", 0.5), capture("c:modal", 0.5)],
+                clock,
+                {"c:drawer": drawer_frame, "c:modal": modal_frame},
+            )
+            task = replay.task
+            self.assertFalse(task._replace_dead_heroes(skip_first_screenshot=True))
+            self.assertEqual(task.exit_reason, "dead_hero_swap_blocked")
+            action_names = [name for _, name in replay.actions]
+            self.assertIn("AUTOMATON_TOWER_SWAP_MODAL_CANCEL", action_names)
+            cancel_area = next(
+                area for _, name, area in replay.click_areas if name == "AUTOMATON_TOWER_SWAP_MODAL_CANCEL"
+            )
+            self.assertLess((cancel_area[0] + cancel_area[2]) / 2.0, 580.0)
+
+    def test_exhausted_roster_and_deadline_fail_closed_without_infinite_loop(self) -> None:
+        # 1. Roster with no addable candidate hits DEAD_SWAP_MAX_SCROLLS cleanly.
+        no_add = _prep_swap_canvas(dead_slots=(3,), drawer_open=True, hero_add=False)
+        with ControlledClock() as clock:
+            frames = [capture("c:noadd", 0.5) for _ in range(20)]
+            replay = _CustomTowerReplay(frames, clock, {"c:noadd": no_add})
+            scrolls: list[int] = []
+            replay.drag = lambda p1, p2, **kw: scrolls.append(replay.index)
+            self.assertFalse(replay.task._replace_dead_heroes(skip_first_screenshot=True))
+            self.assertEqual(replay.task.exit_reason, "dead_hero_swap_failed")
+            self.assertEqual(len(scrolls), replay.task.DEAD_SWAP_MAX_SCROLLS)
+
+        # 2. Slow unresponsive roster hits immutable DEAD_SWAP_TIMEOUT_SECONDS (45s) cleanly.
+        with ControlledClock() as clock:
+            frames2 = [capture("c:noadd", 10.0) for _ in range(10)]
+            replay2 = _CustomTowerReplay(frames2, clock, {"c:noadd": no_add})
+            replay2.drag = lambda p1, p2, **kw: None
+            self.assertFalse(replay2.task._replace_dead_heroes(skip_first_screenshot=True))
+            self.assertEqual(replay2.task.exit_reason, "dead_hero_swap_failed")
+
+
 if __name__ == "__main__":
     unittest.main()

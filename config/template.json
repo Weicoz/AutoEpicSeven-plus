@@ -403,7 +403,8 @@
       "ServerUpdate": "02:00"
     },
     "AutomatonTower": {
-      "TargetStage": 5
+      "TargetStage": 5,
+      "AutoReplaceDeadHero": false
     }
   },
   "SanctuaryMonthly": {
