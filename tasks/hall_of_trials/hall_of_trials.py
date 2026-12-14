@@ -46,8 +46,9 @@ from tasks.hall_of_trials.assets.assets_hall_of_trials import (
     HALL_OF_TRIALS_CHOOSE_TEAM,
     HALL_OF_TRIALS_ENTRY,
     HALL_OF_TRIALS_PREPARE_CHECK,
+    HALL_OF_TRIALS_RESULT_CHECK,
+    HALL_OF_TRIALS_RESULT_CONFIRM,
     OCR_HALL_RANK_STATUS,
-    OCR_HALL_SCORE_RECORD,
     OCR_HALL_SEASON_REMAINING,
 )
 from tasks.hall_of_trials.entry import HallOfTrialsEntry
@@ -82,6 +83,7 @@ class HallOfTrials(HallOfTrialsEntry):
     SEASON_SETTLE_DIFF_THRESHOLD = 3.0
     SEASON_SWIPE_DIFF_THRESHOLD = 5.0
     MODAL_OCR_AREA = HALL_MODAL_OCR_AREA
+    HALL_REWARD_BLOCK_AREA = (900, 240, 1210, 365)
     RANK_READ_MAX_ATTEMPTS = 3
     START_MAX_ATTEMPTS = 5
 
@@ -229,7 +231,7 @@ class HallOfTrials(HallOfTrialsEntry):
         if no_rank_tmpl or no_score_tmpl:
             return "unranked"
         rank_boxes = self._detect_ocr_boxes(OCR_HALL_RANK_STATUS.area)
-        score_boxes = self._detect_ocr_boxes(OCR_HALL_SCORE_RECORD.area)
+        score_boxes = self._detect_ocr_boxes(self.HALL_REWARD_BLOCK_AREA)
         rank_text = " ".join(text.strip() for _, text in rank_boxes if text and text.strip())
         score_text = " ".join(text.strip() for _, text in score_boxes if text and text.strip())
         state = classify_hall_rank_status(
@@ -492,6 +494,24 @@ class HallOfTrials(HallOfTrialsEntry):
                     start_retry.reset()
                 continue
 
+            if self.appear(HALL_OF_TRIALS_RESULT_CHECK, interval=0) or self.match_template_color(
+                HALL_OF_TRIALS_RESULT_CONFIRM, threshold=30
+            ):
+                settlement_seen = True
+                if not settlement_deadline.started():
+                    settlement_deadline.start()
+                if settlement_retry.reached():
+                    if self._check_and_dismiss_unsafe_popup(force_modal_ocr=True) is not None:
+                        return "blocked"
+                    if self.match_template_color(HALL_OF_TRIALS_RESULT_CONFIRM, threshold=30) or self.appear(
+                        HALL_OF_TRIALS_RESULT_CONFIRM, interval=0
+                    ):
+                        logger.info("Hall of Trials: confirm Result settlement")
+                        if not self._safe_click(HALL_OF_TRIALS_RESULT_CONFIRM):
+                            return "blocked"
+                        settlement_retry.reset()
+                continue
+
             if self.appear(COMBAT_RESULT_LEAVE, interval=0):
                 settlement_seen = True
                 if not settlement_deadline.started():
@@ -509,14 +529,13 @@ class HallOfTrials(HallOfTrialsEntry):
                 if not settlement_deadline.started():
                     settlement_deadline.start()
                 if settlement_retry.reached():
-                    modal_boxes = self._detect_ocr_boxes(self.MODAL_OCR_AREA)
+                    boxes = self._detect_ocr_boxes()
                     modal_block = inspect_hall_modal_safety(
-                        filter_modal_area_texts(modal_boxes, self.MODAL_OCR_AREA)
+                        filter_modal_area_texts(boxes, self.MODAL_OCR_AREA)
                     )
                     if modal_block is not None:
-                        self._dismiss_unsafe_modal(modal_boxes, modal_block)
+                        self._dismiss_unsafe_modal(boxes, modal_block)
                         return "blocked"
-                    boxes = self._detect_ocr_boxes()
                     exit_box = pick_settlement_exit_box(boxes)
                     if exit_box is not None:
                         self.device.click(ClickButton(exit_box, name="HALL_SETTLEMENT_CONFIRM"))

@@ -57,16 +57,43 @@ UNRANKED_MARKERS = (
     "unranked",
 )
 
+RANKED_REWARD_MARKERS = (
+    "当前排名奖励",
+    "當前排名獎勵",
+    "晋升排名奖励",
+    "晉升排名獎勵",
+)
+
 _RANKED_SCORE_RE = re.compile(
     r"(?:\d[\d,]{2,}\s*分|\d+(?:\.\d+)?\s*%|\d[\d,]*\s*名|前\s*\d+(?:\.\d+)?\s*%?|"
     r"(?:SSS\+?|SS\+?|S\+?|A\+?|B|C|D)\s*级(?:别)?|"
-    r"级(?:别)?\s*[:：]?\s*(?:SSS\+?|SS\+?|S\+?|A\+?|B|C|D)\b)"
+    r"级(?:别)?\s*[:：]?\s*(?:SSS\+?|SS\+?|S\+?|A\+?|B|C|D)\b|"
+    r"(?<!\d)[1-9]\d{0,2}(?:,\d{3})+(?!\d)|"
+    r"(?<![\d/\-:])[1-9]\d{3,8}(?![\d/\-:]))"
 )
 _COUNTDOWN_NOISE_RE = re.compile(r"(?:剩[余餘]\s*\d+\s*(?:天|日|小?[时時]|分))")
 
 SETTLEMENT_CONFIRM_LABELS = frozenset({"确认", "确定", "確認", "確定", "离开", "離開", "confirm", "leave", "ok"})
 SETTLEMENT_FORBIDDEN_LABELS = frozenset({"再次挑战", "再次挑戰", "挑战模式", "挑戰模式", "retry", "challenge"})
-SETTLEMENT_HEADER_MARKERS = ("战斗结束", "戰鬥結束", "最终分数", "最終分數", "达成级别", "達成級別", "最高分数", "最高分數", "battle result", "final score")
+SETTLEMENT_HEADER_MARKERS = (
+    "战斗结束",
+    "戰鬥結束",
+    "战斗结果",
+    "戰鬥結果",
+    "最终分数",
+    "最終分數",
+    "获得分数",
+    "獲得分數",
+    "总分",
+    "總分",
+    "达成级别",
+    "達成級別",
+    "最高分数",
+    "最高分數",
+    "battle result",
+    "final score",
+    "result",
+)
 
 
 def _compact(text: str) -> str:
@@ -177,6 +204,9 @@ def classify_hall_rank_status(
     lower = combined.lower()
     if any(marker in compact or marker in lower for marker in UNRANKED_MARKERS):
         return "unranked"
+
+    if any(marker in compact for marker in RANKED_REWARD_MARKERS):
+        return "ranked"
 
     sanitized = _COUNTDOWN_NOISE_RE.sub("", combined)
     if _RANKED_SCORE_RE.search(sanitized):

@@ -87,6 +87,30 @@ HALL_OF_TRIALS_PREPARE_CHECK = ButtonWrapper(
     ),
     global_en=None,
 )
+HALL_OF_TRIALS_RESULT_CHECK = ButtonWrapper(
+    name='HALL_OF_TRIALS_RESULT_CHECK',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/hall_of_trials/HALL_OF_TRIALS_RESULT_CHECK.png',
+        area=(500, 144, 784, 216),
+        search=(480, 124, 804, 236),
+        color=(95, 155, 227),
+        button=(500, 144, 784, 216),
+    ),
+    global_en=None,
+)
+HALL_OF_TRIALS_RESULT_CONFIRM = ButtonWrapper(
+    name='HALL_OF_TRIALS_RESULT_CONFIRM',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/hall_of_trials/HALL_OF_TRIALS_RESULT_CONFIRM.png',
+        area=(1136, 638, 1202, 682),
+        search=(1116, 618, 1222, 702),
+        color=(54, 85, 57),
+        button=(1095, 634, 1245, 686),
+    ),
+    global_en=None,
+)
 HALL_REWARDS_POPUP = ButtonWrapper(
     name='HALL_REWARDS_POPUP',
     cn=None,

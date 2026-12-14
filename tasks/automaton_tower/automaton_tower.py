@@ -397,13 +397,34 @@ class AutomatonTower(AutomatonTowerEntry):
 
     def _is_device_dialog(self) -> bool:
         # The level label changes between device rounds (for example Lv.1/2
-        # and Lv.2/2).  The confirmation control is popup-specific, so keep it
-        # as a fallback identity instead of missing a later round because the
-        # label text changed.
+        # and Lv.2/2).  Both the static prompt text and confirmation control
+        # remain reliable fallback identities across all card-level offers.
         return not self._is_entry_overlay() and (
             self.appear(AUTOMATON_TOWER_DEVICE_DIALOG, interval=0)
             or self.appear(AUTOMATON_TOWER_DEVICE_CONFIRM, interval=0)
         )
+
+    def _is_in_battle_hud(self) -> bool:
+        return (
+            self.match_template_color(AUTOMATON_TOWER_SPEED_1X, threshold=30)
+            or self.match_template_color(AUTOMATON_TOWER_SPEED_2X, threshold=30)
+            or detect_auto_combat_state(self.appear) is not None
+            or self.appear(AUTO_COMBAT_EXIST, interval=0)
+        )
+
+    def _is_battle_or_clear_state(self) -> bool:
+        if self._is_entry_overlay() or self._is_device_dialog():
+            return False
+        return (
+            self._is_in_battle_hud()
+            or self.appear(AUTOMATON_TOWER_CLEAR, interval=0)
+            or self.appear(COMBAT_RESULT_CLEAR, interval=0)
+        )
+
+    def ui_additional(self) -> bool:
+        if self._is_device_dialog():
+            return self._select_first_device(skip_first_screenshot=True)
+        return super().ui_additional()
 
     def _read_floor(self, button, page_name: str) -> int | None:
         floor = AutomatonTowerFloorOcr(
@@ -490,7 +511,7 @@ class AutomatonTower(AutomatonTowerEntry):
         if (
             self._is_stamina_dialog() or self._is_entry_overlay() or self._is_tower_page() or self._is_floor_page()
             or self._is_prepare_page() or self._is_device_dialog()
-            or self._settlement_state() is not None
+            or self._is_battle_or_clear_state() or self._settlement_state() is not None
         ):
             return True
         # Entering a started season may restore the floor list or its pending
@@ -519,7 +540,7 @@ class AutomatonTower(AutomatonTowerEntry):
             if (
                 self._is_stamina_dialog() or self._is_entry_overlay() or self._is_tower_page() or self._is_floor_page()
                 or self._is_prepare_page() or self._is_device_dialog()
-                or self._settlement_state() is not None
+                or self._is_battle_or_clear_state() or self._settlement_state() is not None
             ):
                 return True
 
@@ -1082,7 +1103,7 @@ class AutomatonTower(AutomatonTowerEntry):
             if settlement is not None:
                 self._finish_tower(settlement)
                 success = True
-            elif entered and self._enter_floor():
+            elif entered and (self._is_battle_or_clear_state() or self._enter_floor()):
                 while True:
                     floor = self.current_floor if self.current_floor is not None else "unknown"
                     logger.info(f"Automaton Tower: run floor {floor}")

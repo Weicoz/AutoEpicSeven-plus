@@ -18,6 +18,8 @@ server.set_lang("global_cn")
 
 from tasks.automaton_tower.assets.assets_automaton_tower import (
     AUTOMATON_TOWER_CHECK,
+    AUTOMATON_TOWER_DEVICE_CONFIRM,
+    AUTOMATON_TOWER_DEVICE_DIALOG,
     AUTOMATON_TOWER_ENTER,
     AUTOMATON_TOWER_LANDING_CHECK,
 )
@@ -309,6 +311,75 @@ class AutomatonTowerBiweeklyClosedLoopTests(unittest.TestCase):
             finally:
                 server.set_lang("global_cn")
             task.config.task_delay.assert_called_once_with(server_update=True)
+
+    def test_origin_88_device_dialog_static_prompt_matches_without_right_level_label(self) -> None:
+        # Compose ONLY the static bottom prompt (.2.png) + confirm template (NO top Lv.1/3!).
+        prompt_only = _compose_canvas(
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_DEVICE_DIALOG.2.png",
+        )
+        confirm_ready = _compose_canvas(
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_DEVICE_DIALOG.2.png",
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_DEVICE_CONFIRM.png",
+        )
+        # Dimmed confirm simulates unselected state (template matches, green color False)
+        pending_dialog = prompt_only.copy()
+        confirm_arr = np.array(
+            Image.open(ROOT / "assets/global_cn/automaton_tower/AUTOMATON_TOWER_DEVICE_CONFIRM.png").convert("RGB")
+        )
+        mask = np.any(confirm_arr > 0, axis=2)
+        pending_dialog[mask] = (confirm_arr[mask].astype(np.float32) * 0.45).astype(np.uint8)
+
+        self.assertTrue(AUTOMATON_TOWER_DEVICE_DIALOG.match_template_color(pending_dialog, threshold=30))
+        self.assertTrue(AUTOMATON_TOWER_DEVICE_CONFIRM.match_template(pending_dialog))
+        self.assertFalse(AUTOMATON_TOWER_DEVICE_CONFIRM.match_color(pending_dialog, threshold=30))
+
+        frames = [
+            capture("custom:pending", 0.5),
+            capture("custom:ready", 0.5),
+            capture(FLOOR, 0.5),
+        ]
+        custom = {"custom:pending": pending_dialog, "custom:ready": confirm_ready}
+        with ControlledClock() as clock:
+            replay = _CustomTowerReplay(frames, clock, custom)
+            self.assertTrue(replay.task._is_device_dialog())
+            self.assertTrue(replay.task._enter_tower())
+            self.assertTrue(replay.task._select_first_device(skip_first_screenshot=True))
+            self.assertEqual(
+                replay.actions,
+                [(0, "AUTOMATON_TOWER_FIRST_DEVICE"), (1, "AUTOMATON_TOWER_DEVICE_CONFIRM")],
+            )
+
+    def test_mid_battle_resume_bypasses_ui_goto_and_handles_device_overlay_in_ui_additional(self) -> None:
+        battle_hud = _compose_canvas(
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_SPEED_2X.png",
+        )
+        with ControlledClock() as clock:
+            replay = _CustomTowerReplay(
+                [capture("custom:battle", 0.5)],
+                clock,
+                {"custom:battle": battle_hud},
+            )
+            task = replay.task
+            with patch.object(task, "ui_goto", side_effect=AssertionError("must not leave live battle")):
+                self.assertTrue(task._is_battle_or_clear_state())
+                self.assertTrue(task._enter_tower())
+
+        # AutomatonTower.ui_additional resolves device dialog if it pops during navigation
+        prompt_only = _compose_canvas(
+            "assets/global_cn/automaton_tower/AUTOMATON_TOWER_DEVICE_DIALOG.2.png",
+        )
+        with ControlledClock() as clock:
+            replay2 = _CustomTowerReplay(
+                [capture("custom:dlg", 0.5)],
+                clock,
+                {"custom:dlg": prompt_only},
+            )
+            task2 = replay2.task
+            from tasks.automaton_tower.automaton_tower import AutomatonTower
+
+            with patch.object(task2, "_select_first_device", return_value=True) as sel:
+                self.assertTrue(AutomatonTower.ui_additional(task2))
+                sel.assert_called_once_with(skip_first_screenshot=True)
 
 
 if __name__ == "__main__":

@@ -102,13 +102,22 @@ AUTOMATON_TOWER_DEVICE_DIALOG = ButtonWrapper(
         color=(72, 58, 45),
         button=(595, 47, 685, 77),
     ),
-    global_cn=Button(
-        file='./assets/global_cn/automaton_tower/AUTOMATON_TOWER_DEVICE_DIALOG.png',
-        area=(948, 45, 1085, 78),
-        search=(928, 25, 1105, 98),
-        color=(60, 42, 28),
-        button=(948, 45, 1085, 78),
-    ),
+    global_cn=[
+        Button(
+            file='./assets/global_cn/automaton_tower/AUTOMATON_TOWER_DEVICE_DIALOG.1.png',
+            area=(948, 45, 1085, 78),
+            search=(928, 25, 1105, 98),
+            color=(60, 42, 28),
+            button=(948, 45, 1085, 78),
+        ),
+        Button(
+            file='./assets/global_cn/automaton_tower/AUTOMATON_TOWER_DEVICE_DIALOG.2.png',
+            area=(490, 566, 790, 602),
+            search=(470, 546, 810, 622),
+            color=(62, 61, 60),
+            button=(490, 566, 790, 602),
+        ),
+    ],
     global_en=None,
 )
 AUTOMATON_TOWER_ENTER = ButtonWrapper(

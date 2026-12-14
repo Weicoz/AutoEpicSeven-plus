@@ -31,6 +31,8 @@ from tasks.hall_of_trials.assets.assets_hall_of_trials import (
     HALL_OF_TRIALS_CHOOSE_TEAM,
     HALL_OF_TRIALS_ENTRY,
     HALL_OF_TRIALS_PREPARE_CHECK,
+    HALL_OF_TRIALS_RESULT_CHECK,
+    HALL_OF_TRIALS_RESULT_CONFIRM,
     HALL_REWARDS_POPUP,
     HALL_SEASON_START_POPUP,
     OCR_HALL_SEASON_REMAINING,
@@ -160,6 +162,27 @@ def _ranked_multiline_canvas() -> np.ndarray:
     return np.array(pil)
 
 
+def _ranked_out_of_rank_plain_score_canvas() -> np.ndarray:
+    """Main screen matching live 08_hall_after_confirm ('排名之外' + plain '1,483,952' + '当前排名奖励')."""
+    bg = _hall_main_ranked_canvas()
+    pil = Image.fromarray(bg, mode="RGB")
+    draw = ImageDraw.Draw(pil)
+    draw.rectangle((1020, 130, 1230, 220), fill=(24, 20, 22))
+    draw.text((1056, 138), "排名之外", fill=(245, 240, 230), font=_cjk_font(26))
+    draw.text((1056, 176), "1,483,952", fill=(245, 220, 150), font=_cjk_font(26))
+    draw.rectangle((900, 240, 1210, 365), fill=(24, 20, 22))
+    draw.text((908, 244), "当前排名奖励", fill=(230, 225, 215), font=_cjk_font(22))
+    draw.text((908, 332), "晋升排名奖励", fill=(230, 225, 215), font=_cjk_font(22))
+    return np.array(pil)
+
+
+def _hall_result_canvas() -> np.ndarray:
+    return _compose(
+        "assets/global_cn/hall_of_trials/HALL_OF_TRIALS_RESULT_CHECK.png",
+        "assets/global_cn/hall_of_trials/HALL_OF_TRIALS_RESULT_CONFIRM.png",
+    )
+
+
 def _rewards_popup_canvas() -> np.ndarray:
     return _compose("assets/global_cn/hall_of_trials/HALL_REWARDS_POPUP.png")
 
@@ -212,10 +235,13 @@ class HallOfTrialsSafetyAndRulesTests(unittest.TestCase):
         self.assertEqual(classify_hall_rank_status("12,345名", ""), "ranked")
         self.assertEqual(classify_hall_rank_status("A+级", "520,000分"), "ranked")
         self.assertEqual(classify_hall_rank_status("达成级别: S", ""), "ranked")
+        self.assertEqual(classify_hall_rank_status("排名之外 1,483,952", ""), "ranked")
+        self.assertEqual(classify_hall_rank_status("5,000", ""), "ranked")
+        self.assertEqual(classify_hall_rank_status("排名之外", "当前排名奖励 100,000"), "ranked")
         self.assertEqual(classify_hall_rank_status("", ""), "unknown")
         self.assertEqual(classify_hall_rank_status("加载中"), "unknown")
-        # Tail-letter noise must NEVER be misclassified as ranked.
-        for noisy in ("剩余16天S", "剩余16天 S", "16天 A", "Rank D", "S"):
+        # Tail-letter noise, bare "排名之外", dates, and sub-1000 noise must NEVER be ranked.
+        for noisy in ("剩余16天S", "剩余16天 S", "16天 A", "Rank D", "S", "排名之外", "999", "2026/10/08"):
             with self.subTest(noisy=noisy):
                 self.assertEqual(classify_hall_rank_status(noisy, ""), "unknown")
 
@@ -381,6 +407,9 @@ page.Page.clear_connection()
 
             replay_r = HallReplay([(ranked_ocr_canvas, 0.5)], clock)
             self.assertEqual(replay_r.task._detect_rank_state(), "ranked")
+
+            replay_plain = HallReplay([(_ranked_out_of_rank_plain_score_canvas(), 0.5)], clock)
+            self.assertEqual(replay_plain.task._detect_rank_state(), "ranked")
 
 
 class HallOfTrialsStateMachineTests(unittest.TestCase):
@@ -669,6 +698,67 @@ class HallOfTrialsStateMachineTests(unittest.TestCase):
                 [name for _, name in replay.actions].count("HALL_OF_TRIALS_BATTLE_START"),
                 task.START_MAX_ATTEMPTS,
             )
+
+    def test_result_template_fast_confirms_and_reuses_single_ocr_on_clear(self) -> None:
+        # 1. Dedicated Result/Confirm template clicks confirm immediately and returns settled.
+        result_frame = _hall_result_canvas()
+        self.assertTrue(HALL_OF_TRIALS_RESULT_CHECK.match_template_color(result_frame, threshold=30))
+        self.assertTrue(HALL_OF_TRIALS_RESULT_CONFIRM.match_template_color(result_frame, threshold=30))
+        with ControlledClock() as clock:
+            replay = HallReplay(
+                [
+                    (_hall_prepare_canvas(), 0.5),
+                    (result_frame, 2.5),
+                    (_ranked_out_of_rank_plain_score_canvas(), 0.5),
+                ],
+                clock,
+            )
+            self.assertTrue(replay.task.run())
+            self.assertEqual(
+                replay.actions,
+                [(0, "HALL_OF_TRIALS_BATTLE_START"), (1, "HALL_OF_TRIALS_RESULT_CONFIRM")],
+            )
+
+        # 2. Stuck Result screen hits non-resettable settlement_timeout.
+        with ControlledClock() as clock:
+            frames = [(_hall_prepare_canvas(), 0.5)] + [(result_frame, 5.0) for _ in range(12)]
+            replay2 = HallReplay(frames, clock)
+            self.assertEqual(replay2.task._run_battle(skip_first_screenshot=True), "failed")
+            self.assertEqual(replay2.task.exit_reason, "settlement_timeout")
+
+        # 3. Spending modal overlapping Result screen is blocked before confirming.
+        with ControlledClock() as clock:
+            replay3 = HallReplay([(_hall_prepare_canvas(), 0.5), (result_frame, 2.5)], clock)
+            with patch.object(
+                replay3.task,
+                "_detect_ocr_boxes",
+                return_value=[
+                    ((360, 260, 880, 310), "消耗天空石购买入场券"),
+                    ((390, 540, 470, 572), "取消"),
+                ],
+            ):
+                self.assertEqual(replay3.task._run_battle(skip_first_screenshot=True), "blocked")
+            self.assertEqual(replay3.task.exit_reason, "blocked_spending")
+            self.assertNotIn("HALL_OF_TRIALS_RESULT_CONFIRM", [n for _, n in replay3.actions])
+
+        # 4. COMBAT_RESULT_CLEAR branch performs at most 1 OCR call per retry (no double OCR).
+        blank = np.zeros((720, 1280, 3), dtype=np.uint8)
+        with ControlledClock() as clock:
+            replay4 = HallReplay(
+                [(_hall_prepare_canvas(), 0.5), (blank, 2.5), (_hall_main_ranked_canvas(), 0.5)],
+                clock,
+            )
+            orig_appear = replay4.task.appear
+
+            def _appear_clear(button, interval=0, **kwargs):
+                if replay4.index == 1 and button is COMBAT_RESULT_CLEAR:
+                    return True
+                return orig_appear(button, interval=interval, **kwargs)
+
+            replay4.task.appear = _appear_clear
+            with patch.object(replay4.task, "_detect_ocr_boxes", return_value=[]) as ocr_mock:
+                self.assertEqual(replay4.task._run_battle(skip_first_screenshot=True), "settled")
+            self.assertEqual(ocr_mock.call_count, 1)
 
 
 if __name__ == "__main__":
