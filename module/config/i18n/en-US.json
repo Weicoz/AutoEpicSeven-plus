@@ -161,6 +161,15 @@
       "CN-Official": "[CN]-Official",
       "OVERSEA-Play": "OVERSEA-Play"
     },
+    "ServerRegion": {
+      "name": "Overseas Server Region",
+      "help": "Only applies to OVERSEA-Play to determine daily/weekly/monthly reset time (UTC+8). CN-Official always resets at 03:00.",
+      "Asia": "Asia (02:00 UTC+8 / 18:00 UTC)",
+      "Global": "Global (18:00 UTC+8 / 10:00 UTC)",
+      "Europe": "Europe (11:00 UTC+8 / 03:00 UTC)",
+      "Korea": "Korea (02:00 UTC+8 / 18:00 UTC)",
+      "Japan": "Japan (02:00 UTC+8 / 18:00 UTC)"
+    },
     "GameLanguage": {
       "name": "In-game Text Language",
       "help": "Currently, only Simplified Chinese and English are supported. Please set the text language in game to one of them.",

@@ -6,7 +6,7 @@ from cached_property import cached_property
 from deploy.Windows.utils import DEPLOY_TEMPLATE, poor_yaml_read, poor_yaml_write
 from module.base.timer import timer
 from module.config.deep import deep_default, deep_get, deep_iter, deep_set
-from module.config.server import VALID_SERVER
+from module.config.server import OVERSEA_SERVER_UPDATE, VALID_SERVER
 from module.config.utils import *
 from module.config.utils import parse_value
 from module.notify.config import has_system_provider
@@ -72,8 +72,9 @@ class ConfigGenerator:
             options = deep_get(raw, keys=keys, default=[]) + options
             deep_set(raw, keys=keys, value=options)
 
-        # Insert packages
+        # Insert packages and overseas server regions
         option_add(keys='Emulator.PackageName.option', options=list(VALID_SERVER.keys()))
+        option_add(keys='Emulator.ServerRegion.option', options=list(OVERSEA_SERVER_UPDATE.keys()))
 
         # Load
         for path, value in deep_iter(raw, depth=2):
@@ -621,6 +622,8 @@ class ConfigUpdater:
         # Unknown/auto packages stay unresolved here; only the worker may detect
         # a device. Visibility must not connect to it or change stored choices.
         package = deep_get(data, 'Alas.Emulator.PackageName', default='auto') or 'auto'
+        if server.is_cn_server(package):
+            yield 'Alas.Emulator.ServerRegion'
         game_language = deep_get(data, 'Alas.Emulator.GameLanguage', default='cn')
         context = SimpleNamespace(Emulator_PackageName=package)
         assets_lang = server.map_assets_lang(package, game_language)

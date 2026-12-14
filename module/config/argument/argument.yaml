@@ -25,6 +25,9 @@ Emulator:
   PackageName:
     value: auto
     option: [ auto, ]
+  ServerRegion:
+    value: Asia
+    option: []
   GameLanguage:
     value: cn
     option: [ auto, cn, en ]

@@ -161,6 +161,15 @@
       "CN-Official": "[中国本土版]-公式",
       "OVERSEA-Play": "[グローバル]-Play"
     },
+    "ServerRegion": {
+      "name": "グローバル版リージョン",
+      "help": "OVERSEA-Play のみ有効で、日次・週次・月次リセット時刻（UTC+8）を決定します。中国本土版は常に 03:00 です。",
+      "Asia": "Asia (02:00 UTC+8 / 18:00 UTC)",
+      "Global": "Global (18:00 UTC+8 / 10:00 UTC)",
+      "Europe": "Europe (11:00 UTC+8 / 03:00 UTC)",
+      "Korea": "Korea (02:00 UTC+8 / 18:00 UTC)",
+      "Japan": "Japan (02:00 UTC+8 / 18:00 UTC)"
+    },
     "GameLanguage": {
       "name": "ゲーム内テキスト言語",
       "help": "現在は簡体字中国語と英語のみ対応です。ゲーム内設定の表示言語もこのいずれかにしてください。",

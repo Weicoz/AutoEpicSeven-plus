@@ -31,6 +31,9 @@
    - 竞技场弹窗配置开关：在 `Arena` 新增 `Arena.Arena.IgnoreUngearedHeroPopup`（`Arena_IgnoreUngearedHeroPopup`，默认 `False` 关闭）；关闭时严格保持原安全停止/取消路径；显式开启后，经 `tasks/arena/unequipped_popup.py` 先行校验零消费/零天空石拦截词（天空石/购买/补充/商店/钻石/旗帜等），确认无风险后优先单点右侧「不再显示」`(855, 556)`（找不到则回退「确认」`(639, 556)` 或 `POPUP_CONFIRM`），并设 3 次点击上限。
    - 讨伐托管置灰开关保护：`tasks/dungeon/repeat.py` 对 `PRIORITIZE_OWNED_STAMINA_OFF` 增加有界点击上限（最多 3 次，未切换则继续）并在 `leif_count <= 0` 时直接跳过点击，避免置灰按钮死循环。
    - 快速战斗 90s 等待上限：`tasks/dungeon/execute.py` 新增 `FAST_COMBAT_WAIT_TIMEOUT_SECONDS = 90`，在快速战斗期间临时放宽 `device.stuck_timer` 并在 `finally` 恢复与重置，以 90s 独立计时器约束 `FAST_COMBAT_WINDOW` 结算等待，避免 10/10 地狱讨伐超 60s 误触发 `GameStuckError`。
+11. 国际服子区服重置时间可选配置（`Alas.Emulator.ServerRegion`）：
+   - 在配置 schema（`argument.yaml`、`args.json`、`config_generated.py`、`config_updater.py`、`template.json` 与 5 语种 i18n）新增 `Alas.Emulator.ServerRegion`（默认 `Asia` 保持 `02:00` 100% 兼容上游，支持 `Global`=`18:00`、`Europe`=`11:00`、`Asia`/`Korea`/`Japan`=`02:00`，仅对 `OVERSEA-*` 生效，`CN-Official` 恒为 `03:00` 且在 WebUI 自动隐藏）。
+   - `module/config/server.py:get_server_update(package_or_server, region=...)` 与 `module/config/config.py:config_override()` 协同解析子区服重置时间并写入全部任务 `Scheduler.ServerUpdate`；`tasks/knights/shop.py` 无绑定回退路径同步透传 `Emulator_ServerRegion`；补齐离线回归单测 `tests/core/test_server_region.py`。
 
 ## 相关文档
 

@@ -24,6 +24,17 @@
           "OVERSEA-Play"
         ]
       },
+      "ServerRegion": {
+        "type": "select",
+        "value": "Asia",
+        "option": [
+          "Asia",
+          "Global",
+          "Europe",
+          "Korea",
+          "Japan"
+        ]
+      },
       "GameLanguage": {
         "type": "select",
         "value": "cn",

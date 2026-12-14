@@ -161,6 +161,15 @@
       "CN-Official": "[CN]-Oficial",
       "OVERSEA-Play": "OVERSEA-Play"
     },
+    "ServerRegion": {
+      "name": "Subregión del servidor global",
+      "help": "Solo aplica a OVERSEA-Play para determinar la hora de reinicio diaria/semanal/mensual (UTC+8). CN-Official siempre reinicia a las 03:00.",
+      "Asia": "Asia (02:00 UTC+8 / 18:00 UTC)",
+      "Global": "Global (18:00 UTC+8 / 10:00 UTC)",
+      "Europe": "Europe (11:00 UTC+8 / 03:00 UTC)",
+      "Korea": "Korea (02:00 UTC+8 / 18:00 UTC)",
+      "Japan": "Japan (02:00 UTC+8 / 18:00 UTC)"
+    },
     "GameLanguage": {
       "name": "Idioma dentro del juego",
       "help": "En la actualidad, solo funcionan el Chino simplificado y el inglés.",

@@ -4,6 +4,7 @@
       "Serial": "auto",
       "GameClient": "android",
       "PackageName": "auto",
+      "ServerRegion": "Asia",
       "GameLanguage": "cn",
       "ScreenshotMethod": "scrcpy",
       "ControlMethod": "MaaTouch",

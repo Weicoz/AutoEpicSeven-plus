@@ -19,6 +19,7 @@ class GeneratedConfig:
     Emulator_Serial = 'auto'
     Emulator_GameClient = 'android'  # android, cloud_android
     Emulator_PackageName = 'auto'  # auto, CN-Official, OVERSEA-Play
+    Emulator_ServerRegion = 'Asia'  # Asia, Global, Europe, Korea, Japan
     Emulator_GameLanguage = 'cn'  # auto, cn, en
     Emulator_ScreenshotMethod = 'auto'  # auto, ADB, ADB_nc, uiautomator2, aScreenCap, aScreenCap_nc, DroidCast, DroidCast_raw, scrcpy, nemu_ipc, ldopengl
     Emulator_ControlMethod = 'MaaTouch'  # minitouch, MaaTouch

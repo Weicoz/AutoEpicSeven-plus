@@ -22,6 +22,17 @@ SERVER_UPDATE = {
     'CN-Official': '03:00',
     'OVERSEA-Play': '02:00',
 }
+DEFAULT_OVERSEA_REGION = 'Asia'
+OVERSEA_SERVER_UPDATE = {
+    'Asia': '02:00',
+    'Global': '18:00',
+    'Europe': '11:00',
+    'Korea': '02:00',
+    'Japan': '02:00',
+}
+_OVERSEA_REGION_ALIAS = {
+    region.lower(): region for region in OVERSEA_SERVER_UPDATE
+}
 VALID_PACKAGE = set(list(VALID_SERVER.values()))
 # Epic Seven doesn't have cloud gaming version
 VALID_CLOUD_SERVER = {}
@@ -142,12 +153,32 @@ def to_package(package_or_server: str, is_cloud=False) -> str:
     raise ValueError(f'Server invalid: {package_or_server}')
 
 
-def get_server_update(package_or_server: str = '') -> str:
+def normalize_oversea_region(region: object = None) -> str:
     """
-    Get server refresh time for the given package/server.
+    Normalize overseas sub-server region name.
+
+    Args:
+        region: Overseas sub-server region such as 'Asia', 'Global', 'Europe', 'Korea', 'Japan'.
+
+    Returns:
+        str: Canonical region key in OVERSEA_SERVER_UPDATE, defaulting to 'Asia'.
+    """
+    if not isinstance(region, str):
+        return DEFAULT_OVERSEA_REGION
+    cleaned = region.strip().lower()
+    if not cleaned:
+        return DEFAULT_OVERSEA_REGION
+    return _OVERSEA_REGION_ALIAS.get(cleaned, DEFAULT_OVERSEA_REGION)
+
+
+def get_server_update(package_or_server: str = '', region: object = None) -> str:
+    """
+    Get server refresh time for the given package/server (in UTC+8 / Beijing time).
 
     Args:
         package_or_server: Package name or server key. Empty means current global server.
+        region: Optional overseas sub-server region. Only applies to OVERSEA-* servers;
+            CN-Official always stays '03:00'.
 
     Returns:
         str: Refresh time in HH:MM format.
@@ -155,4 +186,7 @@ def get_server_update(package_or_server: str = '') -> str:
     normalized = normalize_server(package_or_server)
     if not normalized:
         return SERVER_UPDATE['OVERSEA-Play']
+    if is_oversea_server(normalized):
+        resolved_region = normalize_oversea_region(region)
+        return OVERSEA_SERVER_UPDATE.get(resolved_region, SERVER_UPDATE['OVERSEA-Play'])
     return SERVER_UPDATE.get(normalized, SERVER_UPDATE['OVERSEA-Play'])

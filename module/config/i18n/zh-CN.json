@@ -161,6 +161,15 @@
       "CN-Official": "[国服]-官服",
       "OVERSEA-Play": "[国际服]-Play"
     },
+    "ServerRegion": {
+      "name": "国际服子区服",
+      "help": "仅在国际服（OVERSEA-Play）下生效，用于确定每日/每周/每月重置时间（北京时间）。国服始终为 03:00。",
+      "Asia": "亚服 Asia (02:00)",
+      "Global": "国际服 Global (18:00)",
+      "Europe": "欧服 Europe (11:00)",
+      "Korea": "韩服 Korea (02:00)",
+      "Japan": "日服 Japan (02:00)"
+    },
     "GameLanguage": {
       "name": "游戏内文本语言",
       "help": "目前仅支持简体中文和英文，请将游戏内设置文本语言设置为其中的一种",

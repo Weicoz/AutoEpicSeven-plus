@@ -161,7 +161,12 @@ class KnightsShopMixin:
 
     def _shop_record_context(self):
         package = getattr(self.config, 'Emulator_PackageName', '')
-        trigger = getattr(self.config, 'Scheduler_ServerUpdate', server.get_server_update(package))
+        region = getattr(self.config, 'Emulator_ServerRegion', None)
+        trigger = getattr(
+            self.config,
+            'Scheduler_ServerUpdate',
+            server.get_server_update(package, region=region),
+        )
         trigger = trigger.split(',')[0].strip()
         return f'{server.normalize_server(package)}|{trigger}', trigger, server_time_offset()
 

@@ -297,7 +297,12 @@ class AzurLaneConfig(ConfigUpdater, ManualConfig, GeneratedConfig, ConfigWatcher
             keys='Alas.Emulator.PackageName',
             default=getattr(self, 'Emulator_PackageName', 'auto'),
         )
-        server_update = server_.get_server_update(package)
+        region = deep_get(
+            self.data,
+            keys='Alas.Emulator.ServerRegion',
+            default=getattr(self, 'Emulator_ServerRegion', None),
+        )
+        server_update = server_.get_server_update(package, region=region)
 
         for task in self.data.keys():
             if deep_get(self.data, keys=f'{task}.Scheduler.ServerUpdate', default=None) is not None:
