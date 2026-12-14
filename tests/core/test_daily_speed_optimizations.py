@@ -21,9 +21,12 @@ from tasks.gacha.result import TenPullResultCollector
 from tasks.knights.shop import (
     BUY_CONFIRM_MULTI,
     BUY_CONFIRM_SINGLE,
+    CURRENCIES,
     SKYSTONE_ICON,
     KnightsShop,
     PurchaseAttempt,
+    parse_amount,
+    parse_balance_amount,
     parse_single_popup_remaining,
 )
 from tasks.knights.shop import (
@@ -1101,6 +1104,151 @@ class KnightsShopSinglePopupMultiStockTests(unittest.TestCase):
             task.config.KnightsShopRuntime_Purchases[self.gold_stone.option]["purchased"],
             2,
         )
+
+    def test_balance_parser_normalizes_isolated_zero_glyphs_without_weakening_parse_amount(self):
+        for zero_like in ("0", " 0 ", "o", "O", " o ", "〇", "０"):
+            with self.subTest(zero_like=zero_like):
+                self.assertEqual(parse_balance_amount(zero_like), 0)
+        self.assertEqual(parse_balance_amount("12,180"), 12180)
+        self.assertEqual(parse_balance_amount("138,798"), 138798)
+
+        # Garbage or mixed alphanumeric strings must NEVER become a positive balance.
+        for bad in ("", "。", "1o0", "o1", "Oo", "OO", "0o", "10,50", "-1", "1.5", "余额20", "abc"):
+            with self.subTest(bad=bad):
+                self.assertIsNone(parse_balance_amount(bad))
+
+        # General parse_amount stays strictly numeric.
+        self.assertIsNone(parse_amount("o"))
+        self.assertIsNone(parse_amount("O"))
+
+    def test_balance_zero_o_and_unreadable_balance_skip_allow_scrolling_to_later_items(self):
+        from tests.knights.test_shop import popup_frame, replay_task, shop_frame
+
+        equip_reset = next(
+            item for item in KNIGHTS_SHOP_ITEMS if item.option == "KnightsShopMonthly_EquipmentResetStone"
+        )
+        mystic = next(
+            item for item in KNIGHTS_SHOP_ITEMS if item.option == "KnightsShopWeekly_MysticMedals"
+        )
+
+        # Case 1: armband balance OCR emits 'o' (normalized to 0 -> immediate insufficient currency skip),
+        # then shop scrolls to page 2 and buys MysticMedals.
+        p1 = shop_frame(view=1, left=True)
+        p1["cards"] = {equip_reset.option: (1, True, 120)}
+        p2 = shop_frame(view=2, left=False)
+        p2["cards"] = {mystic.option: (1, True, 200)}
+        p2_done = shop_frame(view=2, left=False)
+        p2_done["cards"] = {mystic.option: (0, False, None)}
+        frames = [p1] * 4 + [p2] * 3 + [popup_frame(1, 1, multi=False)] * 4 + [p2_done] * 4
+        with ControlledClock() as clock:
+            task = replay_task(frames, clock)
+            task.config.Emulator_PackageName = "OVERSEA-Play"
+            task.config.Scheduler_ServerUpdate = "18:00"
+            task.config.KnightsShopRuntime_Purchases = {}
+            task._balance = lambda item: parse_balance_amount("o" if item.currency == "armband" else "12,180")
+            self.assertTrue(task._execute_shop([(equip_reset, 1), (mystic, 1)]))
+        self.assertIn("swipe", [a[1] for a in task.device.actions])
+        self.assertIn("BUY_CONFIRM_SINGLE", [a[1] for a in task.device.actions])
+        self.assertEqual(task.config.KnightsShopRuntime_Purchases[mystic.option]["purchased"], 1)
+        self.assertNotIn(equip_reset.option, task.config.KnightsShopRuntime_Purchases)
+
+        # Case 2: persistently unreadable armband balance (None) skips after bounded settled frames
+        # WITHOUT recording completion, then scrolls to buy MysticMedals on page 2.
+        frames_unreadable = (
+            [p1] * (KnightsShop.UNREADABLE_BALANCE_SKIP_FRAMES + 4)
+            + [p2] * 3
+            + [popup_frame(1, 1, multi=False)] * 4
+            + [p2_done] * 4
+        )
+        with ControlledClock() as clock:
+            task = replay_task(frames_unreadable, clock)
+            task.config.Emulator_PackageName = "OVERSEA-Play"
+            task.config.Scheduler_ServerUpdate = "18:00"
+            task.config.KnightsShopRuntime_Purchases = {}
+            task._balance = lambda item: None if item.currency == "armband" else 12180
+            self.assertTrue(task._execute_shop([(equip_reset, 1), (mystic, 1)]))
+        self.assertIn("swipe", [a[1] for a in task.device.actions])
+        self.assertEqual(task.config.KnightsShopRuntime_Purchases[mystic.option]["purchased"], 1)
+        self.assertNotIn(equip_reset.option, task.config.KnightsShopRuntime_Purchases)
+
+        # Case 3: transient 3-frame unreadable balance recovers on frame 4 and buys normally.
+        p1_done = shop_frame(view=1, left=True)
+        p1_done["cards"] = {equip_reset.option: (0, False, None)}
+        transient_frames = [p1] * 8 + [popup_frame(1, 1, multi=False)] * 4 + [p1_done] * 4
+        with ControlledClock() as clock:
+            task = replay_task(transient_frames, clock)
+            task.config.Emulator_PackageName = "OVERSEA-Play"
+            task.config.Scheduler_ServerUpdate = "18:00"
+            task.config.KnightsShopRuntime_Purchases = {}
+            bal_seq = iter([None, None, None, 500, 500, 500, 500])
+            task._balance = lambda _item: next(bal_seq, 500)
+            self.assertTrue(task._execute_shop([(equip_reset, 1)]))
+        self.assertEqual(task.config.KnightsShopRuntime_Purchases[equip_reset.option]["purchased"], 1)
+
+    def test_unreadable_card_price_bounded_skip_unblocks_next_page_without_recording_completion(self):
+        from tests.knights.test_shop import popup_frame, replay_task, shop_frame
+
+        acc_reset = next(
+            item for item in KNIGHTS_SHOP_ITEMS if item.option == "KnightsShopMonthly_AccessoryResetStone"
+        )
+        mystic = next(
+            item for item in KNIGHTS_SHOP_ITEMS if item.option == "KnightsShopWeekly_MysticMedals"
+        )
+
+        p1 = shop_frame(view=1, left=True)
+        p1["cards"] = {acc_reset.option: (1, True, None)}
+        p2 = shop_frame(view=2, left=False)
+        p2["cards"] = {mystic.option: (1, True, 200)}
+        p2_done = shop_frame(view=2, left=False)
+        p2_done["cards"] = {mystic.option: (0, False, None)}
+        frames = (
+            [p1] * (KnightsShop.UNREADABLE_PRICE_SKIP_FRAMES + 4)
+            + [p2] * 3
+            + [popup_frame(1, 1, multi=False)] * 4
+            + [p2_done] * 4
+        )
+        with ControlledClock() as clock:
+            task = replay_task(frames, clock)
+            task.config.Emulator_PackageName = "OVERSEA-Play"
+            task.config.Scheduler_ServerUpdate = "18:00"
+            task.config.KnightsShopRuntime_Purchases = {}
+            self.assertTrue(task._execute_shop([(acc_reset, 1), (mystic, 1)]))
+        self.assertIn("swipe", [a[1] for a in task.device.actions])
+        self.assertEqual(task.config.KnightsShopRuntime_Purchases[mystic.option]["purchased"], 1)
+        self.assertNotIn(acc_reset.option, task.config.KnightsShopRuntime_Purchases)
+
+    def test_card_currency_icon_matches_subpixel_shifted_armband_and_enforces_exclusivity(self):
+        import cv2
+
+        price_area = (323, 601, 482, 630)
+        armband_tpl = next(iter(CURRENCIES["armband"].iter_buttons())).image
+        crest_tpl = next(iter(CURRENCIES["crest"].iter_buttons())).image
+        ah, aw = armband_tpl.shape[:2]
+        ch, cw = crest_tpl.shape[:2]
+
+        # Simulate subpixel horizontal shift + slight blur matching real AccessoryResetStone (~0.80 score).
+        shifted = cv2.warpAffine(
+            armband_tpl,
+            np.array([[1.0, 0.0, 0.5], [0.0, 1.0, 0.5]], dtype=np.float32),
+            (aw, ah),
+            flags=cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_REPLICATE,
+        )
+        img = np.full((720, 1280, 3), (25, 60, 34), dtype=np.uint8)
+        img[603 : 603 + ah, 370 : 370 + aw] = shifted
+
+        task = KnightsShop.__new__(KnightsShop)
+        task.device = SimpleNamespace(image=img)
+        self.assertIsNotNone(task._card_currency_icon_area("armband", price_area))
+        self.assertIsNone(task._card_currency_icon_area("crest", price_area))
+        self.assertIsNone(task._card_currency_icon_area("proof", price_area))
+
+        # Ambiguous dual-currency price bar must be rejected by cross-currency exclusivity.
+        ambiguous = img.copy()
+        ambiguous[604 : 604 + ch, 420 : 420 + cw] = crest_tpl
+        task.device = SimpleNamespace(image=ambiguous)
+        self.assertIsNone(task._card_currency_icon_area("armband", price_area))
+        self.assertIsNone(task._card_currency_icon_area("crest", price_area))
 
 
 if __name__ == "__main__":

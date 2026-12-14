@@ -124,6 +124,20 @@ def parse_amount(text):
     return None
 
 
+def parse_balance_amount(text):
+    amount = parse_amount(text)
+    if amount is not None:
+        return amount
+    # Tight 1-digit balance crops (e.g. 14px wide when adjacent right-aligned
+    # header digits shift 1px left) can make OCR read "0" as "o"/"O". Only
+    # normalize an isolated zero-like glyph to 0 so garbage can never become
+    # a positive balance.
+    stripped = re.sub(r'\s', '', str(text or ''))
+    if stripped in ('o', 'O', '〇', '０'):
+        return 0
+    return None
+
+
 def parse_single_popup_remaining(text):
     normalized = re.sub(r'\s+', '', str(text or ''))
     matched = re.search(r'剩余[^\d]{0,12}(\d{1,2})次', normalized)
@@ -179,6 +193,9 @@ class KnightsShopMixin:
     SINGLE_POPUP_GREEN_COLOR_DISTANCE = 25.0
     SINGLE_POPUP_GREEN_DOMINANCE_MIN = 18.0
     SINGLE_POPUP_SKYSTONE_CYAN_PIXEL_LIMIT = 30
+    CARD_CURRENCY_ICON_SIMILARITY = 0.74
+    UNREADABLE_BALANCE_SKIP_FRAMES = 5
+    UNREADABLE_PRICE_SKIP_FRAMES = 5
 
     def _shop_record_context(self):
         package = getattr(self.config, 'Emulator_PackageName', '')
@@ -261,16 +278,32 @@ class KnightsShopMixin:
     def _shop_item_matches(self, asset):
         return self._shop_matches(asset, SHOP_ITEM_SEARCH.area)
 
-    def _shop_matches(self, asset, search):
+    def _shop_matches(self, asset, search, similarity=0.88):
         """Use a shared search area without changing template defaults."""
         buttons = tuple(asset.iter_buttons())
         searches = tuple(button.search for button in buttons)
         try:
             asset.load_search(search)
-            return asset.match_multi_template(self.device.image, similarity=0.88)
+            return asset.match_multi_template(self.device.image, similarity=similarity)
         finally:
-            for button, search in zip(buttons, searches):
-                button.load_search(search)
+            for button, prev_search in zip(buttons, searches):
+                button.load_search(prev_search)
+
+    def _card_currency_icon_area(self, currency, price_area):
+        icon = CURRENCIES[currency]
+        hits = self._shop_matches(
+            icon, price_area, similarity=self.CARD_CURRENCY_ICON_SIMILARITY
+        )
+        if len(hits) != 1:
+            return None
+        for other_currency, other_icon in CURRENCIES.items():
+            if other_currency == currency:
+                continue
+            if self._shop_matches(
+                other_icon, price_area, similarity=self.CARD_CURRENCY_ICON_SIMILARITY
+            ):
+                return None
+        return hits[0].area
 
     def _shop_content_ready(self):
         """Require an actual product image, beyond the early tab highlight."""
@@ -326,14 +359,14 @@ class KnightsShopMixin:
             active = color_similar(get_color(self.device.image, patch), SHOP_PRICE_ACTIVE.color, threshold=30)
             price = None
             if active and stock[0] > 0:
-                icon = CURRENCIES[item.currency]
-                # These shop-owned currency assets are used only with a fresh
-                # per-card search. Shared store assets are never mutated here.
-                icon.load_search(price_area)
-                hits = icon.match_multi_template(self.device.image, similarity=0.8)
-                if len(hits) == 1:
-                    area = hits[0].area
-                    price = parse_amount(self._text((area[2] + 1, price_area[1], price_area[2] - 10, price_area[3]), 'GuildShopPrice'))
+                area = self._card_currency_icon_area(item.currency, price_area)
+                if area is not None:
+                    price = parse_amount(
+                        self._text(
+                            (area[2] + 1, price_area[1], price_area[2] - 10, price_area[3]),
+                            'GuildShopPrice',
+                        )
+                    )
             cards.append(ShopCard(match, stock[0], active, price))
         return cards
 
@@ -353,7 +386,9 @@ class KnightsShopMixin:
         for index, (currency, area) in enumerate(positions):
             if currency == item.currency:
                 right = positions[index + 1][1][0] - 2 if index + 1 < len(positions) else 1210
-                return parse_amount(self._text((area[2] + 2, 80, right, 107), 'GuildShopBalance'))
+                return parse_balance_amount(
+                    self._text((area[2] + 2, 80, right, 107), 'GuildShopBalance')
+                )
         return None
 
     def _popup(self):
@@ -544,6 +579,8 @@ class KnightsShopMixin:
         attempt = None
         previous = None
         completed_stock = {}
+        balance_unreadable_counts = {}
+        card_price_unreadable_counts = {}
         scroll_origin = None
         # A fresh tab entry already starts at the list head. Drag left to
         # reveal later cards; probing right first was redundant and reversed
@@ -591,6 +628,8 @@ class KnightsShopMixin:
             popup = self._popup() if not network and not final_popup else None
             if final_popup:
                 previous = None
+                balance_unreadable_counts.clear()
+                card_price_unreadable_counts.clear()
                 if attempt is not None:
                     attempt.evidence = None
                 if attempt is None:
@@ -619,6 +658,8 @@ class KnightsShopMixin:
                         attempt.final_evidence = None
             elif popup:
                 previous = None
+                balance_unreadable_counts.clear()
+                card_price_unreadable_counts.clear()
                 if attempt is None:
                     # A dialog present at startup has no trusted item context.
                     # Cancel it; never inherit another task/manual selection.
@@ -690,12 +731,17 @@ class KnightsShopMixin:
             elif on_shop:
                 if not self._shop_content_ready():
                     previous = None
+                    balance_unreadable_counts.clear()
+                    card_price_unreadable_counts.clear()
                     scroll_interval.reset()
                     if attempt is not None:
                         attempt.evidence = None
                     continue
                 view = self._title_strip()
                 stable = self._same_view(previous, view)
+                if not stable:
+                    balance_unreadable_counts.clear()
+                    card_price_unreadable_counts.clear()
                 if previous is not None and not stable:
                     # A delayed scroll can start between two probes. Its
                     # motion invalidates the earlier stationary observation
@@ -784,6 +830,8 @@ class KnightsShopMixin:
                             attempt.evidence = None
                     else:
                         unresolved = False
+                        frame_balances = {}
+                        frame_balance_unreadable = set()
                         for key, (item, target) in list(pending.items()):
                             cards = self._cards(item)
                             if cards is None:
@@ -798,6 +846,7 @@ class KnightsShopMixin:
                             card = cards[0]
                             _, quantity = resolve_period_purchase_quantity(target, item.limit, card.remaining)
                             if quantity == 0:
+                                card_price_unreadable_counts.pop(key, None)
                                 evidence = (card.remaining, tuple(card.button.button))
                                 completed_stock[key] = evidence
                                 if previous_completed_stock.get(key) != evidence:
@@ -814,12 +863,42 @@ class KnightsShopMixin:
                                 deadline.reset()
                                 continue
                             if not card.active or card.price != item.price:
-                                unresolved = True
+                                count = card_price_unreadable_counts.get(key, 0) + 1
+                                card_price_unreadable_counts[key] = count
+                                if count >= self.UNREADABLE_PRICE_SKIP_FRAMES:
+                                    logger.warning(
+                                        f'Knights shop: {key} inactive or unreadable price '
+                                        f'(active={card.active}, price={card.price}, expected={item.price}) '
+                                        f'for {count} settled frames; skip for this run'
+                                    )
+                                    pending.pop(key)
+                                    card_price_unreadable_counts.pop(key, None)
+                                    deadline.reset()
+                                else:
+                                    unresolved = True
                                 continue
-                            balance = self._balance(item)
+                            card_price_unreadable_counts.pop(key, None)
+                            if item.currency not in frame_balances:
+                                frame_balances[item.currency] = self._balance(item)
+                            balance = frame_balances[item.currency]
                             if balance is None:
-                                unresolved = True
+                                if item.currency not in frame_balance_unreadable:
+                                    frame_balance_unreadable.add(item.currency)
+                                    balance_unreadable_counts[item.currency] = (
+                                        balance_unreadable_counts.get(item.currency, 0) + 1
+                                    )
+                                count = balance_unreadable_counts[item.currency]
+                                if count >= self.UNREADABLE_BALANCE_SKIP_FRAMES:
+                                    logger.warning(
+                                        f'Knights shop: {key} ({item.currency}) balance unreadable '
+                                        f'for {count} settled frames; skip for this run'
+                                    )
+                                    pending.pop(key)
+                                    deadline.reset()
+                                else:
+                                    unresolved = True
                                 continue
+                            balance_unreadable_counts.pop(item.currency, None)
                             quantity = min(quantity, balance // item.price)
                             if quantity == 0:
                                 logger.info(f'Knights shop: {key} insufficient currency; check next daily run')
@@ -850,6 +929,8 @@ class KnightsShopMixin:
                         continue
             else:
                 previous = None
+                balance_unreadable_counts.clear()
+                card_price_unreadable_counts.clear()
                 if attempt is not None:
                     attempt.evidence = None
 
