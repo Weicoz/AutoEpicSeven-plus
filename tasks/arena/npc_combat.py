@@ -1,3 +1,5 @@
+import numpy as np
+
 from module.base.timer import Timer
 from module.logger import logger
 from module.ocr.ocr import DigitCounter
@@ -47,6 +49,9 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
     ARENA_NPC_GRAY_RETRY_LIMIT = 8
     ARENA_NPC_CHALLENGE_PENDING_SECONDS = 4.5
     ARENA_NPC_BATTLE_START_PENDING_SECONDS = 6
+    ARENA_NPC_FAST_TIMES_SIGNAL_MIN_PIXELS = 25
+    ARENA_NPC_FAST_TIMES_SIGNAL_LUMA = 140
+    ARENA_NPC_FAST_TIMES_CACHE_RECHECK_FLOOR = 2
 
     ARENA_NPC_STAGE_SEEK = "seek_npc_lane"
     ARENA_NPC_STAGE_SELECT = "select_opponent"
@@ -128,6 +133,29 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
             or self._is_battle_prepare_page()
         )
 
+    @classmethod
+    def _fast_battle_times_has_signal(cls, image) -> bool:
+        """Cheaply check whether the fast-battle counter area contains bright digits.
+
+        When FAST_BATTLE_OFF is active on current clients, the N/10 counter next
+        to BATTLE_START is hidden. Short-circuiting OCR on a blank area avoids a
+        0.5-2.0s invalid OCR call before toggling fast battle on, while still
+        running OCR once FAST_BATTLE_ON reveals the real counter.
+        """
+        if not isinstance(image, np.ndarray) or image.ndim < 2:
+            return True
+        height, width = image.shape[:2]
+        x1, y1, x2, y2 = OCR_FAST_BATTLE_TIMES.area
+        x1, y1 = max(0, x1), max(0, y1)
+        x2, y2 = min(width, x2), min(height, y2)
+        if x2 <= x1 or y2 <= y1:
+            return True
+        region = image[y1:y2, x1:x2]
+        luma = region.max(axis=2) if region.ndim == 3 else region
+        return int(np.count_nonzero(luma > cls.ARENA_NPC_FAST_TIMES_SIGNAL_LUMA)) >= (
+            cls.ARENA_NPC_FAST_TIMES_SIGNAL_MIN_PIXELS
+        )
+
     def _ocr_fast_battle_times(self) -> tuple[int, int, int]:
         ocr = OcrFastBattleTimes(
             OCR_FAST_BATTLE_TIMES, lang="en", name="FastBattleTimes"
@@ -187,6 +215,8 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
         ).clear()
         fast_battle_effective = bool(use_fast_battle)
         fast_times_checked = False
+        fast_times_off_attempted = False
+        self._arena_last_round_used_fast = False
         auto_fight_clicks = 0
         auto_fight_checked = False
         battle_result_seen = False
@@ -377,20 +407,54 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
                     fast_times_checked = True
 
                 if fast_battle_effective and (not fast_times_checked):
-                    if self.appear(FAST_BATTLE_ON) or self.appear(FAST_BATTLE_OFF):
-                        remaining, _, total = self._ocr_fast_battle_times()
-                        fast_times_checked = True
-                        if total > 0 and remaining <= 0:
-                            logger.info(
-                                "Arena NPC: fast battle exhausted by OCR, fallback to normal battle"
+                    if self.appear(FAST_BATTLE_ON):
+                        cached_remaining = getattr(self, "_arena_fast_times_remaining", None)
+                        cached_total = getattr(self, "_arena_fast_times_total", 0)
+                        if (
+                            cached_remaining is not None
+                            and cached_total > 0
+                            and cached_remaining > self.ARENA_NPC_FAST_TIMES_CACHE_RECHECK_FLOOR
+                        ):
+                            logger.attr(
+                                "FastBattleTimesEstimated",
+                                f"{cached_remaining}/{cached_total}",
                             )
-                            fast_battle_effective = False
+                            fast_times_checked = True
+                        else:
+                            remaining, _, total = self._ocr_fast_battle_times()
+                            fast_times_checked = True
+                            if total > 0:
+                                self._arena_fast_times_remaining = remaining
+                                self._arena_fast_times_total = total
+                                if remaining <= 0:
+                                    logger.info(
+                                        "Arena NPC: fast battle exhausted by OCR, fallback to normal battle"
+                                    )
+                                    fast_battle_effective = False
+                    elif self.appear(FAST_BATTLE_OFF) and not fast_times_off_attempted:
+                        fast_times_off_attempted = True
+                        if self._fast_battle_times_has_signal(self.device.image):
+                            remaining, _, total = self._ocr_fast_battle_times()
+                            if total > 0:
+                                fast_times_checked = True
+                                self._arena_fast_times_remaining = remaining
+                                self._arena_fast_times_total = total
+                                if remaining <= 0:
+                                    logger.info(
+                                        "Arena NPC: fast battle exhausted by OCR, fallback to normal battle"
+                                    )
+                                    fast_battle_effective = False
+                        else:
+                            logger.info(
+                                "Arena NPC: fast battle counter hidden while toggle is off, skip pre-toggle OCR"
+                            )
 
                 if not self._ensure_fast_battle_state(fast_battle_effective):
                     timeout.reset()
                     continue
 
                 if self._npc_click_battle_start():
+                    self._arena_last_round_used_fast = fast_battle_effective
                     stage = self.ARENA_NPC_STAGE_BATTLE
                     gray_retry = 0
                     auto_fight_clicks = 0
@@ -584,6 +648,9 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
 
         self._arena_npc_completed_rounds = 0
         self._arena_daily_stop_reason = None
+        self._arena_fast_times_remaining = None
+        self._arena_fast_times_total = 0
+        self._arena_last_round_used_fast = False
         self._arena_daily_budget = DailyBudget(
             self.config, "Arena", {"arena": getattr(self.config, "Arena_NPCCombatCount", 5)}
         )
@@ -658,6 +725,13 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
 
             if status == "completed":
                 self._arena_daily_budget.confirm()
+                if (
+                    self._arena_last_round_used_fast
+                    and self._arena_fast_times_remaining is not None
+                ):
+                    self._arena_fast_times_remaining = max(
+                        0, self._arena_fast_times_remaining - 1
+                    )
                 completed += 1
                 self._arena_npc_completed_rounds = completed
                 self._consume_stored_arena_flags(1)
@@ -675,11 +749,15 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
                 continue
 
             if status == "exhausted":
+                self._arena_fast_times_remaining = None
+                self._arena_fast_times_total = 0
                 logger.info(
                     f"Arena NPC stop early: exhausted ({completed}/{target_count})"
                 )
                 return True
 
+            self._arena_fast_times_remaining = None
+            self._arena_fast_times_total = 0
             logger.warning(f"Arena NPC round failed at {completed + 1}/{target_count}")
             return False
 

@@ -69,7 +69,7 @@ args:    ["<repo-root>\\aes_mcp.py"]
    # 全检（含支线/主线/手册/讨伐托管回归；可加 --live 探测运行中控制面，加 --all-offline 跑上游全量离线套件）
    .\.venv\Scripts\python.exe scripts\verify.py --tier full
 
-   # 单独运行随机属性测试与形式化不变量验证
-   .\.venv\Scripts\python.exe -m unittest tests.test_local_properties
+   # 单独运行随机属性测试、日常提速回归与形式化不变量验证
+   .\.venv\Scripts\python.exe -m unittest tests.test_local_properties tests.core.test_daily_speed_optimizations
    .\.venv\Scripts\python.exe scripts\verify_invariants.py --strict
    ```

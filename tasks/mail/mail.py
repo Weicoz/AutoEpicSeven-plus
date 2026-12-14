@@ -397,13 +397,18 @@ class Mail(UI):
         after_count = self._ocr_remaining_mail_count_state()
         after_state = self._ocr_top_remaining_state()
         receive_available = self._receive_available(interval=0)
-        return self._resolve_mail_claim_result(
+        result = self._resolve_mail_claim_result(
             before_count=before_count,
             after_count=after_count,
             before_state=before_state,
             after_state=after_state,
             receive_available=receive_available,
         )
+        if result is True:
+            self._settled_mail_observation = (after_state, after_count, receive_available)
+        else:
+            self._settled_mail_observation = None
+        return result
 
     def _is_within_threshold(self, state: MailRemainingState) -> bool:
         if not state.valid or state.unlimited:
@@ -638,9 +643,15 @@ class Mail(UI):
                         done_confirm.reset()
                     continue
 
-    def _claim_top_mail(self, state: MailRemainingState, skip_first_screenshot=True) -> bool:
+    def _claim_top_mail(
+        self,
+        state: MailRemainingState,
+        skip_first_screenshot=True,
+        before_count: MailRemainingCountState | None = None,
+    ) -> bool:
         logger.info("Mail: claim top mail")
-        before_count = self._ocr_remaining_mail_count_state()
+        if before_count is None:
+            before_count = self._ocr_remaining_mail_count_state()
         claimed = False
 
         while 1:
@@ -699,15 +710,27 @@ class Mail(UI):
             self.config.task_delay(success=False)
             return False
 
+        self._settled_mail_observation = None
         while 1:
-            self.device.screenshot()
+            settled = getattr(self, "_settled_mail_observation", None)
+            self._settled_mail_observation = None
+            if settled is not None:
+                state, settled_count, receive_available = settled
+                if not receive_available:
+                    self.ui_goto(page_main, skip_first_screenshot=True)
+                    self._schedule_after_no_receive()
+                    return True
+            else:
+                self.device.screenshot()
 
-            if not self._receive_available(interval=0):
-                self.ui_goto(page_main, skip_first_screenshot=True)
-                self._schedule_after_no_receive()
-                return True
+                if not self._receive_available(interval=0):
+                    self.ui_goto(page_main, skip_first_screenshot=True)
+                    self._schedule_after_no_receive()
+                    return True
 
-            state = self._ocr_top_remaining_state()
+                state = self._ocr_top_remaining_state()
+                settled_count = None
+
             if not state.valid or state.unlimited:
                 self.ui_goto(page_main, skip_first_screenshot=True)
                 self._schedule_after_ineligible(state)
@@ -719,7 +742,17 @@ class Mail(UI):
                 return True
 
             self._clear_remaining_observation()
-            if not self._claim_top_mail(state=state, skip_first_screenshot=True):
+            claim_ok = (
+                self._claim_top_mail(
+                    state=state,
+                    skip_first_screenshot=True,
+                    before_count=settled_count,
+                )
+                if settled_count is not None
+                else self._claim_top_mail(state=state, skip_first_screenshot=True)
+            )
+            if not claim_ok:
+                self._settled_mail_observation = None
                 self.ui_goto(page_main, skip_first_screenshot=True)
                 self.config.task_delay(success=False)
                 return False

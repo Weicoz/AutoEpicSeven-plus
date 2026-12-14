@@ -85,11 +85,14 @@ class Pets(UI):
         self.ui_goto(page_pets)
         return True
 
-    def _enter_adoption(self) -> bool:
+    def _enter_adoption(self, skip_first_screenshot=False) -> bool:
         logger.info("Enter adoption")
         timeout = Timer(10, count=20).start()
         while 1:
-            self.device.screenshot()
+            if skip_first_screenshot:
+                skip_first_screenshot = False
+            else:
+                self.device.screenshot()
 
             if timeout.reached():
                 logger.warning("Enter adoption timeout")
@@ -106,11 +109,14 @@ class Pets(UI):
             if self.handle_network_error():
                 continue
 
-    def _adopt_one_free(self) -> bool:
+    def _adopt_one_free(self, skip_first_screenshot=False) -> bool:
         logger.info("Adopt one free")
         timeout = Timer(10, count=20).start()
         while 1:
-            self.device.screenshot()
+            if skip_first_screenshot:
+                skip_first_screenshot = False
+            else:
+                self.device.screenshot()
 
             if timeout.reached():
                 logger.warning("Adoption click timeout")
@@ -198,9 +204,9 @@ class Pets(UI):
         self._pack_full_retry = 0
         self._enter_pets()
         self._precheck_pack_full_on_pets()
-        if not self._enter_adoption():
+        if not self._enter_adoption(skip_first_screenshot=True):
             return False
-        if not self._adopt_one_free():
+        if not self._adopt_one_free(skip_first_screenshot=True):
             if self._no_free:
                 self.ui_goto(page_pets)
                 self.config.task_delay(server_update=True)

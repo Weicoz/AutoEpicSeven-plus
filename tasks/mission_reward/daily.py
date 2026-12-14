@@ -84,9 +84,11 @@ class DailyMissionMixin:
         ocr = Ocr(OCR_DAILY_MISSIONS, lang=resolve_ocr_lang(self.config), name="DailyMissions")
         results = ocr.detect_and_ocr(image)
         # The description of the login row also says "每日登录". A title must
-        # contain the bracketed category, not merely that common substring.
+        # contain at least one side of the bracketed category (OCR occasionally
+        # drops the closing bracket such as "【每日 使用行动力!"), never that
+        # unbracketed description substring.
         titles = [result for result in results if result.box[0] < 420
-                  and re.search(r"[【\[]\s*每日\s*[】\]]", result.ocr_text)]
+                  and re.search(r"(?:[【\[]\s*每日|每日\s*[】\]])", result.ocr_text)]
         titles.sort(key=lambda result: result.box[1])
         missions = []
         top, bottom = OCR_DAILY_MISSIONS.area[1], OCR_DAILY_MISSIONS.area[3]

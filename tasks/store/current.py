@@ -1111,11 +1111,13 @@ class CurrentStore(FriendshipGiftMixin, UI):
         logger.info(f'Locate {item.name} in inheritance stone store')
         timeout = Timer(12, count=30).start()
         scroll_retry = Timer(self.INHERITANCE_SCROLL_INTERVAL_SECONDS, count=0).start()
+        scrolled = False
 
         while 1:
             self.device.screenshot()
 
             if timeout.reached():
+                self._inheritance_last_locate_scrolled = scrolled
                 logger.warning(f'Locate {item.name} timeout')
                 self._save_debug_image(f'locate_{item.name}_timeout')
                 return False
@@ -1135,15 +1137,19 @@ class CurrentStore(FriendshipGiftMixin, UI):
             # We must distinguish (1) from (2); plain template presence alone
             # is not enough for this store.
             if self._item_ready_for_purchase(item):
+                self._inheritance_last_locate_scrolled = scrolled
                 return True
             if self._has_item(item.asset, self.device.image):
+                self._inheritance_last_locate_scrolled = scrolled
                 logger.info(f'{item.name}: visible but gray, treat as sold out')
                 return False
             if self._has_item(ITEM_IN_CD, self.device.image):
+                self._inheritance_last_locate_scrolled = scrolled
                 logger.info(f'{item.name}: reached inheritance store tail without match')
                 return False
 
             if scroll_retry.reached():
+                scrolled = True
                 self._scroll_inheritance_store_once()
                 self._wait_inheritance_scroll_settle(item.asset)
                 scroll_retry.reset()
@@ -1188,8 +1194,18 @@ class CurrentStore(FriendshipGiftMixin, UI):
         # seen only after _locate_inheritance_item swipes must never enable
         # this shortcut: that would overlook items left of the viewport.
         view_complete = False
+        self._inheritance_last_locate_scrolled = False
         for index, item in enumerate(items):
-            if not view_complete:
+            need_reset = index == 0 or (
+                not view_complete
+                and (
+                    self._inheritance_last_locate_scrolled
+                    or not INHERITANCE_STONE_STORE_CHECK.match_template_color(
+                        self.device.image, threshold=30
+                    )
+                )
+            )
+            if need_reset:
                 self._wait_purchase_cooldown_before_switch()
                 if index == 0:
                     self._goto_inheritance_stone_store(skip_first_screenshot=True)
@@ -1199,12 +1215,17 @@ class CurrentStore(FriendshipGiftMixin, UI):
             self.device.screenshot()
             view_complete = self._inheritance_store_view_complete()
             if view_complete:
+                self._inheritance_last_locate_scrolled = False
                 logger.info('Store: all purchasable inheritance items visible, keep current tab')
                 if not self._item_ready_for_purchase(item):
                     logger.info(f'{item.name}: not available in current viewport')
                     continue
-            elif not self._locate_inheritance_item(item):
-                continue
+            else:
+                # Default conservative: reset before the next item unless the
+                # real locator proves zero horizontal swipes were performed.
+                self._inheritance_last_locate_scrolled = True
+                if not self._locate_inheritance_item(item):
+                    continue
 
             result = self._purchase_item(item)
             if result.success:

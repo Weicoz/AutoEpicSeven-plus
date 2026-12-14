@@ -15,7 +15,7 @@ from module.logger import logger
 from module.ocr.ocr import Duration, OcrWhiteLetterOnComplexBackground
 from tasks.base.page import page_sanctuary
 from tasks.base.ui import UI
-from tasks.mission_reward.scheduling import should_schedule_mission_reward
+from tasks.mission_reward.scheduling import schedule_mission_reward_review
 from tasks.sanctuary.assets.assets_sanctuary import (
     ALCHEMISTS_TOWER,
     ALCHEMISTS_TOWER_CHECK,
@@ -139,7 +139,7 @@ class Sanctuary(SanctuaryMonthlyMixin, UI):
             if timeout.reached():
                 break
 
-            if self.handle_touch_to_close():
+            if self.handle_touch_to_close(interval=1):
                 timeout.reset()
                 no_action_confirm.reset()
                 continue
@@ -376,8 +376,8 @@ class Sanctuary(SanctuaryMonthlyMixin, UI):
         success = self.run_daily()
         if success and self._should_schedule_mission_reward_after_daily(
             "Flower" in getattr(self, "_daily_claim_attempts", set())
-        ) and should_schedule_mission_reward(self.config):
-            self.config.task_call("MissionReward", force_call=False)
+        ):
+            schedule_mission_reward_review(self.config, source="SanctuaryDaily")
         target = getattr(self, "_daily_delay_target", None)
         if success and target is not None:
             self.config.task_delay(target=target)

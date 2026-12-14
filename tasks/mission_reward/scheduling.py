@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from module.config import server
-from module.config.utils import get_server_last_update
+from module.config.utils import get_server_last_update, get_server_next_update
 from module.logger import logger
 from module.ocr.language import resolve_ocr_lang
 
@@ -9,6 +9,27 @@ DAILY_PLAN_PATH = "MissionReward.MissionReward.DailyPlan"
 STAMINA_MISSIONS = frozenset(("stamina_50", "stamina_100", "stamina_150"))
 CORE_MISSIONS = frozenset(("core_1", "core_2", "core_3"))
 ARENA_MISSIONS = frozenset(("arena_5", "arena_10"))
+ALL_DAILY_MISSION_KEYS = (
+    STAMINA_MISSIONS
+    | CORE_MISSIONS
+    | ARENA_MISSIONS
+    | frozenset(("login", "gacha", "flower", "hero", "equipment"))
+)
+DAILY_COALESCE_MINUTES = 4
+_COALESCE_CHAIN = (
+    "Gacha",
+    "SanctuaryDaily",
+    "Mail",
+    "Store",
+    "PetsGift",
+    "DataUpdate",
+    "Arena",
+    "Combat",
+)
+_CHEAP_DAILY_CONTRIBUTORS = {
+    "Gacha": "gacha",
+    "SanctuaryDaily": "flower",
+}
 
 
 def daily_priority_enabled(config) -> bool:
@@ -108,3 +129,112 @@ def should_schedule_mission_reward(config) -> bool:
         )
         return False
     return True
+
+
+def _parse_schedule_time(value) -> datetime | None:
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _has_due_later_daily_task(config, source: str, now: datetime) -> bool:
+    if source not in _COALESCE_CHAIN:
+        return False
+    start = _COALESCE_CHAIN.index(source) + 1
+    for task in _COALESCE_CHAIN[start:]:
+        if not config.cross_get(f"{task}.Scheduler.Enable", default=False):
+            continue
+        next_run = _parse_schedule_time(
+            config.cross_get(f"{task}.Scheduler.NextRun", default=None)
+        )
+        if next_run is not None and next_run <= now:
+            return True
+    return False
+
+
+def _complete_daily_plan(config) -> dict | None:
+    plan = _current_daily_plan(config)
+    if plan is None or not plan["rewards_claimed"]:
+        return None
+    keys = [mission["key"] for mission in plan["missions"]]
+    if len(keys) != len(ALL_DAILY_MISSION_KEYS) or set(keys) != ALL_DAILY_MISSION_KEYS:
+        return None
+    return plan
+
+
+def schedule_mission_reward_review(
+    config,
+    *,
+    source: str | None = None,
+    now: datetime | None = None,
+) -> str:
+    """Schedule MissionReward now, or coalesce short cheap-contributor reviews.
+
+    Cheap single-action contributors (Gacha, SanctuaryDaily) only add 15 points
+    each. When a complete current-day DailyPlan already exists, all remaining
+    cheap contributors combined still stay below 100 points, and at least one
+    later daily-chain task is already due now, defer MissionReward by a short
+    bounded coalescing window (strictly before server reset) instead of cutting
+    into the middle of the daily queue. Arena/Combat will pull MissionReward
+    immediately after finishing their batch, and even if all later tasks skip
+    or fail, the bounded coalescing timer still triggers MissionReward so no
+    reward chest is ever missed.
+
+    Returns:
+        str: ``"skipped"``, ``"deferred"``, or ``"called"``.
+    """
+    if not should_schedule_mission_reward(config):
+        return "skipped"
+
+    if (
+        source in _CHEAP_DAILY_CONTRIBUTORS
+        and daily_priority_enabled(config)
+        and callable(getattr(config, "cross_set", None))
+    ):
+        plan = _complete_daily_plan(config)
+        if plan is not None:
+            cheap_remaining_points = sum(
+                mission["points"]
+                for mission in plan["missions"]
+                if mission["key"] in _CHEAP_DAILY_CONTRIBUTORS.values()
+                and mission["current"] < mission["total"]
+            )
+            max_possible_points = plan["points"] + cheap_remaining_points
+            current_now = (now or datetime.now()).replace(microsecond=0)
+            update = config.cross_get(
+                "MissionReward.Scheduler.ServerUpdate",
+                default=config.Scheduler_ServerUpdate,
+            )
+            next_update = get_server_next_update(update)
+            target = (current_now + timedelta(minutes=DAILY_COALESCE_MINUTES)).replace(
+                microsecond=0
+            )
+            current_next = _parse_schedule_time(
+                config.cross_get("MissionReward.Scheduler.NextRun", default=None)
+            )
+            if (
+                max_possible_points < 100
+                and target < next_update
+                and current_next is not None
+                and current_next > current_now
+                and _has_due_later_daily_task(config, source, current_now)
+            ):
+                chosen = min(current_next, target)
+                from tasks.mission_reward.planning import mark_deferred_daily_review
+
+                mark_deferred_daily_review(config)
+                config.cross_set("MissionReward.Scheduler.NextRun", chosen)
+                logger.info(
+                    f"MissionReward: coalesce review after {source} "
+                    f"(points={plan['points']}, max_pending={max_possible_points}/100, "
+                    f"next_run={chosen})"
+                )
+                return "deferred"
+
+    config.task_call("MissionReward", force_call=False)
+    return "called"

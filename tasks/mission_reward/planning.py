@@ -229,6 +229,8 @@ class DailyBudget:
             decision = BatchDecision(min(needed, remaining, affordable))
         elif self._future_can_complete(plan, root):
             return BatchDecision(0, reason="wait")
+        elif root["contexts"][self._key].get("deferred_review"):
+            return BatchDecision(0, reason="review")
         else:
             decision = BatchDecision(min(needed, affordable), extra=True)
         self._decision = (kind, decision)
@@ -415,6 +417,30 @@ class DailyBudget:
         return spent
 
 
+def mark_deferred_daily_review(config):
+    """Record that a cheap contributor deferred its MissionReward refresh.
+
+    Normal fixed daily batches continue without interruption, while any extra
+    (over-budget) daily spending must first refresh ground-truth daily points.
+    """
+    if not daily_priority_enabled(config) or _plan(config) is None:
+        return
+    root = deepcopy(config.cross_get(DAILY_BUDGET_PATH, default={}))
+    if not isinstance(root, dict):
+        return
+    root.setdefault("version", 1)
+    if root.get("version") != 1:
+        return
+    contexts = root.setdefault("contexts", {})
+    if not isinstance(contexts, dict):
+        return
+    context = _context(config)
+    bucket = contexts.setdefault(_key(context), {**context, "executors": {}})
+    if not bucket.get("deferred_review"):
+        bucket["deferred_review"] = True
+        config.cross_set(DAILY_BUDGET_PATH, root)
+
+
 def acknowledge_daily_review(config):
     """A complete current observation releases review waits, never reservations."""
     if not daily_priority_enabled(config) or _plan(config) is None:
@@ -426,6 +452,9 @@ def acknowledge_daily_review(config):
     if bucket is None:
         return
     changed = False
+    if bucket.get("deferred_review"):
+        bucket["deferred_review"] = False
+        changed = True
     for state in bucket.get("executors", {}).values():
         if state.get("awaiting_review"):
             state["awaiting_review"] = False

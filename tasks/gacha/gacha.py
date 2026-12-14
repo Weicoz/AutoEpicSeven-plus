@@ -36,7 +36,7 @@ from tasks.gacha.result import (
     SummonResultRecorder,
     TenPullResultCollector,
 )
-from tasks.mission_reward.scheduling import should_schedule_mission_reward
+from tasks.mission_reward.scheduling import schedule_mission_reward_review
 
 
 class Gacha(SummonResultRecorder, UI):
@@ -152,8 +152,8 @@ class Gacha(SummonResultRecorder, UI):
         # then never interpret the final pool page as permission for another draw.
         awaiting_first_result = True
 
-        # Slow down screenshot interval during animation
-        self.device.screenshot_interval_set(1.0)
+        # Slow down screenshot interval during animation without lagging skip/back transitions
+        self.device.screenshot_interval_set(0.5)
         try:
             while 1:
                 self.device.screenshot()
@@ -246,6 +246,7 @@ class Gacha(SummonResultRecorder, UI):
                         self.device.click(SUMMON_RESULT_BACK)
                         self.interval_reset(SUMMON_RESULT_BACK, interval=2)
                         returning_to_gacha = True
+                        self.device.screenshot_interval_set()
                         timeout.reset()
                     continue
 
@@ -314,10 +315,7 @@ class Gacha(SummonResultRecorder, UI):
             return False
         self._handle_summon_flow()
         self._collect_golden_inheritance_full(skip_first_screenshot=True)
-        if (
-            self._should_schedule_mission_reward_after_free_summon(self._draw_free)
-            and should_schedule_mission_reward(self.config)
-        ):
-            self.config.task_call("MissionReward", force_call=False)
+        if self._should_schedule_mission_reward_after_free_summon(self._draw_free):
+            schedule_mission_reward_review(self.config, source="Gacha")
         self.config.task_delay(server_update=True)
         return True

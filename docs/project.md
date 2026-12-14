@@ -34,6 +34,10 @@
 11. 国际服子区服重置时间可选配置（`Alas.Emulator.ServerRegion`）：
    - 在配置 schema（`argument.yaml`、`args.json`、`config_generated.py`、`config_updater.py`、`template.json` 与 5 语种 i18n）新增 `Alas.Emulator.ServerRegion`（默认 `Asia` 保持 `02:00` 100% 兼容上游，支持 `Global`=`18:00`、`Europe`=`11:00`、`Asia`/`Korea`/`Japan`=`02:00`，仅对 `OVERSEA-*` 生效，`CN-Official` 恒为 `03:00` 且在 WebUI 自动隐藏）。
    - `module/config/server.py:get_server_update(package_or_server, region=...)` 与 `module/config/config.py:config_override()` 协同解析子区服重置时间并写入全部任务 `Scheduler.ServerUpdate`；`tasks/knights/shop.py` 无绑定回退路径同步透传 `Emulator_ServerRegion`；补齐离线回归单测 `tests/core/test_server_region.py`。
+12. 日常任务链路确定性提速与防重入优化（零降标、零漏领）：
+    - `MissionReward` 调度合并与 OCR 容错：新增 `schedule_mission_reward_review()`（`tasks/mission_reward/scheduling.py`）与 `DailyBudget` 延迟复核门禁（`tasks/mission_reward/planning.py`）；当日完整 `DailyPlan` 已存在、低权单项任务（`Gacha` / `SanctuaryDaily`）累加后仍严格 `< 100` 活跃且后续日常任务已到期时，将 `MissionReward` 合并到 4 分钟有界窗口（严格早于服刷新，且不后推既有更早计划），消除日常链中段 2 次无效全量切页扫描；若后续触发超额度 `extra=True` 消耗，门禁强制先回查声望页；修复 `tasks/mission_reward/daily.py` 单侧缺失括弧（如 `【每日 使用行动力!`）导致的漏行误判与 5 分钟重试循环。
+    - `Arena` 无效 OCR 短路与多轮安全缓存：`tasks/arena/npc_combat.py` 新增 `_fast_battle_times_has_signal()` 像素预检，当 `FAST_BATTLE_OFF` 隐藏计数器时直接跳过无效 0.5–2.0s OCR，切至 `FAST_BATTLE_ON` 后再做真实核验；同次连续多轮快战在剩余次数 `> 2` 时复用确认递减值（每轮仍实时检查 `FAST_BATTLE_LOCKED`，剩余 `<= 2` 或异常即强制重新实测 OCR）。
+    - 高频日常热路径去冗：`tasks/store/current.py` 在传承石商店未发生横向滑动时跳过无效的「免费商店↔传承石商店」往返切页与冷却等待；`tasks/mail/mail.py` 复用 `_mail_claim_result()` 稳定帧已读取的顶部邮件与封数，每封后续邮件减少 2 次重复 OCR 与 1 次截屏；`tasks/gacha/gacha.py` 抽卡动画采样间隔改为 `0.5s` 且点击返回后立即恢复默认采样；`tasks/sanctuary/sanctuary.py` 统一 `handle_touch_to_close(interval=1)`；`tasks/pets/pets.py` 复用入页新鲜帧避免多余首帧截屏。新增 17 项正向+对抗离线单测 [tests/core/test_daily_speed_optimizations.py](../tests/core/test_daily_speed_optimizations.py)。
 
 ## 相关文档
 
