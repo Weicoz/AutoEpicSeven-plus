@@ -1827,6 +1827,20 @@
         "value": "02:00",
         "display": "hide"
       }
+    },
+    "AutomatonTower": {
+      "TargetStage": {
+        "type": "select",
+        "value": 5,
+        "option": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      }
     }
   },
   "SanctuaryMonthly": {
@@ -1888,6 +1902,43 @@
         "value": "",
         "keepvalue": true,
         "display": "hide"
+      }
+    }
+  },
+  "HallOfTrials": {
+    "Scheduler": {
+      "Enable": {
+        "type": "checkbox",
+        "value": false,
+        "option": [
+          true,
+          false
+        ]
+      },
+      "NextRun": {
+        "type": "datetime",
+        "value": "2020-01-01 00:00:00",
+        "validate": "datetime"
+      },
+      "Command": {
+        "type": "input",
+        "value": "HallOfTrials",
+        "display": "hide"
+      },
+      "ServerUpdate": {
+        "type": "input",
+        "value": "02:00",
+        "display": "hide"
+      }
+    },
+    "HallOfTrials": {
+      "SkipIfRanked": {
+        "type": "checkbox",
+        "value": true
+      },
+      "UseAutoBattle": {
+        "type": "checkbox",
+        "value": true
       }
     }
   }

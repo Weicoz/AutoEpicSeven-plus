@@ -401,6 +401,9 @@
       "NextRun": "2020-01-01 00:00:00",
       "Command": "AutomatonTower",
       "ServerUpdate": "02:00"
+    },
+    "AutomatonTower": {
+      "TargetStage": 5
     }
   },
   "SanctuaryMonthly": {
@@ -415,6 +418,18 @@
       "Reminder": true,
       "ReminderLeadDays": 3,
       "ReminderLastSent": null
+    }
+  },
+  "HallOfTrials": {
+    "Scheduler": {
+      "Enable": false,
+      "NextRun": "2020-01-01 00:00:00",
+      "Command": "HallOfTrials",
+      "ServerUpdate": "02:00"
+    },
+    "HallOfTrials": {
+      "SkipIfRanked": true,
+      "UseAutoBattle": true
     }
   }
 }

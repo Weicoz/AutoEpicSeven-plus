@@ -113,6 +113,10 @@
     "SanctuaryMonthly": {
       "name": "Sanctuary Monthly",
       "help": "Sanctuary monthly module with independent scheduler."
+    },
+    "HallOfTrials": {
+      "name": "Task.HallOfTrials.name",
+      "help": "Task.HallOfTrials.help"
     }
   },
   "Scheduler": {
@@ -1366,6 +1370,36 @@
     "ReminderLastSent": {
       "name": "Last successful reminder",
       "help": ""
+    }
+  },
+  "AutomatonTower": {
+    "_info": {
+      "name": "Automaton Tower Settings",
+      "help": "Stage selection for new seasons, 0-skystone / reserve-safe scheduling, and next-season delay after conquest."
+    },
+    "TargetStage": {
+      "name": "Target Stage",
+      "help": "Stage to select on a new season landing screen; 0 keeps the game's current selection.",
+      "0": "Keep Current",
+      "1": "Level 1",
+      "2": "Level 2",
+      "3": "Level 3",
+      "4": "Level 4",
+      "5": "Level 5"
+    }
+  },
+  "HallOfTrials": {
+    "_info": {
+      "name": "Hall of Trials Settings",
+      "help": "Normal Mode only (0 stamina, 0 tickets); never enters Challenge Mode or confirms spending popups."
+    },
+    "SkipIfRanked": {
+      "name": "Skip If Already Ranked",
+      "help": "Skip combat and delay until the next season reset when a score/rank is already recorded."
+    },
+    "UseAutoBattle": {
+      "name": "Enable Auto Battle",
+      "help": "Keep AUTO and 2x speed active during combat with the existing preset team."
     }
   },
   "Gui": {

@@ -260,8 +260,9 @@ class SchedulerPriorityTest(unittest.TestCase):
             "Restart", "MissionReward", "Gacha", "SanctuaryDaily", "Mail", "Store", "PetsGift",
             "DataUpdate", "Arena", "Combat", "SanctuaryMonthly", "Knights", "SecretShop",
             "Pets", "CommunityAio", "LimitedActivity", "SpecialActivity",
+            "AutomatonTower", "HallOfTrials",
         ]
-        tools = ('AutomatonTower', 'BuyPenguins', 'CommunityAuth', 'DimensionalExploration',
+        tools = ('BuyPenguins', 'CommunityAuth', 'DimensionalExploration',
                  'Episode', 'EquipmentReroll')
         config = self.config(*reversed(expected), *tools)
         for next_run in (datetime(2000, 1, 1), datetime.now() + timedelta(days=1), 'invalid'):

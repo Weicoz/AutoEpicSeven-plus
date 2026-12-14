@@ -44,7 +44,8 @@
     "menu": "list",
     "page": "setting",
     "tasks": [
-      "SanctuaryMonthly"
+      "SanctuaryMonthly",
+      "HallOfTrials"
     ]
   }
 }

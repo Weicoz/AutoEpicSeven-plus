@@ -467,6 +467,35 @@ page_combat_common.link(SEASON_ENTRY, destination=page_combat_season)
 page_combat_urgent.link(COMMON_ENTRY, destination=page_combat_common)
 page_combat_urgent.link(SEASON_ENTRY, destination=page_combat_season)
 
+# Hall of Trials (overseas Chinese client). Register before Automaton Tower's
+# prepare page so the unique right-panel Hall of Trials prepare check wins over
+# the generic top-left "准备战斗" header.
+if server_.lang == "global_cn":
+    from tasks.hall_of_trials.assets.assets_hall_of_trials import (
+        HALL_OF_TRIALS_CHECK,
+        HALL_OF_TRIALS_CHOOSE_TEAM,
+        HALL_OF_TRIALS_ENTRY,
+        HALL_OF_TRIALS_PREPARE_CHECK,
+    )
+
+    page_hall_of_trials = Page(HALL_OF_TRIALS_CHECK)
+    page_hall_of_trials.link(BACK, destination=page_combat_season)
+    page_combat_season.link(
+        HALL_OF_TRIALS_ENTRY,
+        destination=page_hall_of_trials,
+        match_before_click=True,
+    )
+
+    page_hall_of_trials_prepare = Page(HALL_OF_TRIALS_PREPARE_CHECK)
+    page_hall_of_trials_prepare.link(BACK, destination=page_hall_of_trials)
+    page_hall_of_trials.link(
+        HALL_OF_TRIALS_CHOOSE_TEAM,
+        destination=page_hall_of_trials_prepare,
+    )
+else:
+    page_hall_of_trials = None
+    page_hall_of_trials_prepare = None
+
 # Automaton Tower (monthly tower, CN and overseas Chinese clients). The landing page,
 # floor list and team preparation page have different identities; keeping them
 # separate prevents a delayed floor transition from being read as a new entry.

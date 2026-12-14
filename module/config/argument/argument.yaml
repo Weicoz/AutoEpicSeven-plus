@@ -575,3 +575,12 @@ SanctuaryMonthly:
     keepvalue: true
     display: hide
     value: ""
+
+AutomatonTower:
+  TargetStage:
+    value: 5
+    option: [ 0, 1, 2, 3, 4, 5 ]
+
+HallOfTrials:
+  SkipIfRanked: true
+  UseAutoBattle: true

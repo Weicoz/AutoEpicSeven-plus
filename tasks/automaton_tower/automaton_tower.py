@@ -8,6 +8,8 @@ result or start the next floor from the wrong page.
 
 from __future__ import annotations
 
+import re
+
 import cv2
 import numpy as np
 
@@ -16,7 +18,7 @@ from module.base.timer import Timer
 from module.config import server
 from module.exception import RequestHumanTakeover
 from module.logger import logger
-from module.ocr.ocr import Digit
+from module.ocr.ocr import Digit, Ocr
 from tasks.automaton_tower.assets.assets_automaton_tower import (
     AUTOMATON_TOWER_BATTLE_START,
     AUTOMATON_TOWER_CHECK,
@@ -40,6 +42,16 @@ from tasks.automaton_tower.assets.assets_automaton_tower_settlement import (
     TOWER_CONQUERED,
     TOWER_CONQUEST_NOTICE,
 )
+from tasks.automaton_tower.assets.assets_automaton_tower_stage import (
+    OCR_TOWER_SELECTED_STAGE,
+    TOWER_STAGE_1,
+    TOWER_STAGE_2,
+    TOWER_STAGE_3,
+    TOWER_STAGE_4,
+    TOWER_STAGE_5_SELECTED,
+    TOWER_STAGE_5_UNSELECTED,
+    TOWER_STAGE_SELECT_CHECK,
+)
 from tasks.automaton_tower.entry import AutomatonTowerEntry
 from tasks.automaton_tower.policy import ProfileError
 from tasks.automaton_tower.profile_store import ProfileStore, StaminaSettings
@@ -60,6 +72,12 @@ from tasks.base.page import (
     page_combat_season,
 )
 from tasks.base.resource_bar import RESOURCE_BAR_LAYOUT_COMBAT
+from tasks.base.season_countdown import (
+    SeasonRemaining,
+    compute_next_season_reset,
+    compute_stamina_recovery_delay_minutes,
+    parse_season_remaining,
+)
 from tasks.dungeon.assets.assets_dungeon_action import AUTO_COMBAT, COMBAT_RESULT_LEAVE
 from tasks.dungeon.assets.assets_dungeon_popup import LEIF_SELECTED
 from tasks.dungeon.assets.assets_dungeon_state import (
@@ -73,6 +91,21 @@ from tasks.knights.assets.assets_knights_world_boss_entry_resources import (
 from tasks.knights.assets.assets_knights_world_boss_entry_resources import (
     WORLD_BOSS_STAMINA_CANCEL as STAMINA_CANCEL,
 )
+
+STAGE_BUTTONS = {
+    1: TOWER_STAGE_1,
+    2: TOWER_STAGE_2,
+    3: TOWER_STAGE_3,
+    4: TOWER_STAGE_4,
+    5: TOWER_STAGE_5_UNSELECTED,
+}
+STAGE_ROW_Y_RANGES = {
+    1: (175, 255),
+    2: (255, 335),
+    3: (335, 415),
+    4: (415, 495),
+    5: (495, 575),
+}
 
 
 class AutomatonTowerFloorOcr(Digit):
@@ -108,8 +141,153 @@ class AutomatonTower(AutomatonTowerEntry):
     SEASON_SETTLE_MAX_SECONDS = 1.5
     SEASON_SETTLE_DIFF_THRESHOLD = 3.0
     SEASON_SWIPE_DIFF_THRESHOLD = 5.0
+    SEASON_REMAINING_AREA = ClickButton((24, 566, 210, 612), name="TOWER_SEASON_REMAINING")
+    STAGE_SELECT_HEADER_RE = re.compile(r"第\s*([1-5])\s*阶[段段]?")
+    STAGE_SELECT_MAX_ATTEMPTS = 5
     stamina_settings = StaminaSettings()
     exit_reason: str | None = None
+    season_remaining: SeasonRemaining | None = None
+    stamina_missing: int | None = None
+
+    def _target_stage(self) -> int:
+        raw = getattr(self.config, "AutomatonTower_TargetStage", 0)
+        if type(raw) is bool:
+            return 0
+        try:
+            stage = int(raw)
+        except (TypeError, ValueError):
+            return 0
+        return stage if 1 <= stage <= 5 else 0
+
+    def _is_stage_select_page(self) -> bool:
+        return (
+            server.lang == "global_cn"
+            and not self._is_entry_overlay()
+            and self.appear(TOWER_STAGE_SELECT_CHECK, interval=0)
+        )
+
+    def _detect_selected_stage(self) -> int | None:
+        image = getattr(self.device, "image", None)
+        if image is None or not hasattr(image, "shape"):
+            return None
+
+        stage5_selected = (
+            server.lang == "global_cn"
+            and TOWER_STAGE_5_SELECTED.match_template_color(image, threshold=20)
+        )
+        if stage5_selected:
+            return 5
+
+        stage5_unselected = (
+            server.lang == "global_cn"
+            and TOWER_STAGE_5_UNSELECTED.match_template_color(image, threshold=20)
+        )
+
+        # Primary: read the central stage title ("第4阶段" / "第5阶段").
+        ocr_stage: int | None = None
+        if server.lang == "global_cn":
+            text = Ocr(
+                OCR_TOWER_SELECTED_STAGE,
+                lang=self._ocr_lang(),
+                name="AutomatonTowerSelectedStage",
+            ).ocr_single_line(image)
+            match = self.STAGE_SELECT_HEADER_RE.search(text or "")
+            if match is not None:
+                ocr_stage = int(match.group(1))
+        if ocr_stage is not None:
+            if ocr_stage == 5 and stage5_unselected:
+                return None
+            return ocr_stage
+
+        # Fallback: golden right-edge selection glow on rows 1..5.
+        highlighted = []
+        for stage, (y1, y2) in STAGE_ROW_Y_RANGES.items():
+            patch = image[y1:y2, 1220:1255]
+            if patch.size == 0:
+                continue
+            glow = ((patch[:, :, 0] > 40) & (patch[:, :, 1] > 35)).mean()
+            if glow >= 0.12:
+                highlighted.append(stage)
+        if len(highlighted) == 1:
+            if highlighted[0] == 5 and stage5_unselected:
+                return None
+            return highlighted[0]
+        return None
+
+    def _select_target_stage(self, target_stage: int, attempts: int) -> tuple[str, int]:
+        """Ensure ``target_stage`` (1..5) is selected before clicking Enter.
+
+        Returns:
+            ``("ready", attempts)`` when selected or not applicable,
+            ``("pending", attempts)`` while waiting/retrying selection,
+            ``("failed", attempts)`` when bounded retries are exhausted.
+        """
+        if target_stage not in STAGE_BUTTONS or not self._is_stage_select_page():
+            return "ready", attempts
+        selected = self._detect_selected_stage()
+        if selected == target_stage:
+            logger.info(f"Automaton Tower: stage {target_stage} selected")
+            return "ready", attempts
+        button = STAGE_BUTTONS[target_stage]
+        if self.interval_is_reached(button, interval=1):
+            if attempts >= self.STAGE_SELECT_MAX_ATTEMPTS:
+                logger.warning(
+                    f"Automaton Tower: stage {target_stage} not confirmed after "
+                    f"{attempts} attempts (last={selected}); stopping safely"
+                )
+                self.exit_reason = "stage_select_failed"
+                return "failed", attempts
+            logger.info(f"Automaton Tower: switch stage {selected} -> {target_stage}")
+            self.device.click(button)
+            self.interval_reset(button, interval=1)
+            attempts += 1
+        return "pending", attempts
+
+    def _read_season_remaining(self) -> SeasonRemaining | None:
+        image = getattr(self.device, "image", None)
+        if image is None or not hasattr(image, "shape"):
+            return None
+        try:
+            text = Ocr(
+                self.SEASON_REMAINING_AREA,
+                lang=self._ocr_lang(),
+                name="AutomatonTowerSeasonRemaining",
+            ).ocr_single_line(image)
+        except (RuntimeError, ValueError, OSError) as exc:
+            logger.warning(f"Automaton Tower: season countdown OCR error: {exc}")
+            return None
+        remaining = parse_season_remaining(text)
+        if remaining is not None:
+            self.season_remaining = remaining
+            logger.info(
+                f"Automaton Tower: season remaining {remaining.days}d {remaining.hours}h {remaining.minutes}m"
+            )
+        return remaining
+
+    def _schedule_next_run(self, *, success: bool, stamina_stop: bool) -> None:
+        task_delay = getattr(self.config, "task_delay", None)
+        if not callable(task_delay):
+            return
+        server_update = getattr(self.config, "Scheduler_ServerUpdate", "02:00")
+        if success:
+            next_reset = compute_next_season_reset(self.season_remaining, server_update)
+            logger.info(f"Automaton Tower: conquered, delay until next season reset {next_reset}")
+            task_delay(target=next_reset)
+            return
+        if stamina_stop:
+            delay_minutes = compute_stamina_recovery_delay_minutes(self.stamina_missing)
+            logger.info(
+                f"Automaton Tower: stamina insufficient (0 skystone / leaf reserve respected), "
+                f"delay {delay_minutes}m for natural recovery"
+            )
+            task_delay(minute=delay_minutes)
+            return
+        if self.exit_reason == "not_in_rotation":
+            logger.info("Automaton Tower: not in rotation, delay until next server update")
+            task_delay(server_update=True)
+            return
+        logger.info("Automaton Tower: run incomplete, delay 60m before retry")
+        task_delay(minute=60)
 
     def _unsupported(self) -> bool:
         if server.lang in ("cn", "global_cn"):
@@ -436,6 +614,7 @@ class AutomatonTower(AutomatonTowerEntry):
         # the next authoritative floor-list observation.
         floor_page_ocr = False
         stamina_logged = False
+        stage_select_attempts = 0
         while 1:
             if skip_first_screenshot:
                 skip_first_screenshot = False
@@ -483,11 +662,23 @@ class AutomatonTower(AutomatonTowerEntry):
                 if self.appear_then_click(AUTOMATON_TOWER_CHOOSE_TEAM, interval=1):
                     continue
 
-            if tower_page and self.match_template_color(
-                AUTOMATON_TOWER_ENTER, interval=1, threshold=30
-            ):
-                self.device.click(AUTOMATON_TOWER_ENTER)
-                continue
+            if tower_page:
+                if self.season_remaining is None:
+                    self._read_season_remaining()
+                target_stage = self._target_stage()
+                if target_stage > 0 and self._is_stage_select_page():
+                    stage_state, stage_select_attempts = self._select_target_stage(
+                        target_stage, stage_select_attempts
+                    )
+                    if stage_state == "failed":
+                        return False
+                    if stage_state == "pending":
+                        continue
+                if self.match_template_color(
+                    AUTOMATON_TOWER_ENTER, interval=1, threshold=30
+                ):
+                    self.device.click(AUTOMATON_TOWER_ENTER)
+                    continue
 
             if self.ui_additional() or self.handle_popup_confirm(interval=1):
                 continue
@@ -644,6 +835,8 @@ class AutomatonTower(AutomatonTowerEntry):
                         f"rough floors at this cost={stamina_before.current // stamina_before.cost}"
                     )
                     missing = stamina_before.cost - stamina_before.current
+                    if missing > 0:
+                        self.stamina_missing = missing
                     if missing > 0 and (
                         not self.stamina_settings.enabled or server.lang != "global_cn"
                         or missing > LEAF_STAMINA or refilled
@@ -723,6 +916,7 @@ class AutomatonTower(AutomatonTowerEntry):
         notice_seen = False
         while True:
             if state == "complete":
+                self._read_season_remaining()
                 logger.info("Automaton Tower: conquest confirmed")
                 return
             if deadline.reached():
@@ -874,6 +1068,8 @@ class AutomatonTower(AutomatonTowerEntry):
             self.device.screenshot()
         self.current_floor = None
         self.exit_reason = None
+        self.season_remaining = None
+        self.stamina_missing = None
         success = False
         human_takeover = False
         stamina_stop = False
@@ -910,5 +1106,6 @@ class AutomatonTower(AutomatonTowerEntry):
                     self._cancel_stamina_dialog()
                 elif not self.is_in_main(interval=0) and not self._return_to_main():
                     success = False
+                self._schedule_next_run(success=success, stamina_stop=stamina_stop)
 
         return success

@@ -41,9 +41,13 @@ ARENA_MODULES = (
 )
 AUTOMATON_TOWER_MODULES = (
     "tests.automaton_tower.test_automaton_tower",
+    "tests.automaton_tower.test_biweekly_closed_loop",
     "tests.automaton_tower.test_device_profiles",
     "tests.automaton_tower.test_device_selection",
     "tests.automaton_tower.test_stamina",
+)
+HALL_OF_TRIALS_MODULES = (
+    "tests.hall_of_trials.test_hall_of_trials",
 )
 KNIGHTS_MODULES = (
     "tests.knights.test_world_boss",
@@ -177,9 +181,10 @@ SUITES = {
            + CORE_MODULES + ACTIVITY_MODULES + COMBAT_MODULES + STORE_MODULES
            + HISTORICAL_REPLAY_MODULES + HISTORICAL_CAPTURE_MODULES + HISTORICAL_MANUAL_MODULES
            + SECRET_SHOP_MODULES + INTERACTION_MODULES + EQUIPMENT_REROLL_MODULES + ARENA_MODULES
-           + AUTOMATON_TOWER_MODULES + RUNTIME_MODULES,
+           + AUTOMATON_TOWER_MODULES + HALL_OF_TRIALS_MODULES + RUNTIME_MODULES,
     "arena": ARENA_MODULES,
     "automaton_tower": AUTOMATON_TOWER_MODULES,
+    "hall_of_trials": HALL_OF_TRIALS_MODULES,
     "equipment_reroll": EQUIPMENT_REROLL_MODULES,
     "knights": KNIGHTS_MODULES,
     "dimensional_exploration": EXPLORATION_MODULES,

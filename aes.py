@@ -57,6 +57,10 @@ class AutoEpicSeven(AzurLaneAutoScript):
         from tasks.automaton_tower.automaton_tower import AutomatonTower
         AutomatonTower(config=self.config, device=self.device, task="AutomatonTower").run()
 
+    def hall_of_trials(self):
+        from tasks.hall_of_trials.hall_of_trials import HallOfTrials
+        HallOfTrials(config=self.config, device=self.device, task="HallOfTrials").run()
+
     def buy_penguins(self):
         from tasks.sanctuary.buy_penguins import BuyPenguins
         BuyPenguins(config=self.config, device=self.device, task="BuyPenguins").run()

@@ -113,6 +113,10 @@
     "SanctuaryMonthly": {
       "name": "聖域-月常",
       "help": "獨立排程的聖域月常模組。"
+    },
+    "HallOfTrials": {
+      "name": "Task.HallOfTrials.name",
+      "help": "Task.HallOfTrials.help"
     }
   },
   "Scheduler": {
@@ -1366,6 +1370,36 @@
     "ReminderLastSent": {
       "name": "最近成功提醒紀錄",
       "help": ""
+    }
+  },
+  "AutomatonTower": {
+    "_info": {
+      "name": "歐多馬頓塔設定",
+      "help": "支援新賽季選階段、0天空石/預設0葉子安全排程與通關後自動延後至下賽季重置。"
+    },
+    "TargetStage": {
+      "name": "新賽季目標階段",
+      "help": "新賽季進入選階段頁時自動選擇的階段；0 表示維持目前選中階段。",
+      "0": "維持目前",
+      "1": "第1階段",
+      "2": "第2階段",
+      "3": "第3階段",
+      "4": "第4階段",
+      "5": "第5階段"
+    }
+  },
+  "HallOfTrials": {
+    "_info": {
+      "name": "考驗殿堂設定",
+      "help": "僅執行一般模式（0體力0門票），絕不進入挑戰模式或確認任何消費彈窗。"
+    },
+    "SkipIfRanked": {
+      "name": "本賽季已出分時跳過",
+      "help": "偵測到本賽季已有排名/分數記錄時直接延後至下賽季重置。"
+    },
+    "UseAutoBattle": {
+      "name": "戰鬥中開啟自動戰鬥",
+      "help": "使用現有預設隊伍開戰，進戰後確保開啟自動戰鬥與二倍速。"
     }
   },
   "Gui": {

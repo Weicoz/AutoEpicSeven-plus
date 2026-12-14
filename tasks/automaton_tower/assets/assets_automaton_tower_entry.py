@@ -30,6 +30,12 @@ TOWER_STAGE_CONFIRM = ButtonWrapper(
         color=(52, 61, 72),
         button=(660, 475, 835, 515),
     ),
-    global_cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/automaton_tower/entry/TOWER_STAGE_CONFIRM.png',
+        area=(475, 315, 805, 400),
+        search=(455, 295, 825, 420),
+        color=(50, 60, 71),
+        button=(660, 475, 835, 515),
+    ),
     global_en=None,
 )

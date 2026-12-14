@@ -87,7 +87,7 @@ class AutomatonTowerCaptureTests(unittest.TestCase):
                     self.assertFalse(task.run())
 
                 enter_floor.assert_called_once_with()
-                task.config.task_delay.assert_not_called()
+                task.config.task_delay.assert_called_once_with(minute=60)
                 self.assertEqual(replay.index, len(frames) - 1)
                 self.assertEqual(replay.actions, [])
 
@@ -273,7 +273,11 @@ class AutomatonTowerCaptureTests(unittest.TestCase):
                         leave.assert_not_called()
                 self.assertEqual(replay.index, len(frames) - 1)
                 self.assertEqual(replay.actions, [] if name == "conquered" else [(0, "TOWER_CONQUEST_NOTICE")])
-                task.config.task_delay.assert_not_called()
+                if completed:
+                    task.config.task_delay.assert_called_once()
+                    self.assertIn("target", task.config.task_delay.call_args.kwargs)
+                else:
+                    task.config.task_delay.assert_not_called()
 
     def test_real_screenshots_cover_activity_states(self):
         expected = {
@@ -474,11 +478,17 @@ class AutomatonTowerCaptureTests(unittest.TestCase):
         AlasGUI.initial(gui)
         self.assertIn("AutomatonTower", task_data["Tool"]["tasks"])
         self.assertNotIn("AutomatonTower", task_data["Monthly"]["tasks"])
-        for task in ('AutomatonTower', 'BuyPenguins', 'CommunityAuth', 'DimensionalExploration',
+        self.assertIn("HallOfTrials", task_data["Monthly"]["tasks"])
+        for task in ('BuyPenguins', 'CommunityAuth', 'DimensionalExploration',
                      'Episode', 'EquipmentReroll'):
             with self.subTest(task=task):
                 self.assertIn(task, gui.ALAS_MENU['Tool']['tasks'])
                 self.assertNotIn('Scheduler', gui.ALAS_ARGS[task])
+        self.assertIn('Scheduler', gui.ALAS_ARGS['AutomatonTower'])
+        self.assertIs(gui.ALAS_ARGS['AutomatonTower']['Scheduler']['Enable']['value'], False)
+        self.assertIn('TargetStage', gui.ALAS_ARGS['AutomatonTower']['AutomatonTower'])
+        self.assertIn('Scheduler', gui.ALAS_ARGS['HallOfTrials'])
+        self.assertIs(gui.ALAS_ARGS['HallOfTrials']['Scheduler']['Enable']['value'], False)
         self.assertIn('BuyPenguins', gui.ALAS_ARGS['BuyPenguins'])
         self.assertIn('Enable', gui.ALAS_ARGS['Arena']['Scheduler'])
         self.assertIn('NextRun', gui.ALAS_ARGS['SanctuaryMonthly']['Scheduler'])
@@ -744,14 +754,26 @@ class AutomatonTowerCaptureTests(unittest.TestCase):
         )
 
         cn_confirm_img = fixture_image(MANIFEST, "20261115-222002-635")
-        # Default global_cn has no TOWER_STAGE_CONFIRM asset -> safely skipped without CN fallback
+        # global_cn defines an explicit TOWER_STAGE_CONFIRM asset by default
         with ControlledClock() as clock:
             replay = TowerReplay([capture(None)], clock)
-            replay.image = cn_confirm_img.copy()
-            self.assertFalse(replay.task._has_stage_confirm_asset())
-            self.assertFalse(replay.task._is_entry_overlay())
-            self.assertFalse(replay.task._handle_tower_entry())
-            self.assertEqual(replay.actions, [])
+            self.assertTrue(replay.task._has_stage_confirm_asset())
+
+        # When a language has no explicit asset, entry.py safely skips without CN fallback
+        with (
+            ControlledClock() as clock,
+            patch.dict(TOWER_STAGE_CONFIRM.data_buttons, {"global_cn": None}),
+        ):
+            TOWER_STAGE_CONFIRM.resource_release()
+            try:
+                replay = TowerReplay([capture(None)], clock)
+                replay.image = cn_confirm_img.copy()
+                self.assertFalse(replay.task._has_stage_confirm_asset())
+                self.assertFalse(replay.task._is_entry_overlay())
+                self.assertFalse(replay.task._handle_tower_entry())
+                self.assertEqual(replay.actions, [])
+            finally:
+                TOWER_STAGE_CONFIRM.resource_release()
 
         # Once a global_cn asset is supplied, entry.py handles it automatically without lang=="cn"
         with (

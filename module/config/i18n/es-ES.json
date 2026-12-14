@@ -113,6 +113,10 @@
     "SanctuaryMonthly": {
       "name": "Santuario - Mensual",
       "help": "Módulo mensual de santuario con planificador independiente."
+    },
+    "HallOfTrials": {
+      "name": "Task.HallOfTrials.name",
+      "help": "Task.HallOfTrials.help"
     }
   },
   "Scheduler": {
@@ -1366,6 +1370,36 @@
     "ReminderLastSent": {
       "name": "Último recordatorio enviado",
       "help": ""
+    }
+  },
+  "AutomatonTower": {
+    "_info": {
+      "name": "Configuración de Torre Autómata",
+      "help": "Selección de nivel al iniciar temporada, programación sin gastos y espera al reinicio."
+    },
+    "TargetStage": {
+      "name": "Nivel objetivo",
+      "help": "Nivel a seleccionar al comenzar una nueva temporada; 0 mantiene la selección actual.",
+      "0": "Mantener actual",
+      "1": "Nivel 1",
+      "2": "Nivel 2",
+      "3": "Nivel 3",
+      "4": "Nivel 4",
+      "5": "Nivel 5"
+    }
+  },
+  "HallOfTrials": {
+    "_info": {
+      "name": "Configuración del Salón de Pruebas",
+      "help": "Solo Modo Normal (0 energía, 0 boletos); nunca entra en Modo Desafío ni confirma gastos."
+    },
+    "SkipIfRanked": {
+      "name": "Omitir si ya tiene rango",
+      "help": "Omite el combate y espera hasta el próximo reinicio si ya hay puntuación registrada."
+    },
+    "UseAutoBattle": {
+      "name": "Activar combate automático",
+      "help": "Usa el equipo predefinido y mantiene AUTO y velocidad 2x en combate."
     }
   },
   "Gui": {

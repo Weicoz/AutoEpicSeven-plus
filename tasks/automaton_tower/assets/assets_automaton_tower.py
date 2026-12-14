@@ -120,13 +120,22 @@ AUTOMATON_TOWER_ENTER = ButtonWrapper(
         color=(37, 69, 37),
         button=(1085, 630, 1245, 685),
     ),
-    global_cn=Button(
-        file='./assets/global_cn/automaton_tower/AUTOMATON_TOWER_ENTER.png',
-        area=(1090, 90, 1250, 150),
-        search=(1070, 70, 1270, 170),
-        color=(59, 37, 23),
-        button=(1030, 620, 1254, 695),
-    ),
+    global_cn=[
+        Button(
+            file='./assets/global_cn/automaton_tower/AUTOMATON_TOWER_ENTER.1.png',
+            area=(1090, 90, 1250, 150),
+            search=(1070, 70, 1270, 170),
+            color=(59, 37, 23),
+            button=(1030, 620, 1254, 695),
+        ),
+        Button(
+            file='./assets/global_cn/automaton_tower/AUTOMATON_TOWER_ENTER.2.png',
+            area=(1105, 635, 1215, 680),
+            search=(1085, 615, 1235, 700),
+            color=(37, 66, 39),
+            button=(1053, 625, 1255, 695),
+        ),
+    ],
     global_en=None,
 )
 AUTOMATON_TOWER_ENTRY = ButtonWrapper(
@@ -174,13 +183,22 @@ AUTOMATON_TOWER_LANDING_CHECK = ButtonWrapper(
         color=(71, 71, 70),
         button=(940, 88, 1030, 114),
     ),
-    global_cn=Button(
-        file='./assets/global_cn/automaton_tower/AUTOMATON_TOWER_LANDING_CHECK.png',
-        area=(1066, 289, 1218, 310),
-        search=(1046, 269, 1238, 330),
-        color=(49, 47, 47),
-        button=(1066, 289, 1218, 310),
-    ),
+    global_cn=[
+        Button(
+            file='./assets/global_cn/automaton_tower/AUTOMATON_TOWER_LANDING_CHECK.1.png',
+            area=(1066, 289, 1218, 310),
+            search=(1046, 269, 1238, 330),
+            color=(49, 47, 47),
+            button=(1066, 289, 1218, 310),
+        ),
+        Button(
+            file='./assets/global_cn/automaton_tower/AUTOMATON_TOWER_LANDING_CHECK.2.png',
+            area=(936, 82, 1028, 116),
+            search=(916, 62, 1048, 136),
+            color=(59, 56, 57),
+            button=(936, 82, 1028, 116),
+        ),
+    ],
     global_en=None,
 )
 AUTOMATON_TOWER_NEXT_FLOOR = ButtonWrapper(

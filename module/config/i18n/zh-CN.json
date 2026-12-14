@@ -113,6 +113,10 @@
     "SanctuaryMonthly": {
       "name": "圣域-月常",
       "help": "独立调度的圣域月常模块。"
+    },
+    "HallOfTrials": {
+      "name": "Task.HallOfTrials.name",
+      "help": "Task.HallOfTrials.help"
     }
   },
   "Scheduler": {
@@ -1366,6 +1370,36 @@
     "ReminderLastSent": {
       "name": "最近成功提醒记录",
       "help": ""
+    }
+  },
+  "AutomatonTower": {
+    "_info": {
+      "name": "欧多马顿塔设置",
+      "help": "支持新赛季选阶段、0天空石/默认0叶子安全排程与通关后自动延后至下赛季重置。"
+    },
+    "TargetStage": {
+      "name": "新赛季目标阶段",
+      "help": "新赛季进入选阶段页时自动选择的阶段；0 表示保持游戏当前选中阶段不变。",
+      "0": "保持当前",
+      "1": "第1阶段",
+      "2": "第2阶段",
+      "3": "第3阶段",
+      "4": "第4阶段",
+      "5": "第5阶段"
+    }
+  },
+  "HallOfTrials": {
+    "_info": {
+      "name": "考验殿堂设置",
+      "help": "仅运行一般模式（0体力0门票），绝不进入挑战模式或触发任何消费弹窗。"
+    },
+    "SkipIfRanked": {
+      "name": "本赛季已出分时跳过",
+      "help": "检测到本赛季已有排名/分数记录时直接延后至下赛季重置，避免无意义重复刷分。"
+    },
+    "UseAutoBattle": {
+      "name": "战斗中开启自动战斗",
+      "help": "使用现有预设队伍开战，进战后确保开启自动战斗与二倍速。"
     }
   },
   "Gui": {

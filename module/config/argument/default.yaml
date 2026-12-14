@@ -46,6 +46,9 @@ SpecialActivity:
 AutomatonTower:
   Scheduler:
     Enable: false
+HallOfTrials:
+  Scheduler:
+    Enable: false
 EquipmentReroll:
   Scheduler:
     Enable: false

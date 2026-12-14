@@ -258,3 +258,10 @@ class GeneratedConfig:
     SanctuaryMonthly_Reminder = True
     SanctuaryMonthly_ReminderLeadDays = 3  # 1, 3, 5, 7
     SanctuaryMonthly_ReminderLastSent = None
+
+    # Group `AutomatonTower`
+    AutomatonTower_TargetStage = 5  # 0, 1, 2, 3, 4, 5
+
+    # Group `HallOfTrials`
+    HallOfTrials_SkipIfRanked = True
+    HallOfTrials_UseAutoBattle = True

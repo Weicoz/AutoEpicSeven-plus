@@ -1,0 +1,126 @@
+"""Season countdown OCR parsing and deterministic scheduling helpers.
+
+Shared by biweekly/seasonal combat tasks (Automaton Tower, Hall of Trials).
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from module.config.utils import get_server_next_update
+
+MAX_SEASON_REMAINING_DAYS = 60
+
+_DAY_RE = re.compile(r"(\d{1,3})\s*(?:天|日|d\b)", re.IGNORECASE)
+_HOUR_RE = re.compile(r"(\d{1,3})\s*(?:小[时時]|[时時]|h(?:ours?)?\b)", re.IGNORECASE)
+_MIN_RE = re.compile(r"(\d{1,3})\s*(?:分[钟鐘]?|m(?:in(?:utes?)?)?\b)", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class SeasonRemaining:
+    days: int = 0
+    hours: int = 0
+    minutes: int = 0
+
+    @property
+    def delta(self) -> timedelta:
+        return timedelta(days=self.days, hours=self.hours, minutes=self.minutes)
+
+    @property
+    def is_day_only(self) -> bool:
+        return self.days > 0 and self.hours == 0 and self.minutes == 0
+
+
+def parse_season_remaining(text: str | None) -> SeasonRemaining | None:
+    """Parse season countdown strings such as ``剩余16天`` or ``剩余10小时``.
+
+    Rejects zero, negative, or implausibly large (>60 days) OCR readings so a
+    garbled frame can never delay a seasonal task for months.
+    """
+    if not text or not isinstance(text, str):
+        return None
+    cleaned = text.strip()
+    if not cleaned:
+        return None
+
+    day_m = _DAY_RE.search(cleaned)
+    hour_m = _HOUR_RE.search(cleaned)
+    min_m = _MIN_RE.search(cleaned)
+    if day_m is None and hour_m is None and min_m is None:
+        return None
+
+    days = int(day_m.group(1)) if day_m else 0
+    hours = int(hour_m.group(1)) if hour_m else 0
+    minutes = int(min_m.group(1)) if min_m else 0
+
+    total = timedelta(days=days, hours=hours, minutes=minutes)
+    if total <= timedelta(0) or total > timedelta(days=MAX_SEASON_REMAINING_DAYS):
+        return None
+    return SeasonRemaining(days=days, hours=hours, minutes=minutes)
+
+
+def _next_server_boundary_after(probe: datetime, server_update: str) -> datetime:
+    """Return the first daily ``server_update`` timestamp strictly after ``probe``."""
+    raw = (server_update or "02:00").strip()
+    parts = [p.strip() for p in raw.split(",") if p.strip()]
+    candidates: list[datetime] = []
+    for part in parts:
+        try:
+            hour_s, minute_s = part.split(":", 1)
+            hour, minute = int(hour_s), int(minute_s)
+        except ValueError:
+            continue
+        if not (0 <= hour <= 23 and 0 <= minute <= 59):
+            continue
+        dt = probe.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if dt <= probe:
+            dt += timedelta(days=1)
+        candidates.append(dt)
+    if not candidates:
+        fallback = get_server_next_update(server_update or "02:00")
+        while fallback <= probe:
+            fallback += timedelta(days=1)
+        return fallback
+    return min(candidates)
+
+
+def compute_next_season_reset(
+    remaining: SeasonRemaining | None,
+    server_update: str = "02:00",
+    *,
+    now: datetime | None = None,
+    buffer_minutes: int = 10,
+    fallback_hours: int = 12,
+) -> datetime:
+    """Compute a safe next-season wake-up timestamp from observed remaining time.
+
+    Epic Seven truncates multi-day countdowns to whole days (e.g. 16d 8h shows
+    ``剩余16天``). Aligning ``now + remaining.days`` forward to the next daily
+    ``server_update`` boundary lands right on the true season reset regardless
+    of whether ``now`` is before or after today's reset hour.
+    """
+    current = (now or datetime.now()).replace(microsecond=0)
+    buffer = timedelta(minutes=max(0, int(buffer_minutes)))
+    if remaining is None:
+        return (current + timedelta(hours=max(1, int(fallback_hours)))).replace(microsecond=0)
+    if remaining.is_day_only:
+        boundary = _next_server_boundary_after(current + timedelta(days=remaining.days), server_update)
+        return (boundary + buffer).replace(microsecond=0)
+    return (current + remaining.delta + buffer).replace(microsecond=0)
+
+
+def compute_stamina_recovery_delay_minutes(
+    missing_stamina: int | None,
+    *,
+    minutes_per_stamina: int = 4,
+    min_minutes: int = 30,
+    max_minutes: int = 240,
+    default_minutes: int = 60,
+) -> int:
+    """Estimate natural stamina recovery wait in minutes without spending resources."""
+    if missing_stamina is None or missing_stamina <= 0:
+        return default_minutes
+    estimated = int(missing_stamina) * int(minutes_per_stamina)
+    return max(min_minutes, min(estimated, max_minutes))

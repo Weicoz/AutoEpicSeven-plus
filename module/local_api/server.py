@@ -224,14 +224,20 @@ def _prepare_config_updates(updates: Any, args_json: dict[str, Any]) -> list[tup
     return prepared
 
 
+def _apply_prepared_updates_unlocked(selected: str, prepared: list[tuple[list[str], Any]]) -> dict[str, Any]:
+    cfg_path = _config_path(selected)
+    data = _read_config_raw(selected)
+    applied = {".".join(parts): val for parts, val in prepared}
+    for parts, val in prepared:
+        deep_set(data, keys=parts, value=val)
+    atomic_write(str(cfg_path), json_dumps(data, indent=2))
+    return applied
+
+
 def _apply_prepared_updates(selected: str, prepared: list[tuple[list[str], Any]]) -> dict[str, Any]:
     cfg_path = _config_path(selected)
     with _CONFIG_LOCK:
-        data = _read_config_raw(selected)
-        applied = {".".join(parts): val for parts, val in prepared}
-        for parts, val in prepared:
-            deep_set(data, keys=parts, value=val)
-        atomic_write(str(cfg_path), json_dumps(data, indent=2))
+        applied = _apply_prepared_updates_unlocked(selected, prepared)
     logger.info(f"[LocalAPI] Save config {cfg_path}, updated={applied}")
     return {"config": selected, "updated": applied}
 
@@ -335,12 +341,24 @@ def _resolve_tower_account(config_name: str | None) -> str:
 
 def _read_automaton_tower_settings(account: str, store: Any) -> dict[str, Any]:
     stamina = store.stamina(account)
+    raw_cfg = _read_config_raw(account)
+    raw_tower = raw_cfg.get("AutomatonTower")
+    tower_cfg: dict[str, Any] = raw_tower if isinstance(raw_tower, dict) else {}
+    raw_opts = tower_cfg.get("AutomatonTower")
+    tower_opts: dict[str, Any] = raw_opts if isinstance(raw_opts, dict) else {}
+    raw_sched = tower_cfg.get("Scheduler")
+    tower_sched: dict[str, Any] = raw_sched if isinstance(raw_sched, dict) else {}
+    raw_stage = tower_opts.get("TargetStage", 5)
+    target_stage = raw_stage if type(raw_stage) is int and 0 <= raw_stage <= 5 else 5
+    scheduler_enable = bool(tower_sched.get("Enable", False))
     return {
         "config": account,
         "stamina": {
             "enabled": stamina.enabled,
             "reserve_leaves": stamina.reserve_leaves,
         },
+        "target_stage": target_stage,
+        "scheduler_enable": scheduler_enable,
         "active_profile": store.active_id(account),
         "debug_enabled": store.debug_enabled(account),
         "profiles": [
@@ -367,14 +385,19 @@ def update_automaton_tower_settings(config_name: str | None, payload: Any) -> di
 
     if not isinstance(payload, dict):
         raise TypeError("Automaton tower settings payload must be a JSON object")
-    allowed = {"config", "stamina", "active_profile", "debug_enabled"}
+    allowed = {"config", "stamina", "active_profile", "debug_enabled", "target_stage", "scheduler_enable"}
     if unknown := set(payload) - allowed:
         raise ValueError(f"Unknown automaton tower setting key(s): {sorted(unknown)}")
     has_stamina = "stamina" in payload
     has_active = "active_profile" in payload
     has_debug = "debug_enabled" in payload
-    if not (has_stamina or has_active or has_debug):
-        raise ValueError("At least one of 'stamina', 'active_profile', or 'debug_enabled' must be provided")
+    has_stage = "target_stage" in payload
+    has_sched = "scheduler_enable" in payload
+    if not (has_stamina or has_active or has_debug or has_stage or has_sched):
+        raise ValueError(
+            "At least one of 'stamina', 'active_profile', 'debug_enabled', "
+            "'target_stage', or 'scheduler_enable' must be provided"
+        )
 
     cfg_override = payload.get("config")
     if cfg_override is not None:
@@ -418,6 +441,19 @@ def update_automaton_tower_settings(config_name: str | None, payload: Any) -> di
             raise TypeError(f"Parameter 'debug_enabled' must be a boolean, got {dbg_in!r}")
         raw_debug = dbg_in
 
+    cfg_updates: dict[str, Any] = {}
+    if has_stage:
+        stage_in = payload["target_stage"]
+        if type(stage_in) is not int or not (0 <= stage_in <= 5):
+            raise ValueError(f"Parameter 'target_stage' must be an integer in 0..5, got {stage_in!r}")
+        cfg_updates["AutomatonTower.AutomatonTower.TargetStage"] = stage_in
+    if has_sched:
+        sched_in = payload["scheduler_enable"]
+        if type(sched_in) is not bool:
+            raise TypeError(f"Parameter 'scheduler_enable' must be a boolean, got {sched_in!r}")
+        cfg_updates["AutomatonTower.Scheduler.Enable"] = sched_in
+    prepared_cfg = _prepare_config_updates(cfg_updates, _load_meta(ARGS_JSON_PATH)) if cfg_updates else []
+
     with _CONFIG_LOCK:
         updated: dict[str, Any] = {}
         if has_stamina:
@@ -434,6 +470,12 @@ def update_automaton_tower_settings(config_name: str | None, payload: Any) -> di
         if has_debug:
             store.set_debug_enabled(account, raw_debug)
             updated["debug_enabled"] = raw_debug
+        if prepared_cfg:
+            _apply_prepared_updates_unlocked(account, prepared_cfg)
+            if has_stage:
+                updated["target_stage"] = cfg_updates["AutomatonTower.AutomatonTower.TargetStage"]
+            if has_sched:
+                updated["scheduler_enable"] = cfg_updates["AutomatonTower.Scheduler.Enable"]
         snapshot = _read_automaton_tower_settings(account, store)
 
     logger.info(f"[LocalAPI] Save automaton tower settings config={account}, updated={updated}")
@@ -611,6 +653,7 @@ class _LocalApiHandler(BaseHTTPRequestHandler):
                 ("GET", "/api/v1/logs"): lambda: get_logs_data(cfg_q, int(qs.get("lines", ["50"])[0])),
                 ("PATCH", "/api/v1/config"): lambda: update_config_data((b := self._read_json_body()).get("config") or cfg_q, b.get("updates")),
                 ("POST", "/api/v1/automaton-tower/settings"): lambda: update_automaton_tower_settings(cfg_q, self._read_json_body()),
+                ("PUT", "/api/v1/automaton-tower/settings"): lambda: update_automaton_tower_settings(cfg_q, self._read_json_body()),
                 ("PATCH", "/api/v1/automaton-tower/settings"): lambda: update_automaton_tower_settings(cfg_q, self._read_json_body()),
                 ("POST", "/api/v1/run"): lambda: run_task_action((b := self._read_json_body()).get("config") or cfg_q, b.get("task", ""), require_bool(b, "replace_running", False), b.get("updates")),
                 ("POST", "/api/v1/stop"): lambda: stop_task_action((b := self._read_json_body()).get("config") or cfg_q, require_bool(b, "all", False)),
@@ -637,6 +680,9 @@ class _LocalApiHandler(BaseHTTPRequestHandler):
 
     def do_PATCH(self) -> None:
         self._dispatch("PATCH")
+
+    def do_PUT(self) -> None:
+        self._dispatch("PUT")
 
 
 class LocalApiServer:

@@ -480,20 +480,43 @@ class LocalApiTests(unittest.TestCase):
                 initial = self.client.get_tower_settings(config="e7_global")
                 self.assertEqual(initial["config"], "e7_global")
                 self.assertEqual(initial["stamina"], {"enabled": False, "reserve_leaves": 0})
+                self.assertEqual(initial["target_stage"], 5)
+                self.assertIs(initial["scheduler_enable"], False)
                 self.assertIsNone(initial["active_profile"])
                 self.assertIs(initial["debug_enabled"], False)
                 self.assertTrue(any(p["id"] == valid_profile_id for p in initial["profiles"]))
 
-                # Full update roundtrip
+                # Full update roundtrip via PUT (syncs target_stage & scheduler_enable with config schema)
                 updated = self.client.update_tower_settings(
                     config="e7_global",
                     stamina={"enabled": True, "reserve_leaves": 50},
                     active_profile=valid_profile_id,
                     debug_enabled=True,
+                    target_stage=4,
+                    scheduler_enable=True,
                 )
                 self.assertEqual(updated["stamina"], {"enabled": True, "reserve_leaves": 50})
                 self.assertEqual(updated["active_profile"], valid_profile_id)
                 self.assertIs(updated["debug_enabled"], True)
+                self.assertEqual(updated["target_stage"], 4)
+                self.assertIs(updated["scheduler_enable"], True)
+                tower_cfg = self.client.get_config(config="e7_global", task="AutomatonTower")["data"]
+                self.assertEqual(tower_cfg["AutomatonTower"]["TargetStage"], 4)
+                self.assertIs(tower_cfg["Scheduler"]["Enable"], True)
+
+                # Reset scheduler_enable & target_stage via PUT and verify HallOfTrials catalog discovery
+                reset_resp = self.client.request(
+                    "PUT",
+                    "/api/v1/automaton-tower/settings",
+                    body={"config": "e7_global", "target_stage": 5, "scheduler_enable": False},
+                )
+                self.assertEqual(reset_resp["target_stage"], 5)
+                self.assertIs(reset_resp["scheduler_enable"], False)
+                self.assertIn("HallOfTrials", get_runnable_task_names())
+                monthly_tasks = self.client.list_tasks(config="e7_global", group="Monthly")["groups"]["Monthly"]
+                hall_entry = next((t for t in monthly_tasks if t["task"] == "HallOfTrials"), None)
+                self.assertIsNotNone(hall_entry)
+                self.assertIs(hall_entry["scheduler_enabled"], False)
 
                 # Partial stamina update preserves existing enabled flag
                 partial = self.client.update_tower_settings(
@@ -520,6 +543,12 @@ class LocalApiTests(unittest.TestCase):
                     {"debug_enabled": "false"},
                     {"debug_enabled": 1},
                     {"debug_enabled": False, "stamina": {"reserve_leaves": -5}},
+                    {"target_stage": -1},
+                    {"target_stage": 6},
+                    {"target_stage": True},
+                    {"target_stage": "5"},
+                    {"scheduler_enable": 1},
+                    {"scheduler_enable": "true"},
                 )
                 for bad in invalid_payloads:
                     with self.subTest(bad=bad), self.assertRaises(LocalApiError) as bad_err:
@@ -535,8 +564,8 @@ class LocalApiTests(unittest.TestCase):
                 self.assertEqual(after_bad["active_profile"], valid_profile_id)
                 self.assertIs(after_bad["debug_enabled"], True)
 
-                # Explicit empty string config in POST/PATCH must return 400 (never fall back to default)
-                for method in ("POST", "PATCH"):
+                # Explicit empty string config in POST/PUT/PATCH must return 400 (never fall back to default)
+                for method in ("POST", "PUT", "PATCH"):
                     with self.subTest(empty_config_method=method), self.assertRaises(LocalApiError) as empty_cfg:
                         self.client.request(
                             method,

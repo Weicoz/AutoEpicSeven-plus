@@ -152,7 +152,8 @@ class TowerStaminaTests(unittest.TestCase):
                     self.assertFalse(task.run())
                 self.assertEqual(replay.actions, actions)
                 self.assertEqual(replay.index, len(frames) - 1)
-                task.config.task_delay.assert_not_called()
+                expected_delay = 60 if name == "already_open" else 76
+                task.config.task_delay.assert_called_once_with(minute=expected_delay)
                 task.handle_popup_confirm.assert_not_called()
                 task._next_floor.assert_not_called()
                 task._return_to_main.assert_not_called()

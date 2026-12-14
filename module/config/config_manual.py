@@ -9,7 +9,7 @@ class ManualConfig:
         return server.lang
 
     MANUAL_ONLY_TOOLS = frozenset({
-        'AutomatonTower', 'BuyPenguins', 'CommunityAuth', 'DimensionalExploration',
+        'BuyPenguins', 'CommunityAuth', 'DimensionalExploration',
         'Episode', 'EquipmentReroll',
     })
 
@@ -20,7 +20,7 @@ class ManualConfig:
     Restart > MissionReward > Gacha > SanctuaryDaily > Mail > Store > PetsGift
     > DataUpdate > Arena > Combat > SanctuaryMonthly > Knights
     > SecretShop > Pets > CommunityAio
-    > LimitedActivity > SpecialActivity
+    > LimitedActivity > SpecialActivity > AutomatonTower > HallOfTrials
     """
 
     """

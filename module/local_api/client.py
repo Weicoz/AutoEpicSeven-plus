@@ -199,6 +199,8 @@ class LocalApiClient:
         stamina: Any = UNSET,
         active_profile: Any = UNSET,
         debug_enabled: Any = UNSET,
+        target_stage: Any = UNSET,
+        scheduler_enable: Any = UNSET,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {}
         if config is not None:
@@ -209,7 +211,11 @@ class LocalApiClient:
             body["active_profile"] = active_profile
         if debug_enabled is not UNSET:
             body["debug_enabled"] = debug_enabled
-        return self.request("POST", "/api/v1/automaton-tower/settings", body=body)
+        if target_stage is not UNSET:
+            body["target_stage"] = target_stage
+        if scheduler_enable is not UNSET:
+            body["scheduler_enable"] = scheduler_enable
+        return self.request("PUT", "/api/v1/automaton-tower/settings", body=body)
 
     def run_task(self, task: str, *, config: str | None = None, replace_running: bool = False, updates: dict[str, Any] | None = None) -> dict[str, Any]:
         body: dict[str, Any] = {"config": config, "task": task, "replace_running": replace_running}

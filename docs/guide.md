@@ -29,6 +29,9 @@ $py = '.\.venv\Scripts\python.exe'
 & $py .\aesctl.py config set Alas.Emulator.ServerRegion=Global   # 国际服子区服（Asia/Korea/Japan=02:00, Global=18:00, Europe=11:00）
 & $py .\aesctl.py tower-config get
 & $py .\aesctl.py tower-config set --stamina-enabled true --reserve-leaves 30 --debug-enabled false
+& $py .\aesctl.py config set AutomatonTower.AutomatonTower.TargetStage=5 AutomatonTower.Scheduler.Enable=true
+& $py .\aesctl.py config set HallOfTrials.Scheduler.Enable=true HallOfTrials.HallOfTrials.SkipIfRanked=true
+& $py .\aesctl.py run HallOfTrials --replace
 & $py .\aesctl.py run Episode --replace
 & $py .\aesctl.py stop
 & $py .\aesctl.py logs --lines 50

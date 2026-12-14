@@ -100,6 +100,7 @@ Tool:
       - Episode
     AutomatonTower:
       - Scheduler
+      - AutomatonTower
 
 # ==================== Monthly ====================
 
@@ -110,3 +111,6 @@ Monthly:
     SanctuaryMonthly:
       - Scheduler
       - SanctuaryMonthly
+    HallOfTrials:
+      - Scheduler
+      - HallOfTrials
