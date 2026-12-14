@@ -115,8 +115,8 @@
       "help": "独立调度的圣域月常模块。"
     },
     "HallOfTrials": {
-      "name": "Task.HallOfTrials.name",
-      "help": "Task.HallOfTrials.help"
+      "name": "考验殿堂",
+      "help": "双周首领一般模式（0体力0门票）：自动关闭新赛季弹窗，本赛季已出分时直接延后至下赛季重置；未出分时复用预设队伍自动出分，绝不进入挑战模式或确认任何消费弹窗。"
     }
   },
   "Scheduler": {

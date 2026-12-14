@@ -52,10 +52,13 @@ from tasks.hall_of_trials.assets.assets_hall_of_trials import (
 )
 from tasks.hall_of_trials.entry import HallOfTrialsEntry
 from tasks.hall_of_trials.safety import (
+    HALL_MODAL_OCR_AREA,
     classify_hall_rank_status,
+    filter_modal_area_texts,
     inspect_hall_modal_safety,
     is_in_challenge_mode_zone,
     is_settlement_screen_text,
+    pick_modal_cancel_box,
     pick_settlement_exit_box,
 )
 
@@ -78,8 +81,9 @@ class HallOfTrials(HallOfTrialsEntry):
     SEASON_SETTLE_MAX_SECONDS = 1.5
     SEASON_SETTLE_DIFF_THRESHOLD = 3.0
     SEASON_SWIPE_DIFF_THRESHOLD = 5.0
-    MODAL_OCR_AREA = (260, 110, 1020, 620)
+    MODAL_OCR_AREA = HALL_MODAL_OCR_AREA
     RANK_READ_MAX_ATTEMPTS = 3
+    START_MAX_ATTEMPTS = 5
 
     exit_reason: str | None = None
     season_remaining: SeasonRemaining | None = None
@@ -111,7 +115,19 @@ class HallOfTrials(HallOfTrialsEntry):
         )
 
     def _is_hall_prepare_page(self) -> bool:
-        return not self._is_hall_overlay() and self.appear(HALL_OF_TRIALS_PREPARE_CHECK, interval=0)
+        return (
+            not self._is_hall_overlay()
+            and self.match_template_color(HALL_OF_TRIALS_PREPARE_CHECK, threshold=20)
+            and self.match_template_color(HALL_OF_TRIALS_BATTLE_START, threshold=30)
+        )
+
+    def _is_dimmed_hall_backdrop(self) -> bool:
+        """Detect a live Hall screen dimmed behind an unrecognized modal overlay."""
+        if self._is_hall_overlay():
+            return False
+        dimmed_prepare = self.appear(HALL_OF_TRIALS_PREPARE_CHECK, interval=0) and not self._is_hall_prepare_page()
+        dimmed_main = self.appear(HALL_OF_TRIALS_CHECK, interval=0) and not self._is_hall_main_page()
+        return dimmed_prepare or dimmed_main
 
     def _safe_click(self, button) -> bool:
         area = tuple(int(v) for v in button.button)
@@ -152,24 +168,35 @@ class HallOfTrials(HallOfTrialsEntry):
             boxes.append(((min(xs), min(ys), max(xs), max(ys)), str(item.ocr_text)))
         return boxes
 
-    def _check_and_dismiss_unsafe_popup(self) -> str | None:
-        """Intercept any spending/unequipped modal and safely cancel it.
+    def _dismiss_unsafe_modal(
+        self,
+        boxes: list[tuple[tuple[int, int, int, int], str]],
+        reason: str,
+    ) -> str:
+        logger.warning(f"Hall of Trials: intercepted unsafe modal ({reason}); cancelling safely")
+        if self.appear(POPUP_CANCEL, interval=0):
+            self.device.click(POPUP_CANCEL)
+        else:
+            cancel_box = pick_modal_cancel_box(boxes)
+            if cancel_box is not None:
+                self.device.click(ClickButton(cancel_box, name="HALL_MODAL_CANCEL"))
+        self.exit_reason = f"blocked_{reason}"
+        return reason
+
+    def _check_and_dismiss_unsafe_popup(self, *, force_modal_ocr: bool = False) -> str | None:
+        """Intercept any spending/unequipped modal (2-button or 3-button) and cancel safely.
 
         Returns the block reason (``"spending"`` / ``"unequipped"``) if an
         unsafe modal was detected, or ``None`` if no unsafe modal is visible.
         """
         has_modal_btn = self.appear(POPUP_CONFIRM, interval=0) or self.appear(POPUP_CANCEL, interval=0)
-        if not has_modal_btn:
+        if not has_modal_btn and not force_modal_ocr and not self._is_dimmed_hall_backdrop():
             return None
         boxes = self._detect_ocr_boxes(self.MODAL_OCR_AREA)
-        reason = inspect_hall_modal_safety(text for _, text in boxes)
+        reason = inspect_hall_modal_safety(filter_modal_area_texts(boxes, self.MODAL_OCR_AREA))
         if reason is None:
             return None
-        logger.warning(f"Hall of Trials: intercepted unsafe modal ({reason}); cancelling safely")
-        if self.appear(POPUP_CANCEL, interval=0):
-            self.device.click(POPUP_CANCEL)
-        self.exit_reason = f"blocked_{reason}"
-        return reason
+        return self._dismiss_unsafe_modal(boxes, reason)
 
     def _read_season_remaining(self) -> SeasonRemaining | None:
         image = getattr(self.device, "image", None)
@@ -201,21 +228,10 @@ class HallOfTrials(HallOfTrialsEntry):
         no_score_tmpl = HALL_NO_SCORE.match_template_color(image, threshold=30)
         if no_rank_tmpl or no_score_tmpl:
             return "unranked"
-        rank_text = ""
-        score_text = ""
-        try:
-            rank_text = Ocr(
-                OCR_HALL_RANK_STATUS,
-                lang=self._ocr_lang(),
-                name="HallOfTrialsRankStatus",
-            ).ocr_single_line(image)
-            score_text = Ocr(
-                OCR_HALL_SCORE_RECORD,
-                lang=self._ocr_lang(),
-                name="HallOfTrialsScoreRecord",
-            ).ocr_single_line(image)
-        except (RuntimeError, ValueError, OSError) as exc:
-            logger.warning(f"Hall of Trials: rank OCR error: {exc}")
+        rank_boxes = self._detect_ocr_boxes(OCR_HALL_RANK_STATUS.area)
+        score_boxes = self._detect_ocr_boxes(OCR_HALL_SCORE_RECORD.area)
+        rank_text = " ".join(text.strip() for _, text in rank_boxes if text and text.strip())
+        score_text = " ".join(text.strip() for _, text in score_boxes if text and text.strip())
         state = classify_hall_rank_status(
             rank_text,
             score_text,
@@ -414,13 +430,18 @@ class HallOfTrials(HallOfTrialsEntry):
     def _run_battle(self, skip_first_screenshot: bool = True) -> str:
         """Start one zero-cost Normal Mode battle and wait for settlement.
 
+        Uses immutable, non-resettable deadlines for both total battle time and
+        post-battle settlement so unresponsive buttons can never loop forever.
+
         Returns:
             ``"settled"`` when combat completed and returned to Hall main page,
             ``"blocked"`` when an unsafe spending/unequipped modal was intercepted,
-            ``"failed"`` on timeout.
+            ``"failed"`` on timeout or exhausted start retries.
         """
-        timeout = Timer(self.BATTLE_TIMEOUT_SECONDS, count=1800).start()
+        total_deadline = Timer(self.BATTLE_TIMEOUT_SECONDS, count=0).start()
+        settlement_deadline = Timer(self.SETTLEMENT_TIMEOUT_SECONDS, count=0).clear()
         start_requested = False
+        start_attempts = 0
         start_retry = Timer(6, count=0).clear()
         auto_retry = Timer(self.COMBAT_TOGGLE_INTERVAL_SECONDS, count=0).clear()
         speed_retry = Timer(self.COMBAT_TOGGLE_INTERVAL_SECONDS, count=0).clear()
@@ -434,9 +455,14 @@ class HallOfTrials(HallOfTrialsEntry):
                 skip_first_screenshot = False
                 self.device.screenshot()
 
-            if timeout.reached():
+            if total_deadline.reached():
                 logger.warning("Hall of Trials: battle timeout")
                 self.exit_reason = "battle_timeout"
+                return "failed"
+
+            if settlement_deadline.started() and settlement_deadline.reached():
+                logger.warning("Hall of Trials: settlement exit timeout")
+                self.exit_reason = "settlement_timeout"
                 return "failed"
 
             if self._is_hall_overlay():
@@ -451,28 +477,45 @@ class HallOfTrials(HallOfTrialsEntry):
                 return "settled"
 
             if self._is_hall_prepare_page():
-                if (
-                    (not start_requested or start_retry.reached())
-                    and self.match_template_color(HALL_OF_TRIALS_BATTLE_START, interval=1, threshold=30)
-                ):
+                if not start_requested or start_retry.reached():
+                    if start_attempts >= self.START_MAX_ATTEMPTS:
+                        logger.warning(
+                            f"Hall of Trials: battle start not accepted after {start_attempts} attempts"
+                        )
+                        self.exit_reason = "battle_start_failed"
+                        return "failed"
                     logger.info("Hall of Trials: start Normal Mode battle with preset team")
                     if not self._safe_click(HALL_OF_TRIALS_BATTLE_START):
                         return "blocked"
                     start_requested = True
+                    start_attempts += 1
                     start_retry.reset()
-                    timeout.reset()
                 continue
 
-            if self.appear(COMBAT_RESULT_LEAVE, interval=2):
+            if self.appear(COMBAT_RESULT_LEAVE, interval=0):
                 settlement_seen = True
-                logger.info("Hall of Trials: leave battle result")
-                self.device.click(COMBAT_RESULT_LEAVE)
-                timeout.reset()
+                if not settlement_deadline.started():
+                    settlement_deadline.start()
+                if settlement_retry.reached():
+                    if self._check_and_dismiss_unsafe_popup(force_modal_ocr=True) is not None:
+                        return "blocked"
+                    logger.info("Hall of Trials: leave battle result")
+                    self.device.click(COMBAT_RESULT_LEAVE)
+                    settlement_retry.reset()
                 continue
 
             if self.appear(COMBAT_RESULT_CLEAR, interval=0):
                 settlement_seen = True
+                if not settlement_deadline.started():
+                    settlement_deadline.start()
                 if settlement_retry.reached():
+                    modal_boxes = self._detect_ocr_boxes(self.MODAL_OCR_AREA)
+                    modal_block = inspect_hall_modal_safety(
+                        filter_modal_area_texts(modal_boxes, self.MODAL_OCR_AREA)
+                    )
+                    if modal_block is not None:
+                        self._dismiss_unsafe_modal(modal_boxes, modal_block)
+                        return "blocked"
                     boxes = self._detect_ocr_boxes()
                     exit_box = pick_settlement_exit_box(boxes)
                     if exit_box is not None:
@@ -480,7 +523,6 @@ class HallOfTrials(HallOfTrialsEntry):
                     else:
                         self.device.click(ClickButton((1060, 640, 1210, 682), name="HALL_SETTLEMENT_LEAVE"))
                     settlement_retry.reset()
-                    timeout.reset()
                 continue
 
             speed_2x = self.match_template_color(AUTOMATON_TOWER_SPEED_2X, threshold=30)
@@ -504,29 +546,28 @@ class HallOfTrials(HallOfTrialsEntry):
                         continue
                 continue
 
-            # Fallback: OCR-verified Hall of Trials grade/score settlement screen.
+            # Fallback: OCR-verified modal guard (modal region only!) + settlement exit.
             if start_requested and settlement_retry.reached():
                 boxes = self._detect_ocr_boxes()
-                texts = [text for _, text in boxes]
-                modal_block = inspect_hall_modal_safety(texts)
+                modal_texts = filter_modal_area_texts(boxes, self.MODAL_OCR_AREA)
+                modal_block = inspect_hall_modal_safety(modal_texts)
                 if modal_block is not None:
-                    logger.warning(f"Hall of Trials: unsafe dialog detected during battle ({modal_block})")
-                    if self.appear(POPUP_CANCEL, interval=0):
-                        self.device.click(POPUP_CANCEL)
-                    self.exit_reason = f"blocked_{modal_block}"
+                    self._dismiss_unsafe_modal(boxes, modal_block)
                     return "blocked"
+                texts = [text for _, text in boxes]
                 if is_settlement_screen_text(texts) or settlement_seen:
+                    if not settlement_deadline.started():
+                        settlement_deadline.start()
                     exit_box = pick_settlement_exit_box(boxes)
                     if exit_box is not None:
                         settlement_seen = True
                         logger.info("Hall of Trials: confirm battle settlement")
                         self.device.click(ClickButton(exit_box, name="HALL_SETTLEMENT_EXIT"))
                         settlement_retry.reset()
-                        timeout.reset()
                         continue
 
             if self.ui_additional() or self.handle_network_error():
-                timeout.reset()
+                continue
 
     def _return_to_main(self) -> bool:
         timeout = Timer(30, count=90).start()
@@ -572,6 +613,9 @@ class HallOfTrials(HallOfTrialsEntry):
     def run(self) -> bool:
         """Execute one idempotent seasonal Hall of Trials run."""
         if self._unsupported():
+            task_delay = getattr(self.config, "task_delay", None)
+            if callable(task_delay):
+                task_delay(server_update=True)
             return False
 
         self._ensure_app_running()

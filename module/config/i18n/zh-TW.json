@@ -115,8 +115,8 @@
       "help": "獨立排程的聖域月常模組。"
     },
     "HallOfTrials": {
-      "name": "Task.HallOfTrials.name",
-      "help": "Task.HallOfTrials.help"
+      "name": "考驗殿堂",
+      "help": "雙週首領一般模式（0體力0門票）：自動關閉新賽季彈窗，本賽季已出分時直接延後至下賽季重置；未出分時沿用預設隊伍自動出分，絕不進入挑戰模式或確認任何消費彈窗。"
     }
   },
   "Scheduler": {

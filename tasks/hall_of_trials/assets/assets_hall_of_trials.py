@@ -27,18 +27,6 @@ HALL_NO_SCORE = ButtonWrapper(
     ),
     global_en=None,
 )
-HALL_OF_TRIALS_AUTO_BATTLE = ButtonWrapper(
-    name='HALL_OF_TRIALS_AUTO_BATTLE',
-    cn=None,
-    global_cn=Button(
-        file='./assets/global_cn/hall_of_trials/HALL_OF_TRIALS_AUTO_BATTLE.png',
-        area=(618, 565, 700, 596),
-        search=(598, 545, 720, 616),
-        color=(55, 52, 53),
-        button=(625, 535, 695, 590),
-    ),
-    global_en=None,
-)
 HALL_OF_TRIALS_BATTLE_START = ButtonWrapper(
     name='HALL_OF_TRIALS_BATTLE_START',
     cn=None,

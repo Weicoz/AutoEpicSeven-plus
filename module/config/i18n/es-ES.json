@@ -115,8 +115,8 @@
       "help": "Módulo mensual de santuario con planificador independiente."
     },
     "HallOfTrials": {
-      "name": "Task.HallOfTrials.name",
-      "help": "Task.HallOfTrials.help"
+      "name": "Salón de Pruebas",
+      "help": "Modo Normal automático (0 energía, 0 boletos): cierra avisos de nueva temporada, omite hasta el próximo reinicio si ya hay puntuación o realiza una batalla con el equipo predefinido sin entrar al Modo Desafío ni confirmar gastos."
     }
   },
   "Scheduler": {

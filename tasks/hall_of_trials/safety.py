@@ -19,6 +19,12 @@ from tasks.arena.unequipped_popup import (
 
 # Forbidden bottom-right "挑战模式" button rectangle on 1280x720 main screen.
 CHALLENGE_MODE_FORBIDDEN_AREA = (700, 632, 880, 684)
+# Centered modal dialog region on 1280x720 screens (strictly excludes y >= 630 bottom bar).
+HALL_MODAL_OCR_AREA = (260, 110, 1020, 620)
+BOTTOM_BAR_MIN_Y = 630
+MODAL_CANCEL_LABELS = frozenset({"取消", "cancel", "关闭", "關閉", "close"})
+MODAL_CANCEL_MAX_CENTER_X = 580
+MODAL_CANCEL_MIN_Y = 460
 
 HALL_FORBIDDEN_SPENDING_CN = (
     "挑战模式",
@@ -52,8 +58,11 @@ UNRANKED_MARKERS = (
 )
 
 _RANKED_SCORE_RE = re.compile(
-    r"(?:\d[\d,]{2,}\s*分|\d+(?:\.\d+)?\s*%|\d[\d,]*\s*名|前\s*\d|(?:\b(?:SSS|SS|S|A\+?|B|C|D)\b))"
+    r"(?:\d[\d,]{2,}\s*分|\d+(?:\.\d+)?\s*%|\d[\d,]*\s*名|前\s*\d+(?:\.\d+)?\s*%?|"
+    r"(?:SSS\+?|SS\+?|S\+?|A\+?|B|C|D)\s*级(?:别)?|"
+    r"级(?:别)?\s*[:：]?\s*(?:SSS\+?|SS\+?|S\+?|A\+?|B|C|D)\b)"
 )
+_COUNTDOWN_NOISE_RE = re.compile(r"(?:剩[余餘]\s*\d+\s*(?:天|日|小?[时時]|分))")
 
 SETTLEMENT_CONFIRM_LABELS = frozenset({"确认", "确定", "確認", "確定", "离开", "離開", "confirm", "leave", "ok"})
 SETTLEMENT_FORBIDDEN_LABELS = frozenset({"再次挑战", "再次挑戰", "挑战模式", "挑戰模式", "retry", "challenge"})
@@ -97,6 +106,52 @@ def inspect_hall_modal_safety(texts: Iterable[str]) -> str | None:
     return None
 
 
+def filter_modal_area_texts(
+    boxes: Iterable[tuple[tuple[int, int, int, int], str]],
+    modal_area: tuple[int, int, int, int] = HALL_MODAL_OCR_AREA,
+) -> list[str]:
+    """Return OCR texts whose bounding boxes lie inside the modal dialog area.
+
+    Strictly excludes the persistent bottom bar (``y >= 630``) so dimmed
+    background controls such as '挑战模式' never trigger false spending blocks.
+    """
+    mx1, my1, mx2, my2 = modal_area
+    max_y = min(my2, BOTTOM_BAR_MIN_Y - 1)
+    result: list[str] = []
+    for box, text in boxes:
+        if not text:
+            continue
+        x1, y1, x2, y2 = box
+        cx = (x1 + x2) / 2.0
+        cy = (y1 + y2) / 2.0
+        if mx1 <= cx <= mx2 and my1 <= cy <= max_y and y2 < BOTTOM_BAR_MIN_Y:
+            result.append(str(text))
+    return result
+
+
+def pick_modal_cancel_box(
+    boxes: Iterable[tuple[tuple[int, int, int, int], str]],
+) -> tuple[int, int, int, int] | None:
+    """Locate the safe left-hand '取消' button inside a 2- or 3-button modal.
+
+    Explicitly avoids middle '确认' (~x=639) and right '不再显示' (~x=855)
+    controls as well as the bottom Challenge Mode zone.
+    """
+    candidates: list[tuple[float, tuple[int, int, int, int]]] = []
+    for box, text in boxes:
+        label = _compact(text)
+        if label not in MODAL_CANCEL_LABELS:
+            continue
+        x1, y1, x2, y2 = box
+        cx = (x1 + x2) / 2.0
+        if y1 >= MODAL_CANCEL_MIN_Y and y2 < BOTTOM_BAR_MIN_Y and cx < MODAL_CANCEL_MAX_CENTER_X and not is_in_challenge_mode_zone(box):
+            candidates.append((cx, box))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0])
+    return candidates[0][1]
+
+
 def classify_hall_rank_status(
     rank_text: str | None,
     score_text: str | None = None,
@@ -123,7 +178,8 @@ def classify_hall_rank_status(
     if any(marker in compact or marker in lower for marker in UNRANKED_MARKERS):
         return "unranked"
 
-    if _RANKED_SCORE_RE.search(combined):
+    sanitized = _COUNTDOWN_NOISE_RE.sub("", combined)
+    if _RANKED_SCORE_RE.search(sanitized):
         return "ranked"
 
     return "unknown"
@@ -144,11 +200,11 @@ def pick_settlement_exit_box(
 ) -> tuple[int, int, int, int] | None:
     """Choose a safe Confirm/Leave button box from OCR detections on settlement.
 
-    Refuses to select any box if forbidden spending text is present anywhere
-    in the detections, and never clicks Retry/Challenge Mode buttons.
+    Refuses to select any box if forbidden spending text is present inside the
+    modal region, and never clicks Retry/Challenge Mode buttons.
     """
     items = list(boxes)
-    if inspect_hall_modal_safety(text for _, text in items) is not None:
+    if inspect_hall_modal_safety(filter_modal_area_texts(items)) is not None:
         return None
     for box, text in items:
         label = _compact(text)

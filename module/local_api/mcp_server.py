@@ -40,7 +40,7 @@ _TOOL_SPECS: tuple[tuple[str, str, dict[str, dict[str, Any]], tuple[str, ...]], 
     ("aes_upstream", "Check upstream Rea1-ms/AutoEpicSeven commits, activity scripts, calendar, and conflicts.", {
         "fetch": {"type": "boolean", "default": True},
     }, ()),
-    ("aes_tower_config", "Read or update Automaton Tower standalone settings (stamina, active_profile, debug_enabled) and list profiles.", {
+    ("aes_tower_config", "Read or update Automaton Tower settings (stamina, active_profile, debug_enabled, target_stage, scheduler_enable) and list profiles.", {
         "config": _CFG,
         "stamina": {
             "type": "object",
@@ -58,6 +58,16 @@ _TOOL_SPECS: tuple[tuple[str, str, dict[str, dict[str, Any]], tuple[str, ...]], 
         "debug_enabled": {
             "type": "boolean",
             "description": "Optional toggle for Automaton Tower debug captures.",
+        },
+        "target_stage": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "description": "Optional new-season target stage (0=keep current, 1..5).",
+        },
+        "scheduler_enable": {
+            "type": "boolean",
+            "description": "Optional toggle for AutomatonTower.Scheduler.Enable.",
         },
     }, ()),
 )
@@ -81,20 +91,29 @@ def _parse_lines(args: dict[str, Any]) -> int:
 
 
 def _call_tower_config(client: LocalApiClient, args: dict[str, Any]) -> dict[str, Any]:
-    if unknown := set(args) - {"config", "stamina", "active_profile", "debug_enabled"}:
+    allowed = {"config", "stamina", "active_profile", "debug_enabled", "target_stage", "scheduler_enable"}
+    if unknown := set(args) - allowed:
         raise ValueError(f"Unknown aes_tower_config parameter(s): {sorted(unknown)}")
     has_stamina = "stamina" in args
     has_active = "active_profile" in args
     has_debug = "debug_enabled" in args
-    if not (has_stamina or has_active or has_debug):
+    has_stage = "target_stage" in args
+    has_sched = "scheduler_enable" in args
+    if not (has_stamina or has_active or has_debug or has_stage or has_sched):
         return client.get_tower_settings(args.get("config"))
     if has_debug and type(args["debug_enabled"]) is not bool:
         raise TypeError(f"Parameter 'debug_enabled' must be a boolean, got {args['debug_enabled']!r}")
+    if has_stage and (type(args["target_stage"]) is not int or not (0 <= args["target_stage"] <= 5)):
+        raise ValueError(f"Parameter 'target_stage' must be an integer in 0..5, got {args['target_stage']!r}")
+    if has_sched and type(args["scheduler_enable"]) is not bool:
+        raise TypeError(f"Parameter 'scheduler_enable' must be a boolean, got {args['scheduler_enable']!r}")
     return client.update_tower_settings(
         config=args.get("config"),
         stamina=args["stamina"] if has_stamina else UNSET,
         active_profile=args["active_profile"] if has_active else UNSET,
         debug_enabled=args["debug_enabled"] if has_debug else UNSET,
+        target_stage=args["target_stage"] if has_stage else UNSET,
+        scheduler_enable=args["scheduler_enable"] if has_sched else UNSET,
     )
 
 

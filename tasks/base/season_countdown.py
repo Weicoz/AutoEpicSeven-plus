@@ -32,6 +32,10 @@ class SeasonRemaining:
     def is_day_only(self) -> bool:
         return self.days > 0 and self.hours == 0 and self.minutes == 0
 
+    @property
+    def is_hour_only(self) -> bool:
+        return self.days == 0 and self.hours > 0 and self.minutes == 0
+
 
 def parse_season_remaining(text: str | None) -> SeasonRemaining | None:
     """Parse season countdown strings such as ``剩余16天`` or ``剩余10小时``.
@@ -108,6 +112,15 @@ def compute_next_season_reset(
     if remaining.is_day_only:
         boundary = _next_server_boundary_after(current + timedelta(days=remaining.days), server_update)
         return (boundary + buffer).replace(microsecond=0)
+    if remaining.is_hour_only:
+        # Whole-hour countdowns (e.g. "剩余10小时") truncate minutes (10h00m..10h59m).
+        # Align to the server reset boundary if it falls inside that 1-hour window;
+        # otherwise use the +1h upper-bound ceiling so we never wake up early.
+        probe = current + timedelta(hours=remaining.hours)
+        ceiling = probe + timedelta(hours=1)
+        boundary = _next_server_boundary_after(probe, server_update)
+        anchor = min(boundary, ceiling)
+        return (anchor + buffer).replace(microsecond=0)
     return (current + remaining.delta + buffer).replace(microsecond=0)
 
 

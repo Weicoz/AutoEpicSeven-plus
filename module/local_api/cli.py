@@ -29,6 +29,8 @@ def _extract_tower_updates(args: argparse.Namespace) -> dict[str, Any]:
     stamina: dict[str, Any] = {}
     active_profile: Any = UNSET
     debug_enabled: Any = UNSET
+    target_stage: Any = UNSET
+    scheduler_enable: Any = UNSET
 
     if args.pairs:
         for key, val in parse_kv_pairs(args.pairs).items():
@@ -40,10 +42,15 @@ def _extract_tower_updates(args: argparse.Namespace) -> dict[str, Any]:
                 active_profile = val
             elif key == "debug_enabled":
                 debug_enabled = val
+            elif key == "target_stage":
+                target_stage = val
+            elif key == "scheduler_enable":
+                scheduler_enable = val
             else:
                 raise ValueError(
                     f"Unknown tower-config key {key!r}; allowed: "
-                    "stamina.enabled, stamina.reserve_leaves, active_profile, debug_enabled"
+                    "stamina.enabled, stamina.reserve_leaves, active_profile, "
+                    "debug_enabled, target_stage, scheduler_enable"
                 )
 
     if args.stamina_enabled is not None:
@@ -58,13 +65,25 @@ def _extract_tower_updates(args: argparse.Namespace) -> dict[str, Any]:
         active_profile = None if args.active_profile.strip().lower() in ("none", "null") else args.active_profile
     if args.debug_enabled is not None:
         debug_enabled = _parse_bool_flag(args.debug_enabled, "--debug-enabled")
+    if args.target_stage is not None:
+        target_stage = args.target_stage
+    if args.scheduler_enable is not None:
+        scheduler_enable = _parse_bool_flag(args.scheduler_enable, "--scheduler-enable")
 
-    if not stamina and active_profile is UNSET and debug_enabled is UNSET:
+    if (
+        not stamina
+        and active_profile is UNSET
+        and debug_enabled is UNSET
+        and target_stage is UNSET
+        and scheduler_enable is UNSET
+    ):
         raise ValueError("tower-config set requires at least one setting flag or key=value pair")
     return {
         "stamina": stamina if stamina else UNSET,
         "active_profile": active_profile,
         "debug_enabled": debug_enabled,
+        "target_stage": target_stage,
+        "scheduler_enable": scheduler_enable,
     }
 
 
@@ -95,7 +114,16 @@ def build_parser() -> argparse.ArgumentParser:
     tcfg_set.add_argument("--active-profile", help="Active device profile id (e.g. builtin:default or null)")
     tcfg_set.add_argument("--clear-active-profile", action="store_true", help="Clear active device profile")
     tcfg_set.add_argument("--debug-enabled", help="Enable/disable tower debug captures (true/false)")
-    tcfg_set.add_argument("pairs", nargs="*", help="Optional key=value pairs (stamina.enabled, stamina.reserve_leaves, active_profile, debug_enabled)")
+    tcfg_set.add_argument("--target-stage", type=int, help="Target stage for new season (0=keep current, 1-5)")
+    tcfg_set.add_argument("--scheduler-enable", help="Enable/disable AutomatonTower scheduler (true/false)")
+    tcfg_set.add_argument(
+        "pairs",
+        nargs="*",
+        help=(
+            "Optional key=value pairs (stamina.enabled, stamina.reserve_leaves, "
+            "active_profile, debug_enabled, target_stage, scheduler_enable)"
+        ),
+    )
 
     p_run = sub.add_parser("run", help="Run scheduler ('alas') or a single task/tool")
     p_run.add_argument("task")

@@ -115,8 +115,8 @@
       "help": "Sanctuary monthly module with independent scheduler."
     },
     "HallOfTrials": {
-      "name": "Task.HallOfTrials.name",
-      "help": "Task.HallOfTrials.help"
+      "name": "Hall of Trials",
+      "help": "Biweekly Normal Mode automation (0 stamina, 0 tickets): closes new-season popups, skips until next season reset when already ranked, or runs once with the preset team without ever entering Challenge Mode or confirming spending dialogs."
     }
   },
   "Scheduler": {

@@ -95,11 +95,26 @@ class SeasonCountdownTests(unittest.TestCase):
         )
         self.assertEqual(target_after, datetime(2026, 12, 31, 18, 10, 0))
 
-        # Sub-day remaining ("剩余10小时") -> exact delta + buffer
-        target_hours = compute_next_season_reset(
+        # Pure-hour countdown ("剩余10小时"):
+        # Case 1: server_update ("18:00") falls inside [now+10h (17:20), now+11h (18:20)] -> align to 18:10!
+        now_near_boundary = datetime(2026, 12, 14, 7, 20, 0)
+        target_hour_aligned = compute_next_season_reset(
+            SeasonRemaining(hours=10), "18:00", now=now_near_boundary, buffer_minutes=10
+        )
+        self.assertEqual(target_hour_aligned, datetime(2026, 12, 14, 18, 10, 0))
+
+        # Case 2: server_update ("02:00") outside [now+10h (20:00), now+11h (21:00)] -> +1h ceiling + buffer (21:10),
+        # never waking up 49 minutes early if real remaining is 10h59m!
+        target_hours_ceiling = compute_next_season_reset(
             SeasonRemaining(hours=10), "02:00", now=now_before, buffer_minutes=10
         )
-        self.assertEqual(target_hours, datetime(2026, 12, 14, 20, 10, 0))
+        self.assertEqual(target_hours_ceiling, datetime(2026, 12, 14, 21, 10, 0))
+
+        # Case 3: explicit minutes ("剩余10小时30分钟") -> exact delta + buffer
+        target_hours_mins = compute_next_season_reset(
+            SeasonRemaining(hours=10, minutes=30), "02:00", now=now_before, buffer_minutes=10
+        )
+        self.assertEqual(target_hours_mins, datetime(2026, 12, 14, 20, 40, 0))
 
         # Fallback when OCR fails
         target_fallback = compute_next_season_reset(None, "02:00", now=now_before, fallback_hours=12)
@@ -282,6 +297,17 @@ class AutomatonTowerBiweeklyClosedLoopTests(unittest.TestCase):
             task.config.task_delay.reset_mock()
             task.exit_reason = "not_in_rotation"
             task._schedule_next_run(success=False, stamina_stop=False)
+            task.config.task_delay.assert_called_once_with(server_update=True)
+
+    def test_unsupported_language_delays_to_server_update(self) -> None:
+        with ControlledClock() as clock:
+            replay = TowerReplay([capture(None)], clock)
+            task = replay.task
+            server.set_lang("global_en")
+            try:
+                self.assertFalse(task.run())
+            finally:
+                server.set_lang("global_cn")
             task.config.task_delay.assert_called_once_with(server_update=True)
 
 

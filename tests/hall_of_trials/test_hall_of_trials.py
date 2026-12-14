@@ -7,10 +7,11 @@ import subprocess
 import sys
 import unittest
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 from module.base.base import ModuleBase
 from module.config import server
@@ -21,10 +22,10 @@ from tasks.base.assets.assets_base_popup import POPUP_CANCEL, POPUP_CONFIRM
 from tasks.base.season_countdown import SeasonRemaining, parse_season_remaining
 from tasks.dungeon.assets.assets_dungeon_action import AUTO_COMBAT, COMBAT_RESULT_LEAVE
 from tasks.dungeon.assets.assets_dungeon_configs_combat_entry import SEASON_CHECK
+from tasks.dungeon.assets.assets_dungeon_state import COMBAT_RESULT_CLEAR
 from tasks.hall_of_trials.assets.assets_hall_of_trials import (
     HALL_NO_RANK,
     HALL_NO_SCORE,
-    HALL_OF_TRIALS_AUTO_BATTLE,
     HALL_OF_TRIALS_BATTLE_START,
     HALL_OF_TRIALS_CHECK,
     HALL_OF_TRIALS_CHOOSE_TEAM,
@@ -32,17 +33,17 @@ from tasks.hall_of_trials.assets.assets_hall_of_trials import (
     HALL_OF_TRIALS_PREPARE_CHECK,
     HALL_REWARDS_POPUP,
     HALL_SEASON_START_POPUP,
-    OCR_HALL_RANK_STATUS,
-    OCR_HALL_SCORE_RECORD,
     OCR_HALL_SEASON_REMAINING,
 )
 from tasks.hall_of_trials.hall_of_trials import HallOfTrials
 from tasks.hall_of_trials.safety import (
     CHALLENGE_MODE_FORBIDDEN_AREA,
     classify_hall_rank_status,
+    filter_modal_area_texts,
     inspect_hall_modal_safety,
     is_in_challenge_mode_zone,
     is_settlement_screen_text,
+    pick_modal_cancel_box,
     pick_settlement_exit_box,
 )
 from tests.support.interaction import InteractionReplay, scene
@@ -99,9 +100,64 @@ def _hall_prepare_canvas() -> np.ndarray:
     return _compose(
         "assets/global_cn/hall_of_trials/HALL_OF_TRIALS_PREPARE_CHECK.png",
         "assets/global_cn/hall_of_trials/HALL_OF_TRIALS_BATTLE_START.png",
-        "assets/global_cn/hall_of_trials/HALL_OF_TRIALS_AUTO_BATTLE.png",
         "assets/global_cn/automaton_tower/AUTOMATON_TOWER_PREPARE_CHECK.png",
     )
+
+
+def _cjk_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    for candidate in (
+        "msyh.ttc",
+        "simhei.ttf",
+        "simsun.ttc",
+        "C:/Windows/Fonts/msyh.ttc",
+        "C:/Windows/Fonts/simhei.ttf",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    ):
+        try:
+            return ImageFont.truetype(candidate, size=size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+def _dimmed_prepare_with_3btn_unequipped_modal() -> np.ndarray:
+    """Dimmed prepare backdrop overlaid with a realistic 3-button unequipped modal."""
+    bg = (_hall_prepare_canvas().astype(np.float32) * 0.45).astype(np.uint8)
+    pil = Image.fromarray(bg, mode="RGB")
+    draw = ImageDraw.Draw(pil)
+    # Centered modal card inside (260, 110, 1020, 620)
+    draw.rectangle((310, 160, 970, 595), fill=(36, 42, 54), outline=(140, 150, 170), width=2)
+    draw.text((430, 250), "队伍中有未佩戴装备的英雄，是否继续？", fill=(240, 240, 240), font=_cjk_font(24))
+    # Authentic E7 3-button layout: left 取消 (425, 555), middle 确认 (639, 556), right 不再显示 (855, 556)
+    for box, fill, label, tx in (
+        ((355, 530, 495, 580), (95, 95, 105), "取消", 400),
+        ((569, 531, 709, 581), (62, 128, 72), "确认", 614),
+        ((775, 531, 935, 581), (70, 95, 130), "不再显示", 806),
+    ):
+        draw.rectangle(box, fill=fill, outline=(200, 200, 200), width=1)
+        draw.text((tx, 542), label, fill=(255, 255, 255), font=_cjk_font(24))
+    return np.array(pil)
+
+
+def _dimmed_main_fade_in_with_bottom_challenge() -> np.ndarray:
+    """0.55x dimmed main screen with persistent bottom-bar '挑战模式' label."""
+    bg = (_hall_main_ranked_canvas().astype(np.float32) * 0.55).astype(np.uint8)
+    pil = Image.fromarray(bg, mode="RGB")
+    draw = ImageDraw.Draw(pil)
+    draw.rectangle((708, 636, 868, 682), fill=(52, 62, 78))
+    draw.text((739, 647), "挑战模式", fill=(210, 215, 225), font=_cjk_font(24))
+    return np.array(pil)
+
+
+def _ranked_multiline_canvas() -> np.ndarray:
+    """Main screen with a realistic 2-line ranked status inside OCR_HALL_RANK_STATUS."""
+    bg = _hall_main_ranked_canvas()
+    pil = Image.fromarray(bg, mode="RGB")
+    draw = ImageDraw.Draw(pil)
+    draw.rectangle((1020, 130, 1230, 220), fill=(24, 20, 22))
+    draw.text((1045, 138), "12,345名", fill=(245, 240, 230), font=_cjk_font(26))
+    draw.text((1035, 178), "1,234,567分", fill=(245, 220, 150), font=_cjk_font(26))
+    return np.array(pil)
 
 
 def _rewards_popup_canvas() -> np.ndarray:
@@ -154,9 +210,32 @@ class HallOfTrialsSafetyAndRulesTests(unittest.TestCase):
         self.assertEqual(classify_hall_rank_status("", "", no_rank_template=True), "unranked")
         self.assertEqual(classify_hall_rank_status("前35%", "1,250,000分"), "ranked")
         self.assertEqual(classify_hall_rank_status("12,345名", ""), "ranked")
-        self.assertEqual(classify_hall_rank_status("A+", "520,000分"), "ranked")
+        self.assertEqual(classify_hall_rank_status("A+级", "520,000分"), "ranked")
+        self.assertEqual(classify_hall_rank_status("达成级别: S", ""), "ranked")
         self.assertEqual(classify_hall_rank_status("", ""), "unknown")
         self.assertEqual(classify_hall_rank_status("加载中"), "unknown")
+        # Tail-letter noise must NEVER be misclassified as ranked.
+        for noisy in ("剩余16天S", "剩余16天 S", "16天 A", "Rank D", "S"):
+            with self.subTest(noisy=noisy):
+                self.assertEqual(classify_hall_rank_status(noisy, ""), "unknown")
+
+        # Modal area filter strictly excludes persistent y >= 630 bottom bar.
+        filtered = filter_modal_area_texts([
+            ((739, 647, 828, 675), "挑战模式"),
+            ((500, 260, 820, 295), "正常提示"),
+        ])
+        self.assertEqual(filtered, ["正常提示"])
+        self.assertIsNone(inspect_hall_modal_safety(filtered))
+
+        # 3-button cancel picker selects left 取消, never middle 确认 or right 不再显示.
+        self.assertEqual(
+            pick_modal_cancel_box([
+                ((380, 540, 470, 572), "取消"),
+                ((604, 540, 674, 572), "确认"),
+                ((805, 540, 905, 572), "不再显示"),
+            ]),
+            (380, 540, 470, 572),
+        )
 
         self.assertEqual(inspect_hall_modal_safety(["消耗天空石购买入场券"]), "spending")
         self.assertEqual(inspect_hall_modal_safety(["确定进入挑战模式吗？"]), "spending")
@@ -268,19 +347,40 @@ page.Page.clear_connection()
         self.assertTrue(HALL_REWARDS_POPUP.match_template_color(rewards, threshold=30))
         self.assertTrue(HALL_OF_TRIALS_PREPARE_CHECK.match_template_color(prepare, threshold=30))
         self.assertTrue(HALL_OF_TRIALS_BATTLE_START.match_template_color(prepare, threshold=30))
-        self.assertTrue(HALL_OF_TRIALS_AUTO_BATTLE.match_template_color(prepare, threshold=30))
 
         self.assertEqual(
             parse_season_remaining(Ocr(OCR_HALL_SEASON_REMAINING, lang="cn").ocr_single_line(main_unranked)),
             SeasonRemaining(days=16),
         )
-        rank_ocr = Ocr(OCR_HALL_RANK_STATUS, lang="cn").ocr_single_line(
-            _compose("assets/global_cn/hall_of_trials/OCR_HALL_RANK_STATUS.png")
+
+    def test_all_five_i18n_files_have_hall_of_trials_task_translations(self) -> None:
+        for locale in ("zh-CN", "zh-TW", "en-US", "ja-JP", "es-ES"):
+            with self.subTest(locale=locale):
+                path = Path(ROOT) / "module" / "config" / "i18n" / f"{locale}.json"
+                raw_text = path.read_text(encoding="utf-8")
+                self.assertNotIn("Task.HallOfTrials", raw_text)
+                data = json.loads(raw_text)
+                task_entry = data["Task"]["HallOfTrials"]
+                self.assertTrue(task_entry["name"].strip())
+                self.assertTrue(task_entry["help"].strip())
+
+    def test_multiline_rank_ocr_reads_unranked_and_ranked_without_single_line_garble(self) -> None:
+        unranked_ocr_canvas = _compose(
+            "assets/global_cn/hall_of_trials/OCR_HALL_RANK_STATUS.png",
+            "assets/global_cn/hall_of_trials/OCR_HALL_SCORE_RECORD.png",
         )
-        score_ocr = Ocr(OCR_HALL_SCORE_RECORD, lang="cn").ocr_single_line(
-            _compose("assets/global_cn/hall_of_trials/OCR_HALL_SCORE_RECORD.png")
-        )
-        self.assertEqual(classify_hall_rank_status(rank_ocr, score_ocr), "unranked")
+        ranked_ocr_canvas = _ranked_multiline_canvas()
+        with ControlledClock() as clock:
+            replay_u = HallReplay([(unranked_ocr_canvas, 0.5)], clock)
+            # Bypass template shortcuts to test multi-line detect_and_ocr directly!
+            with (
+                patch.object(HALL_NO_RANK, "match_template_color", return_value=False),
+                patch.object(HALL_NO_SCORE, "match_template_color", return_value=False),
+            ):
+                self.assertEqual(replay_u.task._detect_rank_state(), "unranked")
+
+            replay_r = HallReplay([(ranked_ocr_canvas, 0.5)], clock)
+            self.assertEqual(replay_r.task._detect_rank_state(), "ranked")
 
 
 class HallOfTrialsStateMachineTests(unittest.TestCase):
@@ -456,6 +556,119 @@ class HallOfTrialsStateMachineTests(unittest.TestCase):
             self.assertFalse(replay.task.run())
             self.assertEqual(replay.task.exit_reason, "not_in_rotation")
             replay.task.config.task_delay.assert_called_once_with(server_update=True)
+
+    def test_unsupported_language_delays_to_server_update(self) -> None:
+        for lang in ("cn", "global_en"):
+            with self.subTest(lang=lang), ControlledClock() as clock:
+                replay = HallReplay([(np.zeros((720, 1280, 3), dtype=np.uint8), 0.5)], clock)
+                server.set_lang(lang)
+                try:
+                    self.assertFalse(replay.task.run())
+                finally:
+                    server.set_lang("global_cn")
+                replay.task.config.task_delay.assert_called_once_with(server_update=True)
+
+    def test_dimmed_prepare_with_real_3_button_unequipped_modal_intercepted_without_deadlock(self) -> None:
+        modal_frame = _dimmed_prepare_with_3btn_unequipped_modal()
+        frames = [
+            (_hall_prepare_canvas(), 0.5),
+            (modal_frame, 0.5),
+        ]
+        with ControlledClock() as clock:
+            replay = HallReplay(frames, clock)
+            task = replay.task
+            # Step 0: live prepare -> clicks BATTLE_START.
+            # Step 1: dimmed prepare (0.45x) + real 3-button unequipped modal (NO OCR mock, NO POPUP_CANCEL mock!).
+            self.assertFalse(task.run())
+            self.assertEqual(task.exit_reason, "blocked_unequipped")
+            self.assertFalse(task._is_hall_prepare_page())
+            self.assertTrue(task._is_dimmed_hall_backdrop())
+            action_names = [name for _, name in replay.actions]
+            self.assertEqual(action_names, ["HALL_OF_TRIALS_BATTLE_START", "HALL_MODAL_CANCEL"])
+            cancel_area = next(area for _, name, area in replay.click_areas if name == "HALL_MODAL_CANCEL")
+            cx = (cancel_area[0] + cancel_area[2]) / 2.0
+            self.assertLess(cx, 580)
+            task.config.task_delay.assert_called_once_with(server_update=True)
+
+    def test_dimmed_main_fade_in_with_bottom_challenge_mode_does_not_false_block(self) -> None:
+        fade_in = _dimmed_main_fade_in_with_bottom_challenge()
+        frames = [
+            (_hall_prepare_canvas(), 0.5),
+            (fade_in, 2.5),  # real OCR reads bottom '挑战模式' at y=647..675 -> MUST NOT block!
+            (_hall_main_ranked_canvas(), 0.5),
+        ]
+        with ControlledClock() as clock:
+            replay = HallReplay(frames, clock)
+            task = replay.task
+            with patch.object(task, "_detect_rank_state", return_value="ranked"):
+                self.assertTrue(task.run())
+            self.assertIsNone(task.exit_reason)
+            self.assertEqual(replay.actions, [(0, "HALL_OF_TRIALS_BATTLE_START")])
+
+    def test_combat_result_clear_blocks_spending_modal_before_fallback_click(self) -> None:
+        blank = np.zeros((720, 1280, 3), dtype=np.uint8)
+        frames = [
+            (_hall_prepare_canvas(), 0.5),
+            (blank, 2.5),
+        ]
+        with ControlledClock() as clock:
+            replay = HallReplay(frames, clock)
+            task = replay.task
+            orig_appear = task.appear
+
+            def _appear_clear(button, interval=0, **kwargs):
+                if replay.index == 1 and button is COMBAT_RESULT_CLEAR:
+                    return True
+                return orig_appear(button, interval=interval, **kwargs)
+
+            task.appear = _appear_clear
+            with patch.object(
+                task,
+                "_detect_ocr_boxes",
+                return_value=[
+                    ((360, 260, 880, 310), "消耗天空石购买入场券"),
+                    ((390, 540, 470, 572), "取消"),
+                ],
+            ):
+                self.assertFalse(task.run())
+
+            self.assertEqual(task.exit_reason, "blocked_spending")
+            action_names = [name for _, name in replay.actions]
+            self.assertIn("HALL_MODAL_CANCEL", action_names)
+            self.assertNotIn("HALL_SETTLEMENT_LEAVE", action_names)
+            self.assertNotIn("HALL_SETTLEMENT_CONFIRM", action_names)
+
+    def test_settlement_and_start_deadlines_are_non_resettable(self) -> None:
+        blank = np.zeros((720, 1280, 3), dtype=np.uint8)
+        # 1. Stuck COMBAT_RESULT_LEAVE must hit SETTLEMENT_TIMEOUT_SECONDS instead of resetting forever.
+        for marker in (COMBAT_RESULT_LEAVE, COMBAT_RESULT_CLEAR):
+            with self.subTest(stuck_marker=marker.name), ControlledClock() as clock:
+                frames = [(_hall_prepare_canvas(), 0.5)] + [(blank, 5.0) for _ in range(12)]
+                replay = HallReplay(frames, clock)
+                task = replay.task
+                orig_appear = task.appear
+
+                def _appear_stuck(button, interval=0, _r=replay, _o=orig_appear, _m=marker, **kwargs):
+                    if _r.index >= 1 and button is _m:
+                        return True
+                    return _o(button, interval=interval, **kwargs)
+
+                task.appear = _appear_stuck
+                with patch.object(task, "_detect_ocr_boxes", return_value=[]):
+                    self.assertEqual(task._run_battle(skip_first_screenshot=True), "failed")
+                self.assertEqual(task.exit_reason, "settlement_timeout")
+
+        # 2. Unresponsive BATTLE_START stops cleanly at START_MAX_ATTEMPTS.
+        with ControlledClock() as clock:
+            frames = [(_hall_prepare_canvas(), 6.5) for _ in range(10)]
+            replay = HallReplay(frames, clock)
+            task = replay.task
+            self.assertEqual(task._run_battle(skip_first_screenshot=True), "failed")
+            self.assertEqual(task.exit_reason, "battle_start_failed")
+            self.assertEqual(
+                [name for _, name in replay.actions].count("HALL_OF_TRIALS_BATTLE_START"),
+                task.START_MAX_ATTEMPTS,
+            )
 
 
 if __name__ == "__main__":

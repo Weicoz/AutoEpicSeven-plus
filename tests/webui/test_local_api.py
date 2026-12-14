@@ -616,6 +616,10 @@ class LocalApiTests(unittest.TestCase):
                             "--clear-active-profile",
                             "--debug-enabled",
                             "false",
+                            "--target-stage",
+                            "3",
+                            "--scheduler-enable",
+                            "true",
                         ],
                         client=self.client,
                     )
@@ -624,6 +628,8 @@ class LocalApiTests(unittest.TestCase):
                 self.assertEqual(cli_out["stamina"], {"enabled": False, "reserve_leaves": 12})
                 self.assertIsNone(cli_out["active_profile"])
                 self.assertIs(cli_out["debug_enabled"], False)
+                self.assertEqual(cli_out["target_stage"], 3)
+                self.assertIs(cli_out["scheduler_enable"], True)
 
                 buf2 = io.StringIO()
                 with patch("module.local_api.server.logger.info"), patch("sys.stdout", buf2):
@@ -636,6 +642,8 @@ class LocalApiTests(unittest.TestCase):
                             "stamina.enabled=true",
                             "stamina.reserve_leaves=8",
                             f"active_profile={valid_profile_id}",
+                            "target_stage=5",
+                            "scheduler_enable=false",
                         ],
                         client=self.client,
                     )
@@ -643,6 +651,8 @@ class LocalApiTests(unittest.TestCase):
                 cli_out2 = json.loads(buf2.getvalue())
                 self.assertEqual(cli_out2["stamina"], {"enabled": True, "reserve_leaves": 8})
                 self.assertEqual(cli_out2["active_profile"], valid_profile_id)
+                self.assertEqual(cli_out2["target_stage"], 5)
+                self.assertIs(cli_out2["scheduler_enable"], False)
 
                 buf3 = io.StringIO()
                 with patch("module.local_api.server.logger.info"), patch("sys.stdout", buf3):
@@ -661,10 +671,45 @@ class LocalApiTests(unittest.TestCase):
                 self.assertIs(tower_tool["inputSchema"]["additionalProperties"], False)
                 self.assertEqual(
                     set(tower_tool["inputSchema"]["properties"]),
-                    {"config", "stamina", "active_profile", "debug_enabled"},
+                    {"config", "stamina", "active_profile", "debug_enabled", "target_stage", "scheduler_enable"},
                 )
 
                 mcp = StdioMcpServer(client=self.client)
+                rep_stage = mcp.handle_message(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 91,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "aes_tower_config",
+                            "arguments": {
+                                "config": "e7_global",
+                                "target_stage": 4,
+                                "scheduler_enable": True,
+                            },
+                        },
+                    }
+                )
+                assert rep_stage is not None
+                self.assertIs(rep_stage["result"]["isError"], False)
+                stage_data = json.loads(rep_stage["result"]["content"][0]["text"])
+                self.assertEqual(stage_data["target_stage"], 4)
+                self.assertIs(stage_data["scheduler_enable"], True)
+                rep_bad_stage = mcp.handle_message(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 92,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "aes_tower_config",
+                            "arguments": {"config": "e7_global", "target_stage": 6},
+                        },
+                    }
+                )
+                assert rep_bad_stage is not None
+                self.assertIs(rep_bad_stage["result"]["isError"], True)
+                # Restore defaults for subsequent assertions
+                self.client.update_tower_settings(config="e7_global", target_stage=5, scheduler_enable=False)
                 rep_get = mcp.handle_message(
                     {
                         "jsonrpc": "2.0",

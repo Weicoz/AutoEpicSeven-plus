@@ -1040,6 +1040,9 @@ class AutomatonTower(AutomatonTowerEntry):
     def run(self) -> bool:
         """Run all unlocked tower floors in this manual session."""
         if self._unsupported():
+            task_delay = getattr(self.config, "task_delay", None)
+            if callable(task_delay):
+                task_delay(server_update=True)
             return False
 
         from tasks.automaton_tower.device_debug import DeviceDebug
