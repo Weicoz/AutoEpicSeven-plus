@@ -84,6 +84,15 @@ PurchasePopupLayout = Literal['unknown', 'single', 'multi']
 
 class CurrentStore(FriendshipGiftMixin, UI):
     CONFIRM_SIMILARITY = 0.85
+    # Promotional sidebar entries can push outer store icons into brighter
+    # lower-left nebula regions and onto fractional vertical coordinates.
+    OUTER_STORE_SEARCH_BOTTOM = 715
+    OUTER_STORE_ENTRY_FALLBACK_SIMILARITY = 0.76
+    OUTER_STORE_ENTRY_FALLBACK_COLOR_THRESHOLD = 35
+    OUTER_STORE_CHECK_FALLBACK_SIMILARITY = 0.78
+    OUTER_STORE_CHECK_FALLBACK_COLOR_THRESHOLD = 30
+    _OUTER_STORE_ENTRY_BUTTONS = (COMMON_STORE_ENTRY, CONQUEST_POINTS_STORE_ENTRY)
+    _OUTER_STORE_CHECK_BUTTONS = (COMMON_STORE_CHECK, CONQUEST_POINTS_STORE_CHECK)
     INHERITANCE_SCROLL_START = (1060, 392)
     INHERITANCE_SCROLL_END = (720, 392)
     PURCHASE_SWITCH_COOLDOWN_SECONDS = 1
@@ -324,19 +333,25 @@ class CurrentStore(FriendshipGiftMixin, UI):
         ):
             button.load_search(STORE_ITEMS_SEARCH.area)
 
-    @staticmethod
-    def _load_sub_store_entry_search() -> None:
+    @classmethod
+    def _outer_store_search_area(cls) -> tuple[int, int, int, int]:
+        x1, y1, x2, y2 = SUB_STORE_ENTRY.area
+        return (x1, y1, x2, max(y2, cls.OUTER_STORE_SEARCH_BOTTOM))
+
+    @classmethod
+    def _load_sub_store_entry_search(cls) -> None:
         # The outer store list is a vertical column whose position changes when
         # promotional entries are inserted. Search the complete column for both
         # selected and unselected states instead of keeping version-specific Y
         # coordinates.
+        outer_search_area = cls._outer_store_search_area()
         for button in (
             COMMON_STORE_CHECK,
             COMMON_STORE_ENTRY,
             CONQUEST_POINTS_STORE_CHECK,
             CONQUEST_POINTS_STORE_ENTRY,
         ):
-            button.load_search(SUB_STORE_ENTRY.area)
+            button.load_search(outer_search_area)
 
         # Promotional tabs can shift the free and inheritance tabs horizontally.
         # Unselected entries live inside the tab row, so they use its complete
@@ -953,6 +968,38 @@ class CurrentStore(FriendshipGiftMixin, UI):
             if stable_count >= self.POST_PURCHASE_STABLE_FRAMES:
                 return True
 
+    def _match_sub_store_check(self, check_button: ButtonWrapper) -> bool:
+        if self.appear(check_button):
+            return True
+        if check_button in self._OUTER_STORE_CHECK_BUTTONS:
+            return self.match_template_color(
+                check_button,
+                interval=0,
+                similarity=self.OUTER_STORE_CHECK_FALLBACK_SIMILARITY,
+                threshold=self.OUTER_STORE_CHECK_FALLBACK_COLOR_THRESHOLD,
+            )
+        return False
+
+    def _click_sub_store_entry(
+        self,
+        entry_button: ButtonWrapper,
+        interval: float = 2,
+    ) -> bool:
+        if self.appear_then_click(entry_button, interval=interval):
+            return True
+        if (
+            entry_button in self._OUTER_STORE_ENTRY_BUTTONS
+            and self.match_template_color(
+                entry_button,
+                interval=interval,
+                similarity=self.OUTER_STORE_ENTRY_FALLBACK_SIMILARITY,
+                threshold=self.OUTER_STORE_ENTRY_FALLBACK_COLOR_THRESHOLD,
+            )
+        ):
+            self.device.click(entry_button)
+            return True
+        return False
+
     def _enter_sub_store(
         self,
         name: str,
@@ -983,7 +1030,7 @@ class CurrentStore(FriendshipGiftMixin, UI):
             else:
                 self.device.screenshot()
 
-            if self.appear(check_button):
+            if self._match_sub_store_check(check_button):
                 return True
 
             if timeout.reached():
@@ -991,9 +1038,9 @@ class CurrentStore(FriendshipGiftMixin, UI):
                 self._save_debug_image(f'enter_{name}_timeout')
                 raise RequestHumanTakeover
 
-            if self.appear_then_click(entry_button, interval=2):
+            if self._click_sub_store_entry(entry_button, interval=2):
                 continue
-            if parent_entry_button is not None and self.appear_then_click(
+            if parent_entry_button is not None and self._click_sub_store_entry(
                 parent_entry_button,
                 interval=2,
             ):
