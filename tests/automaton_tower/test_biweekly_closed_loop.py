@@ -249,7 +249,7 @@ class AutomatonTowerBiweeklyClosedLoopTests(unittest.TestCase):
                 [
                     (0, "TOWER_SEASON_INFO"),
                     (1, "TOWER_STAGE_5_UNSELECTED"),
-                    (2, "AUTOMATON_TOWER_ENTER"),
+                    (2, "TOWER_DIFFICULTY_ENTER"),
                     (3, "TOWER_STAGE_CONFIRM"),
                     (4, "AUTOMATON_TOWER_CHOOSE_TEAM"),
                 ],
@@ -521,8 +521,8 @@ class AutomatonTowerBiweeklyClosedLoopTests(unittest.TestCase):
 
         catalog = DeviceCatalog()
         expected = (
-            ("伤害量叠加提升1级装置", "damage_stack_lv1", 3),
-            ("多属性强化装置", "multi_element", None),
+            ("伤害量叠加提升1级装置", "stacking_damage_1", 3),
+            ("多属性强化装置", "mixed_elements_attack", None),
             ("单一攻击1级强化装置", "single_attack_lv1", 3),
         )
         for raw_name, expected_id, expected_max in expected:
@@ -555,7 +555,7 @@ class AutomatonTowerBiweeklyClosedLoopTests(unittest.TestCase):
             def _read(*args, **kwargs):
                 return ConfigUpdater().config_update(json.loads(cfg_path.read_text(encoding="utf-8")))
 
-            def _write(name, data):
+            def _write(name, data, **kwargs):
                 cfg_path.write_text(json.dumps(data, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
 
             with (

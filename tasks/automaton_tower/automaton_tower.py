@@ -8,17 +8,29 @@ result or start the next floor from the wrong page.
 
 from __future__ import annotations
 
+if __name__ == "__main__":
+    if not __package__:
+        import sys
+        from pathlib import Path as _Path
+
+        sys.path[0] = str(_Path(__file__).resolve().parents[2])
+    from dev_tools.testing.task_debug import run_step
+
+    run_step("tasks.automaton_tower.automaton_tower", "AutomatonTower",
+             "进入月塔并停在恢复的塔内画面，不开战。")
+    raise SystemExit(0)
+
 import re
 
-import cv2
 import numpy as np
 
 from module.base.button import ClickButton
 from module.base.timer import Timer
 from module.config import server
-from module.exception import RequestHumanTakeover
+from module.exception import RequestHumanTakeover, SessionInterrupted
+from module.execution_progress import report_task_progress
 from module.logger import logger
-from module.ocr.ocr import Digit, Ocr
+from module.ocr.ocr import Ocr
 from tasks.automaton_tower.assets.assets_automaton_tower import (
     AUTOMATON_TOWER_BATTLE_START,
     AUTOMATON_TOWER_CHECK,
@@ -26,7 +38,6 @@ from tasks.automaton_tower.assets.assets_automaton_tower import (
     AUTOMATON_TOWER_CLEAR,
     AUTOMATON_TOWER_CLEAR_RETURN,
     AUTOMATON_TOWER_DEVICE_CONFIRM,
-    AUTOMATON_TOWER_DEVICE_DIALOG,
     AUTOMATON_TOWER_ENTER,
     AUTOMATON_TOWER_ENTRY,
     AUTOMATON_TOWER_FLOOR_CHECK,
@@ -40,6 +51,11 @@ from tasks.automaton_tower.assets.assets_automaton_tower import (
     AUTOMATON_TOWER_SPEED_2X,
     OCR_FLOOR_LIST,
     OCR_FLOOR_PREPARE,
+)
+from tasks.automaton_tower.assets.assets_automaton_tower_entry import (
+    TOWER_CN_ACTIVE_ENTER,
+    TOWER_DIFFICULTY_ENTER,
+    TOWER_STAGE_CONFIRM,
 )
 from tasks.automaton_tower.assets.assets_automaton_tower_settlement import (
     TOWER_CONQUER,
@@ -66,7 +82,8 @@ from tasks.automaton_tower.dead_hero_swap import (
     pick_swap_modal_cancel_box,
     swap_slot_click_button,
 )
-from tasks.automaton_tower.entry import AutomatonTowerEntry
+from tasks.automaton_tower.difficulty import STAGE_ROWS, TowerDifficultyOcr
+from tasks.automaton_tower.entry import AutomatonTowerEntry, AutomatonTowerFloorOcr
 from tasks.automaton_tower.policy import ProfileError
 from tasks.automaton_tower.profile_store import ProfileStore, StaminaSettings
 from tasks.automaton_tower.stamina import (
@@ -123,20 +140,6 @@ STAGE_ROW_Y_RANGES = {
 }
 
 
-class AutomatonTowerFloorOcr(Digit):
-    """Read the white ``第N层`` label from tower navigation pages."""
-
-    def pre_process(self, image):
-        image = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
-        image = cv2.threshold(image, 80, 255, cv2.THRESH_BINARY)[1]
-        image = cv2.resize(
-            image,
-            (image.shape[1] * 3, image.shape[0] * 3),
-            interpolation=cv2.INTER_NEAREST,
-        )
-        return cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
-
-
 class AutomatonTower(AutomatonTowerEntry):
     """Complete all currently unlocked floors in the monthly tower."""
 
@@ -171,6 +174,8 @@ class AutomatonTower(AutomatonTowerEntry):
     STAGE_SELECT_HEADER_RE = re.compile(r"第\s*([1-5])\s*阶[段段]?")
     STAGE_SELECT_MAX_ATTEMPTS = 5
     stamina_settings = StaminaSettings()
+    difficulty = "current"
+    _leaf_refill_pending = False
     exit_reason: str | None = None
     season_remaining: SeasonRemaining | None = None
     stamina_missing: int | None = None
@@ -652,7 +657,11 @@ class AutomatonTower(AutomatonTowerEntry):
         return (
             not self._is_entry_overlay()
             and self.appear(AUTOMATON_TOWER_CHECK, interval=0)
-            and self.appear(AUTOMATON_TOWER_LANDING_CHECK, interval=0)
+            and (
+                self._is_cn_active_landing()
+                or self.appear(AUTOMATON_TOWER_LANDING_CHECK, interval=0)
+                or self._is_difficulty_page()
+            )
         )
 
     def _is_floor_page(self) -> bool:
@@ -666,11 +675,14 @@ class AutomatonTower(AutomatonTowerEntry):
             or self.appear(AUTOMATON_TOWER_CHOOSE_TEAM, interval=0)
         )
 
-    def _is_prepare_page(self) -> bool:
-        return not self._is_entry_overlay() and self.appear(AUTOMATON_TOWER_PREPARE_CHECK, interval=0)
-
     def _is_stamina_dialog(self) -> bool:
         return self.match_template_color(STAMINA_DIALOG, threshold=30)
+
+    def _is_floor_clear(self) -> bool:
+        return self.appear(AUTOMATON_TOWER_CLEAR, interval=0) and (
+            self.appear(AUTOMATON_TOWER_NEXT_FLOOR, interval=0)
+            or self._settlement_state() == "conquer"
+        )
 
     def _tower_stamina(self) -> int | None:
         result = self.inspect_resource_bar_status(
@@ -688,7 +700,7 @@ class AutomatonTower(AutomatonTowerEntry):
 
     def _refill_stamina(self, before: FloorStamina | None) -> bool:
         settings = self.stamina_settings
-        if not settings.enabled or server.lang != "global_cn":
+        if not settings.enabled or self._unsupported():
             logger.info("Automaton Tower: insufficient stamina; leaf refill is disabled or unsupported")
             return False
         if before is None or not 0 < before.cost - before.current <= LEAF_STAMINA:
@@ -698,10 +710,12 @@ class AutomatonTower(AutomatonTowerEntry):
         deadline = Timer(self.REFILL_TIMEOUT_SECONDS).start()
         select_retry = Timer(1).clear()
         select_attempts = 0
-        purchase_requested = False
         while not deadline.reached():
+            if self.handle_ui_recovery():
+                self.device.screenshot()
+                continue
             if self._is_stamina_dialog():
-                if not purchase_requested and self.match_template_color(STAMINA_CANCEL, threshold=30):
+                if not self._leaf_refill_pending and self.match_template_color(STAMINA_CANCEL, threshold=30):
                     selection = refill_selection(self.device.image)
                     if selection == "skystone" and select_attempts < 3 and select_retry.reached():
                         self.device.click(REFILL_SELECT_LEAF)
@@ -720,13 +734,13 @@ class AutomatonTower(AutomatonTowerEntry):
                             logger.info(
                                 f"Automaton Tower: request {LEAF_STAMINA} stamina for one leaf (owned={balance})"
                             )
+                            self._leaf_refill_pending = True
                             self.device.click(REFILL_BUY)
-                            purchase_requested = True
                             deadline.reset()
             elif self._is_prepare_page() and self.match_template_color(
                 AUTOMATON_TOWER_BATTLE_START, threshold=30,
             ):
-                if not purchase_requested:
+                if not self._leaf_refill_pending:
                     return False
                 after = self._floor_stamina(self._tower_stamina())
                 if (
@@ -735,20 +749,12 @@ class AutomatonTower(AutomatonTowerEntry):
                     and after.current >= after.cost
                 ):
                     logger.info(f"Automaton Tower: leaf refill verified, stamina={after.current}")
+                    self._leaf_refill_pending = False
                     return True
             self.device.screenshot()
 
         logger.warning("Automaton Tower: leaf refill could not be verified; no further purchase")
         return False
-
-    def _is_device_dialog(self) -> bool:
-        # The level label changes between device rounds (for example Lv.1/2
-        # and Lv.2/2).  Both the static prompt text and confirmation control
-        # remain reliable fallback identities across all card-level offers.
-        return not self._is_entry_overlay() and (
-            self.appear(AUTOMATON_TOWER_DEVICE_DIALOG, interval=0)
-            or self.appear(AUTOMATON_TOWER_DEVICE_CONFIRM, interval=0)
-        )
 
     def _is_in_battle_hud(self) -> bool:
         return (
@@ -777,7 +783,6 @@ class AutomatonTower(AutomatonTowerEntry):
         if not getattr(self, "_selecting_device", False) and self._is_device_dialog():
             return self._select_first_device(skip_first_screenshot=True)
         return super().ui_additional()
-
     def _read_floor(self, button, page_name: str) -> int | None:
         floor = AutomatonTowerFloorOcr(
             button,
@@ -787,6 +792,7 @@ class AutomatonTower(AutomatonTowerEntry):
         if floor > 0:
             self.current_floor = floor
             logger.attr("AutomatonTowerFloor", floor)
+            report_task_progress('AutomatonTower', floor=(floor, None))
             return floor
 
         self.current_floor = None
@@ -856,14 +862,15 @@ class AutomatonTower(AutomatonTowerEntry):
 
         Pages:
             in: main or any page reachable by ``ui_goto``
-            out: tower landing, floor, preparation or a pending tower modal
+            out: tower landing, floor, preparation, clear or a pending tower modal
         """
         logger.hr("Enter Automaton Tower", level=1)
         self.exit_reason = None
         if (
             self._is_stamina_dialog() or self._is_entry_overlay() or self._is_tower_page() or self._is_floor_page()
             or self._is_prepare_page() or self._is_device_dialog()
-            or self._is_battle_or_clear_state() or self._settlement_state() is not None
+            or self._is_battle_or_clear_state() or self._is_floor_clear()
+            or self._settlement_state() is not None
         ):
             return True
         # Entering a started season may restore the floor list or its pending
@@ -892,7 +899,8 @@ class AutomatonTower(AutomatonTowerEntry):
             if (
                 self._is_stamina_dialog() or self._is_entry_overlay() or self._is_tower_page() or self._is_floor_page()
                 or self._is_prepare_page() or self._is_device_dialog()
-                or self._is_battle_or_clear_state() or self._settlement_state() is not None
+                or self._is_battle_or_clear_state() or self._is_floor_clear()
+                or self._settlement_state() is not None
             ):
                 return True
 
@@ -974,11 +982,11 @@ class AutomatonTower(AutomatonTowerEntry):
                 settle_prev_strip = None
 
     def _enter_floor(self, skip_first_screenshot=True) -> bool:
-        """Open the current floor and the existing team.
+        """Open the current floor or resume its confirmed result.
 
         Pages:
-            in: tower landing, floor list or a pending device choice
-            out: tower preparation page
+            in: tower landing, floor list, clear or a pending device choice
+            out: tower preparation or clear result
         """
         timeout = Timer(self.FLOOR_TIMEOUT_SECONDS, count=90).start()
         # A floor list can stay visible while the choose-team request is
@@ -988,6 +996,8 @@ class AutomatonTower(AutomatonTowerEntry):
         floor_page_ocr = False
         stamina_logged = False
         stage_select_attempts = 0
+        requested_stage = None
+        difficulty_ocr = TowerDifficultyOcr(self._ocr_lang()) if self.difficulty != "current" else None
         while 1:
             if skip_first_screenshot:
                 skip_first_screenshot = False
@@ -1016,7 +1026,14 @@ class AutomatonTower(AutomatonTowerEntry):
                 return False
 
             if self._is_entry_overlay():
-                self._handle_tower_entry()
+                if difficulty_ocr is not None and self.appear(TOWER_STAGE_CONFIRM):
+                    stage = difficulty_ocr.read_confirmation(self.device.image)
+                    expected = int(self.difficulty) if self.difficulty != "highest" else (requested_stage or 5)
+                    if stage is not None and stage != expected:
+                        raise RequestHumanTakeover(f"月塔确认页是第{stage}档，预期第{expected}档，已保留现场")
+                    if stage is None:
+                        continue
+                self._handle_tower_entry(allow_stage=True)
                 continue
 
             # Re-entering after leaving a clear result restores the unfinished
@@ -1027,8 +1044,12 @@ class AutomatonTower(AutomatonTowerEntry):
                 if not self._select_first_device():
                     return False
                 floor_page_ocr = False
+                timeout.reset()
                 skip_first_screenshot = True
                 continue
+
+            if self._is_floor_clear():
+                return True
 
             floor_page = self._is_floor_page()
             tower_page = not floor_page and self._is_tower_page()
@@ -1047,19 +1068,38 @@ class AutomatonTower(AutomatonTowerEntry):
             if tower_page:
                 if self.season_remaining is None:
                     self._read_season_remaining()
-                target_stage = self._target_stage()
-                if target_stage > 0 and self._is_stage_select_page():
-                    stage_state, stage_select_attempts = self._select_target_stage(
-                        target_stage, stage_select_attempts
-                    )
-                    if stage_state == "failed":
-                        return False
-                    if stage_state == "pending":
-                        continue
-                if self.match_template_color(
-                    AUTOMATON_TOWER_ENTER, interval=1, threshold=30
-                ):
-                    self.device.click(AUTOMATON_TOWER_ENTER)
+                entry = TOWER_CN_ACTIVE_ENTER if self._is_cn_active_landing() else AUTOMATON_TOWER_ENTER
+                if self._is_difficulty_page():
+                    # A resumed run uses its locked stage. Only the fresh
+                    # selector can authorize changing a stage or committing it.
+                    if server.lang == "global_cn":
+                        entry = TOWER_DIFFICULTY_ENTER
+                    if difficulty_ocr is not None:
+                        reading = difficulty_ocr.read(self.device.image, self.difficulty)
+                        if reading is None:
+                            continue
+                        selected, target = reading
+                        if not target:
+                            raise RequestHumanTakeover("配置的月塔难度尚未解锁，已保留选档页")
+                        if selected != target:
+                            row = STAGE_ROWS[target - 1]
+                            if self.interval_is_reached(row, interval=2):
+                                self.device.click(row)
+                                self.interval_reset(row, interval=2)
+                            continue
+                        requested_stage = target
+                if difficulty_ocr is None:
+                    target_stage = self._target_stage()
+                    if target_stage > 0 and self._is_stage_select_page():
+                        stage_state, stage_select_attempts = self._select_target_stage(
+                            target_stage, stage_select_attempts
+                        )
+                        if stage_state == "failed":
+                            return False
+                        if stage_state == "pending":
+                            continue
+                if self.match_template_color(entry, interval=1, threshold=30):
+                    self.device.click(entry)
                     continue
 
             if self.ui_additional() or self.handle_popup_confirm(interval=1):
@@ -1260,7 +1300,7 @@ class AutomatonTower(AutomatonTowerEntry):
                         if missing > 0:
                             self.stamina_missing = missing
                         if missing > 0 and (
-                            not self.stamina_settings.enabled or server.lang != "global_cn"
+                            not self.stamina_settings.enabled or self._unsupported()
                             or missing > LEAF_STAMINA or refilled
                         ):
                             logger.info("Automaton Tower: insufficient stamina; no leaf refill available")
@@ -1319,7 +1359,7 @@ class AutomatonTower(AutomatonTowerEntry):
                 timeout.reset()
 
     def _settlement_state(self) -> str | None:
-        if server.lang != "global_cn":
+        if self._unsupported():
             return None
         if self.match_template_color(TOWER_CONQUEST_NOTICE, threshold=30):
             return "notice"
@@ -1353,7 +1393,7 @@ class AutomatonTower(AutomatonTowerEntry):
             elif state == "conquer" and not notice_seen and conquer_retry.reached_and_reset():
                 self.device.click(TOWER_CONQUER)
             self.device.screenshot()
-            state = self._settlement_state()
+            state = None if self.handle_ui_recovery() else self._settlement_state()
 
     def _next_floor(self) -> str:
         """Advance from a clear result and report the positively observed outcome.
@@ -1361,7 +1401,7 @@ class AutomatonTower(AutomatonTowerEntry):
         Returns:
             ``"next"`` when a new preparation page is visible,
             ``"finished"`` when the tower confirms conquest,
-            ``"stamina"`` when the stamina-insufficient dialog appears,
+            ``"stamina"`` when the next preparation is blocked by a refill prompt,
             ``"failed"`` when the page never reaches any of those states.
         """
         timeout = Timer(self.FLOOR_TIMEOUT_SECONDS, count=90).start()
@@ -1387,6 +1427,11 @@ class AutomatonTower(AutomatonTowerEntry):
                 self._handle_tower_entry()
                 continue
 
+            # A refill prompt can cover the new floor before preparation is
+            # recognized. A next-floor click does not authorize a purchase.
+            if self._is_stamina_dialog():
+                return "stamina"
+
             # The reward modal can appear after battle reports clear. Its dimmed
             # background still matches NEXT_FLOOR, so only resume background
             # actions on the fresh destination frame confirmed by the selector.
@@ -1396,10 +1441,6 @@ class AutomatonTower(AutomatonTowerEntry):
                 timeout.reset()
                 skip_first_screenshot = True
                 continue
-
-            if self._is_stamina_dialog():
-                logger.info("Automaton Tower: stamina dialog appeared while advancing floor; stopping cleanly")
-                return "stamina"
 
             if self._is_prepare_page():
                 self._read_floor(OCR_FLOOR_PREPARE, "prepare")
@@ -1438,6 +1479,9 @@ class AutomatonTower(AutomatonTowerEntry):
         deadline = Timer(self.STAMINA_CANCEL_TIMEOUT_SECONDS).start()
         cancel_retry = Timer(3)
         while not deadline.reached():
+            if self.handle_ui_recovery():
+                self.device.screenshot()
+                continue
             if self._is_stamina_dialog():
                 # Safety guard: match current frame FIRST so STAMINA_CANCEL.button reflects
                 # the live matched offset, then verify it stays strictly on the left Cancel button.
@@ -1469,6 +1513,9 @@ class AutomatonTower(AutomatonTowerEntry):
         while 1:
             self.device.screenshot()
             if timeout.reached():
+                return False
+            if self.appear(TOWER_STAGE_CONFIRM):
+                logger.warning("Automaton Tower: preserve unconfirmed stage while leaving")
                 return False
             if self._is_stamina_dialog():
                 self._cancel_stamina_dialog()
@@ -1503,6 +1550,20 @@ class AutomatonTower(AutomatonTowerEntry):
 
     def run(self) -> bool:
         """Run all unlocked tower floors in this manual session."""
+        self._leaf_refill_pending = False
+        try:
+            return self._run()
+        except SessionInterrupted as error:
+            if self._leaf_refill_pending:
+                logger.warning("Automaton Tower: leaf refill unconfirmed after disconnect")
+                error.retry_task = False
+            elif error.retry_task is None:
+                # Rebuild the run from the floor or reward the server restores.
+                # The current battle and pending clicks are discarded on login.
+                error.retry_task = True
+            raise
+
+    def _run(self) -> bool:
         if self._unsupported():
             task_delay = getattr(self.config, "task_delay", None)
             if callable(task_delay):
@@ -1514,6 +1575,7 @@ class AutomatonTower(AutomatonTowerEntry):
 
         try:
             store = ProfileStore()
+            self.difficulty = store.difficulty(self.config.config_name)
             self.stamina_settings = store.stamina(self.config.config_name)
             self.device_policy = store.active(self.config.config_name)
             self.device_debug = (
@@ -1538,7 +1600,7 @@ class AutomatonTower(AutomatonTowerEntry):
         self.season_remaining = None
         self.stamina_missing = None
         success = False
-        human_takeover = False
+        skip_return = False
         stamina_stop = False
         try:
             entered = self._enter_tower()
@@ -1566,23 +1628,21 @@ class AutomatonTower(AutomatonTowerEntry):
                     if result != "clear":
                         break
                     next_floor = self._next_floor()
-                    if next_floor == "stamina":
-                        stamina_stop = True
-                        break
-                    if next_floor == "failed":
+                    stamina_stop = next_floor == "stamina"
+                    if stamina_stop or next_floor == "failed":
                         break
                     if next_floor == "finished":
                         success = True
                         break
             elif self._is_stamina_dialog():
                 stamina_stop = True
-        except RequestHumanTakeover:
-            # Preserve the failing offer for manual inspection. Navigating BACK
-            # here would hide the very card that needs a screenshot or a rule.
-            human_takeover = True
+        except (RequestHumanTakeover, SessionInterrupted):
+            # Leave the offer visible for manual inspection, or leave the
+            # disconnected screen to the login flow without pressing BACK.
+            skip_return = True
             raise
         finally:
-            if not human_takeover:
+            if not skip_return:
                 if stamina_stop:
                     self._cancel_stamina_dialog()
                 if not self.is_in_main(interval=0) and not self._return_to_main():
@@ -1590,3 +1650,11 @@ class AutomatonTower(AutomatonTowerEntry):
                 self._schedule_next_run(success=success, stamina_stop=stamina_stop)
 
         return success
+
+
+def debug_step(config, device):
+    task = AutomatonTower(config, device=device)
+    if task._unsupported():
+        raise SystemExit("月塔仅支持中文客户端")
+    if not task._enter_tower():
+        raise SystemExit("未能进入月塔")

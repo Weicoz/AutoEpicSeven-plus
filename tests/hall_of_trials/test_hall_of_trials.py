@@ -345,6 +345,8 @@ if registered:
         mask = np.any(arr > 0, axis=2)
         canvas[mask] = arr[mask]
     ui = UI.__new__(UI)
+    ui.interval_timer = dict()
+    ui.handle_ui_recovery = lambda: False
     ui.device = SimpleNamespace(image=canvas, screenshot=Mock(side_effect=AssertionError('no shot')))
     ui.is_in_main = lambda interval=0: False
     ui.appear = lambda button, **kwargs: button.match_template(canvas)
@@ -822,7 +824,7 @@ class HallOfTrialsStateMachineTests(unittest.TestCase):
             def _read(*args, **kwargs):
                 return ConfigUpdater().config_update(json.loads(cfg_path.read_text(encoding="utf-8")))
 
-            def _write(name, data):
+            def _write(name, data, **kwargs):
                 cfg_path.write_text(json.dumps(data, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
 
             with (
