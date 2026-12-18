@@ -146,6 +146,7 @@ class SideStoryPushMixin:
                 # list or invoking the loop again must not invent another clear.
                 if entered:
                     self.completed_stages += 1
+                    self._finish_story_skips()
                     report_task_progress('Episode', stages=(self.completed_stages, None))
                 return 'story_complete'
 
@@ -166,6 +167,7 @@ class SideStoryPushMixin:
                     if pending is not None:
                         completed.add(pending)
                     self.completed_stages += 1
+                    self._finish_story_skips()
                     report_task_progress('Episode', stages=(self.completed_stages, None))
                     pending, entered, result_seen = None, False, False
                     watch_retry.clear()
@@ -311,6 +313,7 @@ class SideStoryPushMixin:
                 continue
             auto = self._story_auto_state()
             if auto is not None:
+                self._finish_story_skips()
                 self._side_story_identity_cache = None
                 self._reset_story_intro()
                 entered = True

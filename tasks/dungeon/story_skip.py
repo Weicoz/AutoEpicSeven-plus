@@ -29,6 +29,18 @@ class StorySkipMixin:
     STORY_INTRO_MAX_CLICKS = 2
     _story_intro_clicks = 0
     _story_intro_dwell = None
+    _story_skip_confirmation_sent = False
+
+    def _finish_story_skips(self):
+        # Kayron can have two story sequences before combat and five after.
+        # Retire just these two click records once a battle HUD or a counted
+        # node proves progress. A confirmation click alone, a fade or another
+        # skip prompt can all be the same failed request. Keep the alternating
+        # click guard armed until progress, without changing action intervals.
+        if self._story_skip_confirmation_sent:
+            self.device.click_record_remove(EPISODE_STORY_SKIP)
+            self.device.click_record_remove(EPISODE_STORY_SKIP_CONFIRM)
+            self._story_skip_confirmation_sent = False
 
     def _reset_story_intro(self):
         # Rearm only at task entry or a positively recognized non-story page.
@@ -68,8 +80,11 @@ class StorySkipMixin:
         if self.appear(EPISODE_STORY_SKIP_CHECK):
             self._story_intro_clicks = self.STORY_INTRO_MAX_CLICKS
             self._story_intro_dwell = None
-            if self.appear(EPISODE_STORY_SKIP_CONFIRM):
-                return self._click(EPISODE_STORY_SKIP_CONFIRM, interval=self.FAST_ACTION_INTERVAL)
+            if self.appear(EPISODE_STORY_SKIP_CONFIRM) and self._click(
+                EPISODE_STORY_SKIP_CONFIRM, interval=self.FAST_ACTION_INTERVAL
+            ):
+                self._story_skip_confirmation_sent = True
+                return True
             return False
         if self.appear(EPISODE_STORY_SKIP):
             # A visible skip already establishes that no reveal is needed.
