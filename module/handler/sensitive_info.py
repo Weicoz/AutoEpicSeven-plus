@@ -12,4 +12,6 @@ def handle_sensitive_image(image):
 
 
 def handle_sensitive_logs(logs):
-    return logs
+    from module.local_api.run_journal import redact_sensitive_logs
+
+    return redact_sensitive_logs(logs)

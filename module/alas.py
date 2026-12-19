@@ -86,8 +86,10 @@ class AzurLaneAutoScript:
         progress = getattr(self, 'execution_progress', None)
         standalone = progress is not None and not getattr(self, '_scheduler_active', False)
         task = inflection.camelize(command)
+        started_at = time.monotonic()
         success = False
         deferred = False
+        run_error = None
         if standalone:
             # A direct command is one work unit; scheduler helper actions during
             # idle handling must not start independent batches or notifications.
@@ -108,6 +110,7 @@ class AzurLaneAutoScript:
                 except SessionRecoveryFailed as error:
                     if isinstance(error.__cause__, TaskDeferred):
                         raise error.__cause__ from None
+                    run_error = error
                     logger.warning(f'{task}: {error}')
                     result = False
             # Legacy actions return None, and a purchase count of zero is valid.
@@ -122,16 +125,19 @@ class AzurLaneAutoScript:
             return success
         except TaskDeferred as error:
             logger.info(f'{task}: {error}')
+            run_error = error
             deferred = True
             return False if standalone else None
         except TaskEnd:
             success = True
             return True
         except GameNotRunningError as e:
+            run_error = e
             logger.warning(e)
             self.config.task_call('Restart')
             return False
         except (GameStuckError, GameTooManyClickError) as e:
+            run_error = e
             logger.error(e)
             self.save_error_log()
             logger.warning(f'Game stuck, {self.device.package} will be restarted in 10 seconds')
@@ -140,6 +146,7 @@ class AzurLaneAutoScript:
             self.device.sleep(10)
             return False
         except GameBugError as e:
+            run_error = e
             logger.warning(e)
             self.save_error_log()
             logger.warning('An error has occurred in Epic Seven game client, AES is unable to handle')
@@ -147,7 +154,8 @@ class AzurLaneAutoScript:
             self.config.task_call('Restart')
             self.device.sleep(10)
             return False
-        except GamePageUnknownError:
+        except GamePageUnknownError as e:
+            run_error = e
             # logger.info('Game server may be under maintenance or network may be broken, check server status now')
             self.checker.check_now()
             if self.checker.is_available():
@@ -164,9 +172,11 @@ class AzurLaneAutoScript:
                 self.checker.wait_until_available()
                 return False
         except HandledError as e:
+            run_error = e
             logger.error(e)
             return False
         except ScriptError as e:
+            run_error = e
             logger.exception(e)
             self.error_postprocess()
             logger.critical('This is likely to be a mistake of developers, but sometimes just random issues')
@@ -178,7 +188,8 @@ class AzurLaneAutoScript:
                 content=f"<{self.config_name}> ScriptError",
             )
             exit(1)
-        except RequestHumanTakeover:
+        except RequestHumanTakeover as e:
+            run_error = e
             logger.critical('Request human takeover')
             self.error_postprocess()
             handle_notify(
@@ -189,6 +200,7 @@ class AzurLaneAutoScript:
             )
             exit(1)
         except Exception as e:
+            run_error = e
             logger.exception(e)
             self.error_postprocess()
             self.save_error_log()
@@ -200,6 +212,27 @@ class AzurLaneAutoScript:
             )
             exit(1)
         finally:
+            try:
+                import sys as _sys
+                from module.local_api.run_journal import record_alas_task_run
+
+                if run_error is None:
+                    active_exc = _sys.exc_info()[1]
+                    if active_exc is not None and not (
+                        isinstance(active_exc, SystemExit) and active_exc.code in (None, 0)
+                    ):
+                        run_error = active_exc
+                record_alas_task_run(
+                    config_name=str(getattr(self, 'config_name', '')),
+                    task=task,
+                    command=str(command),
+                    duration_ms=(time.monotonic() - started_at) * 1000.0,
+                    success=success,
+                    deferred=deferred,
+                    error=run_error,
+                )
+            except Exception:
+                pass
             if standalone:
                 if deferred:
                     progress.update_pending([])

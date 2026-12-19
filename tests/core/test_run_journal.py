@@ -1,0 +1,385 @@
+"""Offline regression tests for sensitive log redaction and runs.jsonl journal."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from module.alas import AzurLaneAutoScript
+from module.config.config import TaskDeferred, TaskEnd
+from module.exception import GameStuckError, ScriptError
+from module.handler.sensitive_info import handle_sensitive_logs
+from module.local_api.client import LocalApiClient, LocalApiError
+from module.local_api.run_journal import (
+    REPO_NAME,
+    RUNS_LOG_ENV,
+    SCHEMA_VERSION,
+    append_run_record,
+    redact_sensitive_logs,
+    redact_sensitive_text,
+)
+from module.local_api.server import LocalApiServer
+from module.webui.process_manager import ProcessManager
+
+ROOT = Path(__file__).resolve().parents[2]
+REQUIRED_SCHEMA_KEYS = frozenset(
+    {
+        "schema_version",
+        "ts",
+        "repo",
+        "entry",
+        "action",
+        "branch",
+        "duration_ms",
+        "exit_code",
+        "status",
+        "error_code",
+        "fault_id",
+        "summary",
+    }
+)
+
+
+class SensitiveLogsRedactionTests(unittest.TestCase):
+    def test_redacts_uids_phones_emails_paths_tokens_and_private_ips(self) -> None:
+        jwt_sample = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signatureTokenValue123"
+        pem_begin = "-----" + "BEGIN RSA " + "PRIVATE " + "KEY" + "-----"
+        pem_end = "-----" + "END RSA " + "PRIVATE " + "KEY" + "-----"
+        lines = [
+            "UID: 123456789 2026-12-19 19:08:38\n",
+            '{"uid": "987654321", "user_id": "acct_887766"}\n',
+            "玩家UID：55667788 角色ID='11223344' 账号ID: 99887766\n",
+            "OCR watermark UID 667788990 and U1D-12345678\n",
+            "联系手机号13812345678 或 +86 139-1234-5678 或 186 1234 5678\n",
+            "Notify alice.dev+1@example.com failed\n",
+            r"Path C:\Users\alice\AppData\Local\e7.log and /Users/bob/ws/a.py and /home/ubuntu/.ssh/config" + "\n",
+            f"Authorization: Bearer {jwt_sample}\n",
+            "Proxy https://user1:myPass99@10.0.0.12:7890 api_key=sk-abcdefghijklmnop1234\n",
+            '密码："SuperSecret123!" 用户名: "alice_cn" AES_LOCAL_API_TOKEN=tok_secret_value_99\n',
+            "LAN 192.168.1.50:5555 CGNAT 100.64.10.2:22669 IPv6 [fe80::1]:8080 fd12:3456:789a::1\n",
+            f"{pem_begin}\n",
+            "MIIEpAIBAAKCAQEAsecretKeyBodyLineShouldNotLeak1234567890\n",
+            f"{pem_end}\n",
+        ]
+
+        redacted = handle_sensitive_logs(lines)
+        self.assertIsInstance(redacted, list)
+        self.assertEqual(len(redacted), len(lines))
+        joined = "".join(redacted)
+
+        forbidden_substrings = (
+            "123456789",
+            "987654321",
+            "acct_887766",
+            "55667788",
+            "11223344",
+            "99887766",
+            "667788990",
+            "12345678",
+            "13812345678",
+            "139-1234-5678",
+            "186 1234 5678",
+            "alice.dev+1@example.com",
+            r"C:\Users\alice",
+            "/Users/bob",
+            "/home/ubuntu",
+            jwt_sample,
+            "user1:myPass99",
+            "10.0.0.12",
+            "sk-abcdefghijklmnop1234",
+            "SuperSecret123!",
+            "alice_cn",
+            "tok_secret_value_99",
+            "192.168.1.50",
+            "100.64.10.2",
+            "fe80::1",
+            "fd12:3456:789a::1",
+            "secretKeyBodyLineShouldNotLeak",
+        )
+        for leaked in forbidden_substrings:
+            self.assertNotIn(leaked, joined, f"Sensitive fragment leaked: {leaked!r}")
+
+        # Timestamp after UID is preserved; valid JSON quotes are preserved; line endings preserved.
+        self.assertIn("2026-12-19 19:08:38", redacted[0])
+        self.assertEqual(json.loads(redacted[1]), {"uid": "[UID_REDACTED]", "user_id": "[UID_REDACTED]"})
+        for line in redacted:
+            self.assertTrue(line.endswith("\n"))
+
+        # Strictly idempotent on already-redacted logs.
+        self.assertEqual(handle_sensitive_logs(redacted), redacted)
+
+    def test_zero_false_positives_on_normal_game_logs(self) -> None:
+        safe_lines = [
+            "2026-12-19 19:08:38.123 | INFO | Scheduler: Start task `SecretShop`\n",
+            "2026-12-19 19:08:39.000 | INFO | SecretShop: refresh=12 covenant=2 mystic=1 skystone=8450\n",
+            "2026-12-19 19:08:40.000 | INFO | Episode 13-10 stage_id: 10-10 battle_time=01:25 (00:45:12)\n",
+            "2026-12-19 19:08:41.000 | INFO | Hunt Hell repeat=2/74 stamina=150/180 leif=42 gold=12345678\n",
+            "2026-12-19 19:08:42.000 | INFO | Hero HP=15382 CP=185420 damage=999999 floor=25 ts=1766142518 ms=1766142518123\n",
+            "2026-12-19 19:08:43.000 | INFO | ADB 127.0.0.1:16384 LocalAPI http://[::1]:22670 bind 0.0.0.0\n",
+            "2026-12-19 19:08:44.000 | INFO | task_id: 12345678 fault_id: err_001 UUID: 550e8400-e29b-41d4-a716-446655440000\n",
+            "2026-12-19 19:08:45.000 | INFO | commit a13812345678f version v0.0.1-plus-20261219 pair 138 12345678\n",
+        ]
+        self.assertEqual(handle_sensitive_logs(safe_lines), safe_lines)
+        # Never match phone numbers split across newlines.
+        multiline = "count=138\n1234\n5678\n"
+        self.assertEqual(redact_sensitive_text(multiline), multiline)
+
+    def test_backward_compatible_types_and_non_string_items(self) -> None:
+        self.assertEqual(handle_sensitive_logs([]), [])
+        self.assertIsNone(handle_sensitive_logs(None))
+        self.assertEqual(handle_sensitive_logs("UID: 12345678"), "UID: [UID_REDACTED]")
+        mixed_list = ["UID: 12345678\n", None, 42, b"raw-bytes"]
+        out_list = handle_sensitive_logs(mixed_list)
+        self.assertEqual(out_list, ["UID: [UID_REDACTED]\n", None, 42, b"raw-bytes"])
+        self.assertEqual(handle_sensitive_logs(out_list), out_list)
+        out_tuple = redact_sensitive_logs(("手机号: 13812345678", 7))
+        self.assertIsInstance(out_tuple, tuple)
+        self.assertEqual(out_tuple, ("手机号: [PHONE_REDACTED]", 7))
+
+    def test_save_error_log_writes_redacted_log_txt(self) -> None:
+        from module.logger import error as logger_error
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            src_log = Path(tmpdir) / "runtime.txt"
+            src_log.write_text(
+                "2026-12-19 19:00:00 | INFO | header\n"
+                "════════════════════════════\n"
+                "2026-12-19 19:00:01 | INFO | UID: 123456789 手机号13812345678\n"
+                r"2026-12-19 19:00:02 | ERROR | C:\Users\alice\secret.txt Bearer secretToken12345"
+                + "\n"
+                "2026-12-19 19:00:03 | INFO | Hunt Hell repeat=2/74 stamina=150/180\n",
+                encoding="utf-8",
+            )
+            fake_config = SimpleNamespace(Error_SaveError=True)
+            fake_device = SimpleNamespace(screenshot_deque=[], screenshot_tracking=[])
+            fake_logger = SimpleNamespace(log_file=str(src_log), warning=Mock())
+            orig_cwd = os.getcwd()
+            try:
+                os.chdir(tmpdir)
+                with patch.object(logger_error, "logger", fake_logger):
+                    logger_error.save_error_log(fake_config, fake_device)
+            finally:
+                os.chdir(orig_cwd)
+
+            error_logs = list((Path(tmpdir) / "log" / "error").glob("*/log.txt"))
+            self.assertEqual(len(error_logs), 1)
+            written = error_logs[0].read_text(encoding="utf-8")
+            self.assertNotIn("123456789", written)
+            self.assertNotIn("13812345678", written)
+            self.assertNotIn(r"C:\Users\alice", written)
+            self.assertNotIn("secretToken12345", written)
+            self.assertIn("Hunt Hell repeat=2/74 stamina=150/180", written)
+
+
+class RunJournalTests(unittest.TestCase):
+    def test_append_run_record_schema_env_override_and_redaction(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_file = Path(tmpdir) / "nested" / "runs.jsonl"
+            with patch.dict(os.environ, {RUNS_LOG_ENV: str(log_file)}):
+                rec = append_run_record(
+                    entry="alas.run",
+                    action="Arena",
+                    duration_ms=1234.6,
+                    exit_code=1,
+                    status="error",
+                    error_code="GameStuckError",
+                    fault_id=None,
+                    summary=r"failed for UID: 123456789 at C:\Users\alice\e7.log phone=13812345678",
+                )
+            self.assertIsNotNone(rec)
+            assert rec is not None
+            self.assertEqual(set(rec.keys()), REQUIRED_SCHEMA_KEYS)
+            self.assertEqual(rec["schema_version"], SCHEMA_VERSION)
+            self.assertEqual(rec["repo"], REPO_NAME)
+            self.assertTrue(rec["ts"].endswith("+08:00"))
+            self.assertEqual(rec["duration_ms"], 1235)
+            self.assertEqual(rec["exit_code"], 1)
+            self.assertEqual(rec["error_code"], "GameStuckError")
+            self.assertIsNone(rec["fault_id"])
+            self.assertNotIn("123456789", rec["summary"])
+            self.assertNotIn(r"C:\Users\alice", rec["summary"])
+            self.assertNotIn("13812345678", rec["summary"])
+
+            lines = log_file.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 1)
+            parsed = json.loads(lines[0])
+            self.assertEqual(parsed, rec)
+
+    def test_rotation_and_fail_safe(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_file = Path(tmpdir) / "runs.jsonl"
+            for idx in range(6):
+                rec = append_run_record(
+                    entry="test",
+                    action=f"Step{idx}",
+                    duration_ms=idx,
+                    summary="x" * 120,
+                    log_path=log_file,
+                    max_bytes=350,
+                )
+                self.assertIsNotNone(rec)
+            rotated = log_file.with_name("runs.jsonl.1")
+            self.assertTrue(log_file.is_file())
+            self.assertTrue(rotated.is_file())
+            # Both files must contain valid JSONL lines.
+            for p in (log_file, rotated):
+                rows = [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
+                self.assertGreaterEqual(len(rows), 1)
+
+            # Fail-Safe: unwritable directory path must swallow errors and return None.
+            bad_dir = Path(tmpdir) / "is_a_directory"
+            bad_dir.mkdir()
+            self.assertIsNone(
+                append_run_record(
+                    entry="test",
+                    action="FailSafe",
+                    duration_ms=5,
+                    log_path=bad_dir,
+                )
+            )
+
+
+class AlasAndLocalApiJournalHookTests(unittest.TestCase):
+    def _make_runner(self) -> AzurLaneAutoScript:
+        runner = object.__new__(AzurLaneAutoScript)
+        runner.config_name = "offline-test"
+        runner.config = SimpleNamespace(
+            Error_OnePushConfig="provider: telegram",
+            Error_SystemNotification=False,
+            task_call=Mock(),
+            task_delay=Mock(),
+            cross_get=Mock(return_value=None),
+        )
+        runner.device = SimpleNamespace(
+            screenshot=Mock(),
+            screenshot_tracking=[],
+            package="offline.pkg",
+            sleep=Mock(),
+        )
+        runner.checker = SimpleNamespace(
+            check_now=Mock(),
+            is_available=Mock(return_value=True),
+            wait_until_available=Mock(),
+        )
+        runner.execution_progress = None
+        runner._scheduler_active = False
+        runner.idle_window = None
+        runner.save_error_log = Mock()
+        runner.error_postprocess = Mock()
+        return runner
+
+    def test_alas_run_hooks_record_ok_deferred_and_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_file = Path(tmpdir) / "runs.jsonl"
+            with (
+                patch.dict(os.environ, {RUNS_LOG_ENV: str(log_file)}),
+                patch("module.alas.logger"),
+                patch("module.alas.handle_notify"),
+            ):
+                runner = self._make_runner()
+                runner.sample_ok = Mock(return_value=True)
+                self.assertTrue(runner.run("sample_ok"))
+
+                runner.sample_end = Mock(side_effect=TaskEnd)
+                self.assertTrue(runner.run("sample_end"))
+
+                runner.sample_defer = Mock(side_effect=TaskDeferred("maintenance"))
+                self.assertIsNone(runner.run("sample_defer"))
+
+                runner.sample_stuck = Mock(side_effect=GameStuckError("UID: 99887766 stuck"))
+                self.assertFalse(runner.run("sample_stuck"))
+                runner.save_error_log.assert_called_once_with()
+
+                runner.sample_script_err = Mock(side_effect=ScriptError("token=mySecretToken999"))
+                with self.assertRaises(SystemExit) as ctx:
+                    runner.run("sample_script_err")
+                self.assertEqual(ctx.exception.code, 1)
+
+            rows = [json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(rows), 5)
+            self.assertEqual(
+                [(r["action"], r["status"], r["exit_code"], r["error_code"]) for r in rows],
+                [
+                    ("SampleOk", "ok", 0, None),
+                    ("SampleEnd", "ok", 0, None),
+                    ("SampleDefer", "deferred", 0, None),
+                    ("SampleStuck", "error", 1, "GameStuckError"),
+                    ("SampleScriptErr", "error", 1, "ScriptError"),
+                ],
+            )
+            self.assertNotIn("99887766", rows[3]["summary"])
+            self.assertNotIn("mySecretToken999", rows[4]["summary"])
+            for row in rows:
+                self.assertEqual(set(row.keys()), REQUIRED_SCHEMA_KEYS)
+                self.assertEqual(row["entry"], "alas.run")
+                self.assertGreaterEqual(row["duration_ms"], 0)
+
+    def test_local_api_journal_skips_healthy_polls_and_logs_mutations_and_errors(self) -> None:
+        token = "journal-test-token-0123456789abcdef"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_file = Path(tmpdir) / "runs.jsonl"
+            cfg_path = Path(tmpdir) / "e7_global.json"
+            sample = json.loads((ROOT / "config" / "template.json").read_text(encoding="utf-8"))
+            cfg_path.write_text(json.dumps(sample), encoding="utf-8")
+
+            fake_mgr = SimpleNamespace(alive=False, state=2, current_func="", start=Mock(), stop=Mock())
+            server = LocalApiServer(host="127.0.0.1", port=0, token=token)
+            server.start()
+            client = LocalApiClient(base_url=server.url, token=token)
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            try:
+                with (
+                    patch.dict(os.environ, {RUNS_LOG_ENV: str(log_file)}),
+                    patch("module.local_api.server._list_instances", return_value=["e7_global"]),
+                    patch("module.local_api.server.filepath_config", return_value=str(cfg_path)),
+                    patch.object(ProcessManager, "get_manager", return_value=fake_mgr),
+                    patch.dict(ProcessManager._processes, {"e7_global": fake_mgr}, clear=True),
+                ):
+                    # High-frequency healthy polls should NOT write journal rows.
+                    req_ok = urllib.request.Request(
+                        f"{server.url}/api/v1/health",
+                        headers={"Authorization": f"Bearer {token}"},
+                    )
+                    with opener.open(req_ok) as resp:
+                        self.assertEqual(resp.status, 200)
+                    _ = client.status(config="e7_global")
+                    self.assertFalse(log_file.exists())
+
+                    # Unauthorized health poll (401) MUST write an error row without leaking token.
+                    with self.assertRaises(urllib.error.HTTPError) as unauth:
+                        opener.open(f"{server.url}/api/v1/health")
+                    self.assertEqual(unauth.exception.code, 401)
+
+                    # Mutating action (POST /api/v1/run) and invalid mutation (400) MUST write rows.
+                    client.run_task("Episode", config="e7_global")
+                    with self.assertRaises(LocalApiError) as bad_req:
+                        client.run_task("NoSuchTask", config="e7_global")
+                    self.assertEqual(bad_req.exception.status, 400)
+            finally:
+                client.close()
+                server.stop()
+
+            rows = [json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(rows), 3)
+            self.assertEqual(
+                [(r["entry"], r["action"], r["status"], r["exit_code"], r["error_code"]) for r in rows],
+                [
+                    ("local_api", "GET /api/v1/health", "error", 1, "HTTP_401"),
+                    ("local_api", "POST /api/v1/run", "ok", 0, None),
+                    ("local_api", "POST /api/v1/run", "error", 1, "HTTP_400"),
+                ],
+            )
+            for row in rows:
+                self.assertNotIn(token, json.dumps(row))
+                self.assertEqual(set(row.keys()), REQUIRED_SCHEMA_KEYS)
+
+
+if __name__ == "__main__":
+    unittest.main()

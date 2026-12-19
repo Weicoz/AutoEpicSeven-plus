@@ -16,6 +16,7 @@ Set-Location <repo-root>
   ```
   启用后通过 `http://<你的Tailscale-IP>:22669` 永久固定访问。
 - 本机控制 API：`http://127.0.0.1:22670`（仅本机回环，Bearer Token 存于 `config/backup/local_api.token`）
+- 结构化执行台账：`log/runs.jsonl`（自动脱敏且超 5 MiB 轮转至 `log/runs.jsonl.1`，可通过环境变量 `AES_RUNS_LOG` 指定输出路径；错误日志导出经 `handle_sensitive_logs()` 自动脱敏）
 
 ## 2. CLI（`aesctl.py`）常用命令
 

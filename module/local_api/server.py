@@ -32,6 +32,7 @@ from module.local_api.client import (
     require_bool,
 )
 from module.local_api.client import DEFAULT_TOKEN_PATH as TOKEN_PATH
+from module.local_api.run_journal import append_run_record
 from module.logger import logger
 from module.webui.process_manager import ProcessManager
 from module.webui.remote_access import RemoteAccess
@@ -46,6 +47,8 @@ _STATE_LABELS = {1: "running", 2: "idle", 3: "error", 4: "updating"}
 _LOOPBACK_HOSTS = frozenset(("127.0.0.1", "localhost", "::1"))
 _LOOPBACK_HDR_HOSTS = frozenset(("127.0.0.1", "localhost", "[::1]"))
 _PROXY_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP", "Forwarded")
+_ALWAYS_JOURNAL_METHODS = frozenset(("POST", "PUT", "PATCH", "DELETE"))
+_ALWAYS_JOURNAL_GET_PATHS = frozenset(("/api/v1/upstream",))
 _EXCLUDED_METHODS = frozenset(("loop", "run", "start", "stop", "goto_main", "error_postprocess"))
 _BOOL_MAP = {"true": True, "1": True, "yes": True, "on": True, "false": False, "0": False, "no": False, "off": False}
 
@@ -622,9 +625,38 @@ class _LocalApiHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         logger.debug(f"[LocalAPI] {self.address_string()} - {format % args}")
 
+    def _maybe_record_journal(self, status_code: int, err_msg: str) -> None:
+        if getattr(self, "_req_journaled", True):
+            return
+        self._req_journaled = True
+        method = getattr(self, "_req_method", "")
+        path = getattr(self, "_req_path", "")
+        started_at = getattr(self, "_req_started_at", None)
+        if started_at is None:
+            return
+        if (
+            method in _ALWAYS_JOURNAL_METHODS
+            or (method == "GET" and path in _ALWAYS_JOURNAL_GET_PATHS)
+            or status_code >= 400
+        ):
+            summary = f"http={status_code}" + (f" error={err_msg}" if err_msg else "")
+            append_run_record(
+                entry="local_api",
+                action=f"{method} {path}",
+                duration_ms=(time.perf_counter() - started_at) * 1000.0,
+                exit_code=0 if status_code < 400 else 1,
+                status="ok" if status_code < 400 else "error",
+                error_code=None if status_code < 400 else f"HTTP_{status_code}",
+                fault_id=None,
+                summary=summary,
+            )
+
     def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+        code = int(status)
+        err_msg = str(payload.get("error", "")) if code >= 400 and isinstance(payload, dict) else ""
+        self._maybe_record_journal(code, err_msg)
         body = json_dumps(payload, default=_json_default).encode("utf-8")
-        self.send_response(status)
+        self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -662,12 +694,16 @@ class _LocalApiHandler(BaseHTTPRequestHandler):
         return data
 
     def _dispatch(self, method: str) -> None:
-        if not self._check_auth():
-            return
         parsed = urlparse(self.path)
-        path, qs = parsed.path.rstrip("/"), parse_qs(parsed.query)
+        path, qs = parsed.path.rstrip("/") or "/", parse_qs(parsed.query)
         cfg_q = qs.get("config", [None])[0]
+        self._req_method = method
+        self._req_path = path
+        self._req_started_at = time.perf_counter()
+        self._req_journaled = False
         try:
+            if not self._check_auth():
+                return
             if method == "GET" and path == "/api/v1/upstream":
                 from scripts.sync_upstream import check_upstream
 
@@ -703,6 +739,9 @@ class _LocalApiHandler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001
             logger.exception(exc)
             self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+        finally:
+            if not getattr(self, "_req_journaled", True):
+                self._maybe_record_journal(int(HTTPStatus.INTERNAL_SERVER_ERROR), "unhandled request error")
 
     def do_GET(self) -> None:
         self._dispatch("GET")

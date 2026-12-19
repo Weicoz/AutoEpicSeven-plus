@@ -46,6 +46,9 @@
 14. 商店外侧栏下移导致征服点数商店入场超时修复（`tasks/store/current.py`）：
     - 根因：左侧活动项增多后，外侧栏 `商店` / `交易所` 整体下移约 `70px`（`CONQUEST_POINTS_STORE_ENTRY` 落于 `(27, 598.25)`），叠加亚像素重采样与较亮左下星云底色，使默认 `match_template(similarity=0.85)` 降至 `0.8108` 触发 `Store: enter conquest_points_store timeout`。
     - 修复：在 `CurrentStore._load_sub_store_entry_search()` 将外侧栏纵向搜索下界扩展至 `y=715`（为后续活动项预留整行余量）；在 `_enter_sub_store()` 新增外侧栏入口/选中态颜色保护回退（`_click_sub_store_entry`：`similarity=0.76, threshold=35`；`_match_sub_store_check`：`similarity=0.78, threshold=30`），既稳健命中下移图标又通过均值颜色校验拒绝暗化奖励/购买弹窗误点；补齐离线回归单测 [tests/store/test_conquest_store_entry.py](../tests/store/test_conquest_store_entry.py)（含真实暗化弹窗对抗用例）。
+15. 日志脱敏漏洞修复与结构化耗时台账（`module/local_api/run_journal.py`）：
+    - 修复 `module/handler/sensitive_info.py:handle_sensitive_logs()` 原空壳直返漏洞，改为调用纯标准库 `redact_sensitive_logs()`，覆盖中英文显式 UID（含引号值）、中国大陆手机号、邮箱、宿主机用户路径、PEM/JWT/Bearer/Basic/API Key/KV/URL 凭据与私网 IPv4/非回环 IPv6，同时对正常游戏数值、战斗时间、关卡编号、`SecretShop` 日志与本机回环地址保持零误伤且严格幂等。
+    - 新增 Fail-Safe 轻量 `log/runs.jsonl` 结构化台账（`schema_version=1.0.0`，`+08:00` 时间戳，支持 `AES_RUNS_LOG` 覆盖与 5 MiB 自动轮转至 `runs.jsonl.1`），并在 `module/alas.py:run()` 收口及 `module/local_api/server.py` 写操作/关键查询/错误请求收口追记脱敏耗时记录；补齐离线回归单测 [tests/core/test_run_journal.py](../tests/core/test_run_journal.py)。
 
 ## 相关文档
 
