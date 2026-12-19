@@ -44,9 +44,9 @@ _PEM_TAIL = "PRIVATE " + "KEY" + "-----"
 _PEM_HEADER_RE = re.compile(re.escape(_PEM_BEGIN) + r"[A-Z0-9 ]{0,48}" + re.escape(_PEM_TAIL))
 _PEM_FOOTER_RE = re.compile(re.escape(_PEM_END) + r"[A-Z0-9 ]{0,48}" + re.escape(_PEM_TAIL))
 
-# URL credentials in authority segment only (stop before ? / #, greedy up to last @).
+# URL credentials in authority segment only (bounded scheme + lookbehind prevents O(N^2) backtracking).
 _URL_USERINFO_RE = re.compile(
-    r"(?i)([a-z][a-z0-9+.-]*://)(?!\[REDACTED\]@)([^/\s?#\"']+)@"
+    r"(?i)(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,15}://)(?!\[REDACTED\]@)([^/\s?#\"']+)@"
 )
 
 # Explicit UID (Chinese & English keys, quoted/unquoted, parenthesized, inline up to 20 digits).
@@ -117,6 +117,9 @@ _BEARER_TOKEN_RE = re.compile(
 _BASIC_AUTH_RE = re.compile(
     r"(?i)\b(Basic[ \t]+)(?!\[REDACTED(?:_TOKEN)?\])[A-Za-z0-9+/=]{8,}"
 )
+_DIGEST_AUTH_RE = re.compile(
+    r"(?i)(\bAuthorization[\"']?[ \t]*[:=：][ \t]*Digest[ \t]+)(?!\[REDACTED(?:_TOKEN)?\])[^\s}\]][^\r\n}\]]*"
+)
 _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b")
 _API_SECRET_RE = re.compile(
     r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{12,}|"
@@ -127,7 +130,7 @@ _API_SECRET_RE = re.compile(
 )
 _COOKIE_KV_RE = re.compile(
     r"(?i)"
-    r"((?:[\"']?)(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]{0,64}cookie|set[_-]?cookie)(?![A-Za-z0-9_])(?:[\"']?)[ \t]*[:=：][ \t]*)"
+    r"((?:[\"']?)(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]*cookie(?:[_-]?header)?|set[_-]?cookie)(?![A-Za-z0-9_])(?:[\"']?)[ \t]*[:=：][ \t]*)"
     r"(?![\"']?(?:\[REDACTED|<REDACTED|(?:null|none|true|false)(?![A-Za-z0-9_.-])))"
     r"(\"(?:\\.|[^\"\\])+\"|'(?:\\.|[^'\\])+'|[^\s}\]][^\r\n}\]]*)"
 )
@@ -135,11 +138,11 @@ _KV_SECRET_RE = re.compile(
     r"(?i)"
     r"((?:[\"']?)"
     r"(?:(?:用户名|密码|口令|密钥|秘钥|令牌|凭据|凭证|账号列表|账号|账户|手机号|电话号码|邮箱)"
-    r"|(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{0,64}"
+    r"|(?<![A-Za-z0-9_-])[A-Za-z0-9_-]*"
     r"(?:token|api[_-]?key|secret|password|passwd|credential|session[_-]?id|"
     r"authorization|user[_-]?name|open[_-]?id|stove[_-]?id)(?![A-Za-z0-9_]))"
     r"(?:[\"']?)[ \t]*[:=：][ \t]*)"
-    r"(?![\"']?(?:(?:Bearer|Basic)[ \t]+\[REDACTED(?:_TOKEN)?\]|\[REDACTED|\[UID_REDACTED\]|\[PHONE_REDACTED\]|\[EMAIL_REDACTED\]"
+    r"(?![\"']?(?:(?:Bearer|Basic|Digest)[ \t]+\[REDACTED(?:_TOKEN)?\]|\[REDACTED|\[UID_REDACTED\]|\[PHONE_REDACTED\]|\[EMAIL_REDACTED\]"
     r"|<REDACTED|<USER_PATH>|(?:null|none|true|false)(?![A-Za-z0-9_.-])))"
     r"(\"(?:\\.|[^\"\\])+\"|'(?:\\.|[^'\\])+'|[^\s,;\}\]，。；]+)"
 )
@@ -261,7 +264,8 @@ def _redact_non_pem_text(text: str, *, runtime_secrets: Sequence[str] = ()) -> s
         tok = str(secret or "").strip()
         if len(tok) >= 4 and tok in s:
             s = s.replace(tok, "[REDACTED]")
-    s = _URL_USERINFO_RE.sub(r"\1[REDACTED]@", s)
+    if "://" in s:
+        s = _URL_USERINFO_RE.sub(r"\1[REDACTED]@", s)
     s = _UID_PAREN_RE.sub(r"\1[UID_REDACTED]\3", s)
     s = _UID_KV_RE.sub(lambda m: _replace_kv_value(m, "[UID_REDACTED]"), s)
     s = _UID_INLINE_RE.sub(r"\1[UID_REDACTED]", s)
@@ -271,6 +275,7 @@ def _redact_non_pem_text(text: str, *, runtime_secrets: Sequence[str] = ()) -> s
     s = _POSIX_USER_PATH_RE.sub("<USER_PATH>", s)
     s = _BEARER_TOKEN_RE.sub(r"\1[REDACTED_TOKEN]", s)
     s = _BASIC_AUTH_RE.sub(r"\1[REDACTED_TOKEN]", s)
+    s = _DIGEST_AUTH_RE.sub(r"\1[REDACTED_TOKEN]", s)
     s = _JWT_RE.sub("[REDACTED_TOKEN]", s)
     s = _API_SECRET_RE.sub("[REDACTED_SECRET]", s)
     s = _COOKIE_KV_RE.sub(lambda m: _replace_kv_value(m, "[REDACTED]"), s)

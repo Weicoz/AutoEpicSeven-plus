@@ -253,6 +253,30 @@ class SensitiveLogsRedactionTests(unittest.TestCase):
         dict_out = handle_sensitive_logs({"msg": "UID: 12345678"})
         self.assertEqual(dict_out, {"msg": "UID: [UID_REDACTED]"})
 
+    def test_r2_url_redos_long_prefix_cookie_header_and_digest_auth(self) -> None:
+        # R2 P1: 'a'*20000 and token='a'*20000 must stay linear (< 0.1s).
+        for payload in ("a" * 20000, "token=" + "a" * 20000, ("a_" * 40) + "token=secret_long_prefix_val"):
+            t0 = time.perf_counter()
+            out = redact_sensitive_text(payload)
+            elapsed = time.perf_counter() - t0
+            self.assertLess(elapsed, 0.1, f"Redaction too slow ({elapsed:.3f}s) on len={len(payload)}")
+            if "secret_long_prefix_val" in payload:
+                self.assertNotIn("secret_long_prefix_val", out)
+                self.assertEqual(redact_sensitive_text(out), out)
+
+        # R2 P2-2: cookie_header and Authorization: Digest ... response="..."
+        raw = (
+            "cookie_header=sid=abc; other=def\n"
+            'Authorization: Digest username="Mufasa", realm="test", nonce="dcd98b71", response="6629fae49393a05397450978507c4ef1"\n'
+            "SHA256 digest mismatch ok\n"
+        )
+        got = redact_sensitive_text(raw)
+        for leak in ("sid=abc", "other=def", "Mufasa", "dcd98b71", "6629fae49393a05397450978507c4ef1"):
+            self.assertNotIn(leak, got)
+        self.assertIn("Authorization: Digest [REDACTED_TOKEN]\n", got)
+        self.assertIn("SHA256 digest mismatch ok\n", got)
+        self.assertEqual(redact_sensitive_text(got), got)
+
     def test_zero_false_positives_on_normal_game_logs(self) -> None:
         safe_lines = [
             "2026-12-19 19:08:38.123 | INFO | Scheduler: Start task `SecretShop`\n",
@@ -582,12 +606,21 @@ class AlasAndLocalApiJournalHookTests(unittest.TestCase):
                     with self.assertRaises(urllib.error.HTTPError) as err2:
                         opener.open(f"{server.url}/api/v1/health")
                     self.assertEqual(err2.exception.code, 401)
+
+                    # R2 P2-1: Spraying distinct unknown paths must share "<unmatched>" bucket and not evict known keys.
+                    for idx in range(10):
+                        with self.assertRaises(urllib.error.HTTPError) as err3:
+                            opener.open(f"{server.url}/api/v1/unknown-spray-{idx}")
+                        self.assertEqual(err3.exception.code, 401)
+                    self.assertIn(key, local_api_server_mod._AUTH_DENIAL_STATE)
+                    self.assertIn(("GET", "<unmatched>", 401), local_api_server_mod._AUTH_DENIAL_STATE)
+                    self.assertEqual(local_api_server_mod._AUTH_DENIAL_STATE[("GET", "<unmatched>", 401)][1:], (2, 8))
             finally:
                 server.stop()
 
             rows = [json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines()]
-            self.assertEqual(len(rows), 3)
-            self.assertIn("suppressed=5", rows[-1]["summary"])
+            self.assertEqual(len(rows), 5)
+            self.assertIn("suppressed=5", rows[2]["summary"])
 
 
 if __name__ == "__main__":

@@ -49,6 +49,17 @@ _LOOPBACK_HDR_HOSTS = frozenset(("127.0.0.1", "localhost", "[::1]"))
 _PROXY_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP", "Forwarded")
 _ALWAYS_JOURNAL_METHODS = frozenset(("POST", "PUT", "PATCH", "DELETE"))
 _ALWAYS_JOURNAL_GET_PATHS = frozenset(("/api/v1/upstream",))
+_KNOWN_API_PATHS = frozenset((
+    "/api/v1/health",
+    "/api/v1/status",
+    "/api/v1/tasks",
+    "/api/v1/config",
+    "/api/v1/automaton-tower/settings",
+    "/api/v1/logs",
+    "/api/v1/run",
+    "/api/v1/stop",
+    "/api/v1/upstream",
+))
 _AUTH_DENIAL_CODES = frozenset((401, 403))
 _AUTH_DENIAL_WINDOW_SEC = 60.0
 _AUTH_DENIAL_BURST = 3
@@ -632,7 +643,8 @@ class _LocalApiHandler(BaseHTTPRequestHandler):
         logger.debug(f"[LocalAPI] {self.address_string()} - {format % args}")
 
     def _allow_auth_denial_journal(self, method: str, path: str, status_code: int, now: float) -> tuple[bool, int]:
-        key = (method, path, status_code)
+        bucket_path = path if path in _KNOWN_API_PATHS else "<unmatched>"
+        key = (method, bucket_path, status_code)
         with _AUTH_DENIAL_LOCK:
             state = _AUTH_DENIAL_STATE.get(key)
             if state is None:
