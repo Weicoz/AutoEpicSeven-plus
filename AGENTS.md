@@ -15,7 +15,7 @@
      检查上游是否新增了特殊活动/限时活动脚本（`tasks/activity/`、`tasks/activity/calendar.md`）。
    - 上游有更新时执行 `.\.venv\Scripts\python.exe scripts\sync_upstream.py sync --push`（遇冲突会自动 `rebase --abort` 保护工作区，由 Agent 人工解决冲突并重跑测试后推送）。
 2. **最小侵入上游文件**：
-   - 新增自研功能放独立目录（如 `tasks/<custom>/`、`module/local_api/`、`scripts/`），尽量少改上游公共文件，保持 `plus` / `local-dev` 可干净 `rebase upstream/master`。
+   - 新增自研功能放独立目录（如 `tasks/<custom>/`、`module/local_api/`、`scripts/`），尽量少改上游公共文件，保持 `plus` / `local-dev` 可干净 `rebase upstream/master`（同步 `upstream/dev` 时保留自有扩展）。
    - 严禁破坏 `pyproject.toml` / `uv.lock` 中锁定的 `starlette==0.14.2`。
 3. **凭据与 `.gitignore` 安全红线**：
    - `config/deploy.yaml`（含 `Webui.Password` 与 `SSHUser`）、`config/backup/local_api.token`、`config/e7_global.json` **严禁入库**。
@@ -24,6 +24,13 @@
    - 优先使用同进程本机控制 API（`127.0.0.1:22670`，与 WebUI `22669` 物理隔离）及零依赖 CLI `aesctl.py` / stdio MCP `aes_mcp.py`，不要用浏览器脚本模拟点击 WebUI。
 5. **维护文档**：
    - 修改功能、配置契约或工作流时，同步更新 `docs/project.md` 与 `docs/guide.md`。
+6. **发布分支与版本号规范（2026-12-19 统一硬规）**：
+   - 发布分支统一为 `plus`：`local-dev` 验证通过并经独立只读红队审查后合入 `plus` 并推送 `origin/plus`。
+   - 版本号同步上游，统一采用后缀 `-plus-YYYYMMDD`（`Asia/Shanghai` 当日，如 `v0.0.1-plus-20261219`）；既有历史 tag（`v0.0.1-plus.1~.3`）保留不改写，严禁强推覆盖旧 tag。
+   - 每日 `02:00 CST` 自动巡检上游 `upstream/dev` 与 `upstream/master`（禁盲合 `upstream/porting-to-alasio` 重写分支与 `upstream/release/alas` 便携打包膨胀清单），合并与冲突修复由本仓顶层 Orca Worker（`--no-parent`）承担。
+7. **执行留痕与「修异常 + 零异常 100 倍提效」规范（2026-12-19 统一硬规）**：
+   - 每次执行过程（时间戳、任务/模块、耗时、关键状态、退出码）与每次错误/超时/识图失败/异常回退必须结构化脱敏留痕（禁写 UID/凭据/手机号）。
+   - 每日 `03:00 CST` 巡检先修异常；若无异常，基于真实执行耗时以 **100 倍效率**为目标定向提效，严禁降低决策能力、操作准确性与安全守卫。
 
 ## 验证约定
 
