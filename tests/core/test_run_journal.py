@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -12,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import module.local_api.server as local_api_server_mod
 from module.alas import AzurLaneAutoScript
 from module.config.config import TaskDeferred, TaskEnd
 from module.exception import GameStuckError, ScriptError
@@ -114,6 +118,140 @@ class SensitiveLogsRedactionTests(unittest.TestCase):
 
         # Strictly idempotent on already-redacted logs.
         self.assertEqual(handle_sensitive_logs(redacted), redacted)
+
+    def test_p1_user_paths_unicode_spaces_root_and_cjk_punctuation(self) -> None:
+        cases = [
+            (r"路径 C:\Users\张三\文档\e7.log，请检查", "路径 <USER_PATH>，请检查"),
+            (r"File C:\Users\John Doe\AppData\Local\e7.log。", "File <USER_PATH>。"),
+            (r"C:\Users\user\config.json and C:\Users\user-pc\e7.log", "<USER_PATH> and <USER_PATH>"),
+            (r"C:\Users\alice and C:\Users\bob\x.txt", "<USER_PATH> and <USER_PATH>"),
+            (r"C:\Users\alice in /Users/bob/a.py", "<USER_PATH> in <USER_PATH>"),
+            ("/Users/张三/ws/a.py，请检查", "<USER_PATH>，请检查"),
+            ("/home/John Doe/.config/a.json", "<USER_PATH>"),
+            ("/root/.ssh/id_rsa and /root/ and /root，end", "<USER_PATH> and <USER_PATH> and <USER_PATH>，end"),
+        ]
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                got = redact_sensitive_text(raw)
+                self.assertEqual(got, expected)
+                self.assertEqual(redact_sensitive_text(got), got)
+
+        # Placeholders and non-/root prefixes stay untouched.
+        for safe in (
+            r"C:\Users\<user>\e7.log",
+            r"C:\Users\example\e7.log",
+            r"C:\Users\placeholder\e7.log",
+            "/Users/<user>/a.py",
+            "/home/example/a.py",
+            "/rootkit/check",
+        ):
+            with self.subTest(safe=safe):
+                self.assertEqual(redact_sensitive_text(safe), safe)
+
+    def test_p1_pem_unclosed_same_line_multi_block_and_linear_time(self) -> None:
+        pem_begin = "-----" + "BEGIN RSA " + "PRIVATE " + "KEY" + "-----"
+        pem_end = "-----" + "END RSA " + "PRIVATE " + "KEY" + "-----"
+
+        # Unclosed BEGIN must redact the entire trailing secret body.
+        unclosed = f"prefix {pem_begin}\nMIIEpAIBAAKCAQEAsecretBody1\nsecretBody2"
+        redacted_unclosed = redact_sensitive_text(unclosed)
+        self.assertEqual(redacted_unclosed, "prefix [REDACTED_PRIVATE_KEY]")
+        self.assertNotIn("secretBody1", redacted_unclosed)
+        self.assertNotIn("secretBody2", redacted_unclosed)
+
+        # Streaming list: END followed by a new BEGIN on the SAME line must redact middle UID and second key body.
+        stream = [
+            f"{pem_begin}\n",
+            "firstSecretBodyLine\n",
+            f"{pem_end} UID: 12345678 {pem_begin}inlineSecondSecret\n",
+            "secondSecretBodyLine\n",
+            f"{pem_end} done\n",
+        ]
+        cleaned = handle_sensitive_logs(stream)
+        joined = "".join(cleaned)
+        for leak in ("firstSecretBodyLine", "12345678", "inlineSecondSecret", "secondSecretBodyLine"):
+            self.assertNotIn(leak, joined)
+        self.assertIn("done\n", cleaned[-1])
+        self.assertEqual(handle_sensitive_logs(cleaned), cleaned)
+
+        # Repeated BEGIN (n=2000) must run in linear O(N) time (< 0.15s).
+        adversarial = (f"{pem_begin}\n") * 2000
+        t0 = time.perf_counter()
+        out = redact_sensitive_text(adversarial)
+        elapsed = time.perf_counter() - t0
+        self.assertEqual(out, "[REDACTED_PRIVATE_KEY]")
+        self.assertLess(elapsed, 0.15, f"PEM redaction took too long: {elapsed:.3f}s")
+
+    def test_p1_kv_camelcase_unlimited_prefix_cookie_and_identity_keys(self) -> None:
+        raw = (
+            'accessToken=tok111 clientSecret: sec222 refreshToken="ref333" '
+            'a_b_c_d_e_f_token=deep444 user_name=bob username="bob2" '
+            "openid=ox55555 stove_id=887766\n"
+            "Cookie: sid=abc; theme=dark; token=xyz\n"
+            "Set-Cookie: session=999; Path=/; HttpOnly\n"
+        )
+        got = redact_sensitive_text(raw)
+        for leak in ("tok111", "sec222", "ref333", "deep444", "bob", "bob2", "ox55555", "887766", "sid=abc", "theme=dark", "token=xyz", "session=999", "HttpOnly"):
+            self.assertNotIn(leak, got, f"Leaked {leak!r} in {got!r}")
+        self.assertEqual(redact_sensitive_text(got), got)
+
+        # Business terms like SecretShop must stay completely untouched.
+        for safe in (
+            "SecretShop: refresh=12 covenant=2",
+            "secret_shop_count=5",
+            "secretShopEnabled=true",
+        ):
+            self.assertEqual(redact_sensitive_text(safe), safe)
+
+    def test_p1_ipv4_mapped_ipv6_and_sentence_ending_ipv4(self) -> None:
+        raw = (
+            "peer ::ffff:192.168.1.50 and [::ffff:192.168.1.50]:8080 "
+            "and Connect to 192.168.1.50. loopback ::ffff:127.0.0.1"
+        )
+        got = redact_sensitive_text(raw)
+        self.assertEqual(
+            got,
+            "peer [REDACTED_IP] and [REDACTED_IP] and Connect to [REDACTED_IP]. loopback ::ffff:127.0.0.1",
+        )
+        self.assertEqual(redact_sensitive_text(got), got)
+        # 5-segment dotted numbers must not be falsely redacted.
+        self.assertEqual(redact_sensitive_text("ver 1.192.168.1.50 or 192.168.1.50.1"), "ver 1.192.168.1.50 or 192.168.1.50.1")
+
+    def test_p2_url_uid_phone_api_keys_bearer_idempotency_and_iterables(self) -> None:
+        # P2-6: URL authority excludes ?/# and greedily consumes up to last @.
+        self.assertEqual(
+            redact_sensitive_text("https://example.com?email=a@b.com"),
+            "https://example.com?email=[EMAIL_REDACTED]",
+        )
+        self.assertEqual(
+            redact_sensitive_text("http://u:p@ss@10.0.0.1/api"),
+            "http://[REDACTED]@[REDACTED_IP]/api",
+        )
+
+        # P2-7: 16-digit UID, UID(...), Chinese space UID, 0086 phone, and currency-key guard.
+        uid_phone = redact_sensitive_text(
+            "UID 1234567890123456 UID(12345678) 账号ID 88776655 008613812345678 0086-139-1234-5678"
+        )
+        for leak in ("1234567890123456", "12345678", "88776655", "13812345678", "139-1234-5678"):
+            self.assertNotIn(leak, uid_phone)
+        self.assertEqual(redact_sensitive_text(uid_phone), uid_phone)
+        self.assertEqual(redact_sensitive_text("gold=15012345678 damage: 13812345678"), "gold=15012345678 damage: 13812345678")
+
+        # P2-8: Cloud/GitLab API keys + Bearer [REDACTED] idempotency + generator/set/dict containers.
+        cloud_keys = "LTAI5tAbCdEfGhIj1234 AKID1234567890abcdef glpat-abcdefghijklmnop1234"
+        redacted_keys = redact_sensitive_text(cloud_keys)
+        self.assertEqual(redacted_keys, "[REDACTED_SECRET] [REDACTED_SECRET] [REDACTED_SECRET]")
+        self.assertEqual(redact_sensitive_text("Authorization: Bearer [REDACTED]"), "Authorization: Bearer [REDACTED]")
+        self.assertEqual(redact_sensitive_text("Bearer [REDACTED]"), "Bearer [REDACTED]")
+
+        gen_out = handle_sensitive_logs(line for line in ["UID: 12345678\n", "ok\n"])
+        self.assertEqual(gen_out, ["UID: [UID_REDACTED]\n", "ok\n"])
+        set_out = handle_sensitive_logs({"UID: 12345678"})
+        self.assertEqual(set_out, {"UID: [UID_REDACTED]"})
+        fset_out = handle_sensitive_logs(frozenset({"手机号13812345678"}))
+        self.assertEqual(fset_out, frozenset({"手机号[PHONE_REDACTED]"}))
+        dict_out = handle_sensitive_logs({"msg": "UID: 12345678"})
+        self.assertEqual(dict_out, {"msg": "UID: [UID_REDACTED]"})
 
     def test_zero_false_positives_on_normal_game_logs(self) -> None:
         safe_lines = [
@@ -245,6 +383,42 @@ class RunJournalTests(unittest.TestCase):
                 )
             )
 
+    def test_p1_cross_process_locked_rotation_and_append(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_file = Path(tmpdir) / "runs.jsonl"
+            worker_code = (
+                "import sys; "
+                "from module.local_api.run_journal import append_run_record; "
+                "tag = sys.argv[1]; path = sys.argv[2]; "
+                "results = [append_run_record(entry='mp', action=f'{tag}-{i}', duration_ms=i, "
+                "summary='s' * 120, log_path=path, max_bytes=900) for i in range(12)]; "
+                "assert all(r is not None for r in results)"
+            )
+            env = {**os.environ, "PYTHONPATH": str(ROOT)}
+            procs = [
+                subprocess.Popen(
+                    [sys.executable, "-c", worker_code, f"w{idx}", str(log_file)],
+                    cwd=str(ROOT),
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                for idx in range(2)
+            ]
+            for proc in procs:
+                out, err = proc.communicate(timeout=30)
+                self.assertEqual(proc.returncode, 0, f"Worker failed: {out}\n{err}")
+
+            rotated = log_file.with_name("runs.jsonl.1")
+            self.assertTrue(log_file.is_file())
+            self.assertTrue(rotated.is_file())
+            for p in (log_file, rotated):
+                rows = [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
+                self.assertGreaterEqual(len(rows), 1)
+                for row in rows:
+                    self.assertEqual(set(row.keys()), REQUIRED_SCHEMA_KEYS)
+
 
 class AlasAndLocalApiJournalHookTests(unittest.TestCase):
     def _make_runner(self) -> AzurLaneAutoScript:
@@ -337,6 +511,7 @@ class AlasAndLocalApiJournalHookTests(unittest.TestCase):
             try:
                 with (
                     patch.dict(os.environ, {RUNS_LOG_ENV: str(log_file)}),
+                    patch.dict(local_api_server_mod._AUTH_DENIAL_STATE, {}, clear=True),
                     patch("module.local_api.server._list_instances", return_value=["e7_global"]),
                     patch("module.local_api.server.filepath_config", return_value=str(cfg_path)),
                     patch.object(ProcessManager, "get_manager", return_value=fake_mgr),
@@ -379,6 +554,40 @@ class AlasAndLocalApiJournalHookTests(unittest.TestCase):
             for row in rows:
                 self.assertNotIn(token, json.dumps(row))
                 self.assertEqual(set(row.keys()), REQUIRED_SCHEMA_KEYS)
+
+    def test_p2_local_api_auth_denial_rate_limit_and_aggregation(self) -> None:
+        token = "ratelimit-test-token-0123456789abcdef"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_file = Path(tmpdir) / "runs.jsonl"
+            server = LocalApiServer(host="127.0.0.1", port=0, token=token)
+            server.start()
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            try:
+                with (
+                    patch.dict(os.environ, {RUNS_LOG_ENV: str(log_file)}),
+                    patch.dict(local_api_server_mod._AUTH_DENIAL_STATE, {}, clear=True),
+                    patch.object(local_api_server_mod, "_AUTH_DENIAL_BURST", 2),
+                    patch.object(local_api_server_mod, "_AUTH_DENIAL_WINDOW_SEC", 60.0),
+                ):
+                    for _ in range(7):
+                        with self.assertRaises(urllib.error.HTTPError) as err:
+                            opener.open(f"{server.url}/api/v1/health")
+                        self.assertEqual(err.exception.code, 401)
+
+                    # Force window expiry and trigger one more 401 -> emits aggregated suppressed count.
+                    key = ("GET", "/api/v1/health", 401)
+                    win_start, emitted, suppressed = local_api_server_mod._AUTH_DENIAL_STATE[key]
+                    self.assertEqual((emitted, suppressed), (2, 5))
+                    local_api_server_mod._AUTH_DENIAL_STATE[key] = (win_start - 120.0, emitted, suppressed)
+                    with self.assertRaises(urllib.error.HTTPError) as err2:
+                        opener.open(f"{server.url}/api/v1/health")
+                    self.assertEqual(err2.exception.code, 401)
+            finally:
+                server.stop()
+
+            rows = [json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(rows), 3)
+            self.assertIn("suppressed=5", rows[-1]["summary"])
 
 
 if __name__ == "__main__":

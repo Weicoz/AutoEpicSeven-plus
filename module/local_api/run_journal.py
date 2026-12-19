@@ -2,20 +2,23 @@
 
 Provides:
 - ``redact_sensitive_text`` / ``redact_sensitive_logs`` for ``handle_sensitive_logs()``
-  and run-journal sanitization without harming normal game telemetry numbers.
+  and run-journal sanitization without harming common game telemetry numbers.
 - ``append_run_record`` / ``record_alas_task_run`` for Fail-Safe append-only
-  ``log/runs.jsonl`` logging with lightweight 5 MiB rotation.
+  ``log/runs.jsonl`` logging with cross-process file locking and 5 MiB rotation.
 """
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import math
 import os
 import re
+import sys
 import threading
-from collections.abc import Sequence
+import time
+from collections.abc import Generator, Iterable, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -27,6 +30,7 @@ RUNS_LOG_ENV = "AES_RUNS_LOG"
 DEFAULT_RUNS_LOG_PATH = ROOT_DIR / "log" / "runs.jsonl"
 MAX_RUNS_LOG_BYTES = 5 * 1024 * 1024
 _MAX_SUMMARY_CHARS = 500
+_LOCK_TIMEOUT_SEC = 2.0
 _CST = timezone(timedelta(hours=8))
 
 _JOURNAL_LOCK = threading.Lock()
@@ -37,24 +41,23 @@ _BRANCH_CACHE: tuple[str, int, int, str] | None = None
 _PEM_BEGIN = "-----" + "BEGIN "
 _PEM_END = "-----" + "END "
 _PEM_TAIL = "PRIVATE " + "KEY" + "-----"
-_PEM_PRIVATE_KEY_RE = re.compile(
-    re.escape(_PEM_BEGIN)
-    + r"[A-Z0-9 ]*"
-    + re.escape(_PEM_TAIL)
-    + r"[\s\S]*?"
-    + re.escape(_PEM_END)
-    + r"[A-Z0-9 ]*"
-    + re.escape(_PEM_TAIL)
-)
-_PEM_HEADER_RE = re.compile(re.escape(_PEM_BEGIN) + r"[A-Z0-9 ]*" + re.escape(_PEM_TAIL))
-_PEM_FOOTER_RE = re.compile(re.escape(_PEM_END) + r"[A-Z0-9 ]*" + re.escape(_PEM_TAIL))
+_PEM_HEADER_RE = re.compile(re.escape(_PEM_BEGIN) + r"[A-Z0-9 ]{0,48}" + re.escape(_PEM_TAIL))
+_PEM_FOOTER_RE = re.compile(re.escape(_PEM_END) + r"[A-Z0-9 ]{0,48}" + re.escape(_PEM_TAIL))
 
-# URL credentials: scheme://user:pass@host
+# URL credentials in authority segment only (stop before ? / #, greedy up to last @).
 _URL_USERINFO_RE = re.compile(
-    r"(?i)([a-z][a-z0-9+.-]*://)(?!\[REDACTED\]@)([^/\s@\"']+)@"
+    r"(?i)([a-z][a-z0-9+.-]*://)(?!\[REDACTED\]@)([^/\s?#\"']+)@"
 )
 
-# Explicit UID (Chinese & English keys, quoted or unquoted values) and inline UID watermark.
+# Explicit UID (Chinese & English keys, quoted/unquoted, parenthesized, inline up to 20 digits).
+_UID_PAREN_RE = re.compile(
+    r"(?i)"
+    r"((?:(?:玩家|角色|账号|账户|用户|游戏)(?:U[I1l|]D|ID|编号)"
+    r"|(?<![A-Za-z0-9_])U[I1l|]D)[ \t]*[(（][ \t]*)"
+    r"(?!\[UID_REDACTED\]|\[REDACTED)"
+    r"([A-Za-z0-9][A-Za-z0-9_.-]{3,63})"
+    r"([ \t]*[)）])"
+)
 _UID_KV_RE = re.compile(
     r"(?i)"
     r"((?:[\"']?)"
@@ -65,12 +68,21 @@ _UID_KV_RE = re.compile(
     r"(\"(?:\\.|[^\"\\]){2,128}\"|'(?:\\.|[^'\\]){2,128}'|[A-Za-z0-9][A-Za-z0-9_.-]{3,63})"
 )
 _UID_INLINE_RE = re.compile(
-    r"(?i)(?<![A-Za-z0-9_])U[I1l|]D(?:[ \t]*[:：#=\-][ \t]*|[ \t]+)?\d(?:[-]?\d){4,14}(?!\d)"
+    r"(?i)"
+    r"((?:玩家|角色|账号|账户|用户|游戏)(?:U[I1l|]D|ID|编号)[ \t]+"
+    r"|(?<![A-Za-z0-9_])U[I1l|]D(?:[ \t]*[:：#=\-][ \t]*|[ \t]+)?)"
+    r"(?!\[UID_REDACTED\]|\[REDACTED)"
+    r"\d(?:[-]?\d){4,19}(?!\d)"
 )
 
-# Chinese mainland mobile numbers (consistent separator, never matching across newlines or inside hashes).
+# Chinese mainland mobile numbers (+86 / 86 / 0086, consistent separator, no cross-newline match).
 _CN_PHONE_RE = re.compile(
-    r"(?<![A-Za-z0-9])(?:\+?86[ \t\-]?)?(1[3-9]\d)(?P<sep>[ \t\-]?)(\d{4})(?P=sep)(\d{4})(?![A-Za-z0-9])"
+    r"(?<![A-Za-z0-9])(?P<cc>(?:\+?86|0086)[ \t\-]?)?(1[3-9]\d)(?P<sep>[ \t\-]?)(\d{4})(?P=sep)(\d{4})(?![A-Za-z0-9])"
+)
+_GAME_NUMERIC_KEY_PREFIX_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_])(?:gold|coins?|silver|damage|dmg|hp|cp|exp|score|power|"
+    r"skystone|stamina|leif|bookmark|mystic|covenant|conquest_points|stigma|powder|"
+    r"ts|ms|timestamp|duration_ms|elapsed_ms|bytes|size|offset|count|total)[ \t]*[:=：][ \t]*$"
 )
 
 # Email addresses.
@@ -78,45 +90,71 @@ _EMAIL_RE = re.compile(
     r"(?i)(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?![A-Za-z0-9._%+-])"
 )
 
-# Host user home paths (Windows / macOS / Linux).
+# Host user home paths (Windows / macOS / Linux / /root/), Unicode & bounded spaces, stop at CJK punct.
+_PATH_CHAR = r"[^\s\"'<>|(),;\]}，。；：！？、“”‘’（）【】]"
+_WIN_USER_CHAR = r"[^\s:\\/\"'<>|(),;\]}，。；：！？、“”‘’（）【】]"
+_POSIX_USER_CHAR = r"[^\s:/\"'<>|(),;\]}，。；：！？、“”‘’（）【】]"
 _WIN_USER_PATH_RE = re.compile(
-    r"[A-Za-z]:[\\/]+Users[\\/]+(?!(?:<|user\b|example\b|placeholder\b))[A-Za-z0-9._-]+(?:[\\/][^\s\"'<>|(),\]}]+)*",
+    rf"[A-Za-z]:(?P<wsep>[\\/]+)Users(?P=wsep)"
+    rf"(?!(?:<|example(?=[\\/]|$|\s)|placeholder(?=[\\/]|$|\s)))"
+    rf"(?:{_WIN_USER_CHAR}+(?:[ ]{_WIN_USER_CHAR}+){{1,2}}(?=(?P=wsep))|{_WIN_USER_CHAR}+)"
+    rf"(?:[\\/]{_PATH_CHAR}+)*",
     re.IGNORECASE,
 )
 _POSIX_USER_PATH_RE = re.compile(
-    r"(?<![A-Za-z0-9_])/(?:Users|home)/(?!(?:<|user\b|example\b|placeholder\b))[A-Za-z0-9._-]+(?:/[^\s\"'<>|(),\]}]+)*"
+    rf"(?<![A-Za-z0-9_])(?:"
+    rf"/(?:Users|home)/(?!(?:<|example(?=/|$|\s)|placeholder(?=/|$|\s)))"
+    rf"(?:{_POSIX_USER_CHAR}+(?:[ ]{_POSIX_USER_CHAR}+){{1,2}}(?=/)|{_POSIX_USER_CHAR}+)"
+    rf"(?:/{_PATH_CHAR}+)*"
+    rf"|/root(?:/{_PATH_CHAR}*|(?=$|[\s\"'<>|(),;\]}}，。；：！？、“”‘’（）【】]))"
+    rf")"
 )
 
-# Auth tokens, JWTs, known API key prefixes, and sensitive KV pairs.
+# Auth tokens, JWTs, known API key prefixes, Cookie headers, and sensitive KV pairs.
 _BEARER_TOKEN_RE = re.compile(
-    r"(?i)\b(Bearer[ \t]+)(?!\[REDACTED_TOKEN\]|\[REDACTED\])[A-Za-z0-9._~+/=-]{6,}"
+    r"(?i)\b(Bearer[ \t]+)(?!\[REDACTED(?:_TOKEN)?\])[A-Za-z0-9._~+/=-]{6,}"
 )
 _BASIC_AUTH_RE = re.compile(
-    r"(?i)\b(Basic[ \t]+)(?!\[REDACTED_TOKEN\]|\[REDACTED\])[A-Za-z0-9+/=]{8,}"
+    r"(?i)\b(Basic[ \t]+)(?!\[REDACTED(?:_TOKEN)?\])[A-Za-z0-9+/=]{8,}"
 )
 _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b")
 _API_SECRET_RE = re.compile(
     r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{12,}|"
+    r"glpat-[A-Za-z0-9_-]{16,}|"
     r"sk-[A-Za-z0-9_\-]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|"
-    r"AIza[A-Za-z0-9_-]{12,}|AKIA[0-9A-Z]{16})\b"
+    r"AIza[A-Za-z0-9_-]{12,}|AKIA[0-9A-Z]{16}|"
+    r"LTAI[A-Za-z0-9]{12,}|AKID[A-Za-z0-9]{16,})\b"
+)
+_COOKIE_KV_RE = re.compile(
+    r"(?i)"
+    r"((?:[\"']?)(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]{0,64}cookie|set[_-]?cookie)(?![A-Za-z0-9_])(?:[\"']?)[ \t]*[:=：][ \t]*)"
+    r"(?![\"']?(?:\[REDACTED|<REDACTED|(?:null|none|true|false)(?![A-Za-z0-9_.-])))"
+    r"(\"(?:\\.|[^\"\\])+\"|'(?:\\.|[^'\\])+'|[^\s}\]][^\r\n}\]]*)"
 )
 _KV_SECRET_RE = re.compile(
     r"(?i)"
     r"((?:[\"']?)"
     r"(?:(?:用户名|密码|口令|密钥|秘钥|令牌|凭据|凭证|账号列表|账号|账户|手机号|电话号码|邮箱)"
-    r"|(?<![A-Za-z0-9_])(?:(?:[a-z0-9]+[_-]){0,4}(?:token|api[_-]?key|apikey|secret|password|passwd|cookie|credential|session[_-]?id)"
-    r"|authorization|set-cookie)(?![A-Za-z0-9_]))"
+    r"|(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{0,64}"
+    r"(?:token|api[_-]?key|secret|password|passwd|credential|session[_-]?id|"
+    r"authorization|user[_-]?name|open[_-]?id|stove[_-]?id)(?![A-Za-z0-9_]))"
     r"(?:[\"']?)[ \t]*[:=：][ \t]*)"
-    r"(?![\"']?(?:(?:Bearer|Basic)[ \t]+\[REDACTED_TOKEN\]|\[REDACTED|\[UID_REDACTED\]|\[PHONE_REDACTED\]|\[EMAIL_REDACTED\]"
+    r"(?![\"']?(?:(?:Bearer|Basic)[ \t]+\[REDACTED(?:_TOKEN)?\]|\[REDACTED|\[UID_REDACTED\]|\[PHONE_REDACTED\]|\[EMAIL_REDACTED\]"
     r"|<REDACTED|<USER_PATH>|(?:null|none|true|false)(?![A-Za-z0-9_.-])))"
-    r"(\"(?:\\.|[^\"\\])+\"|'(?:\\.|[^'\\])+'|[^\s,;\}\]]+)"
+    r"(\"(?:\\.|[^\"\\])+\"|'(?:\\.|[^'\\])+'|[^\s,;\}\]，。；]+)"
 )
 
-# Private IPv4 (plus link-local / CGNAT) and non-loopback IPv6.
-_IPV4_RE = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?(?![\d.])")
-_BRACKET_IPV6_RE = re.compile(r"\[([0-9a-fA-F:]+(?:%[A-Za-z0-9._-]+)?)\](?::\d{1,5})?")
+# Private IPv4 (plus link-local / CGNAT) and non-loopback IPv6 (including IPv4-mapped IPv6).
+_IPV4_DOTTED = r"\d{1,3}(?:\.\d{1,3}){3}"
+_IPV4_RE = re.compile(rf"(?<!\d)(?<!\d\.)({_IPV4_DOTTED})(?::\d{{1,5}})?(?!\.\d)(?!\d)")
+_BRACKET_IPV6_RE = re.compile(
+    rf"\[([0-9a-fA-F:]+(?::{_IPV4_DOTTED})?(?:%[A-Za-z0-9._-]+)?)\](?::\d{{1,5}})?"
+)
 _BARE_IPV6_RE = re.compile(
-    r"(?<![A-Za-z0-9:])([0-9a-fA-F]{0,4}(?::[0-9a-fA-F]{0,4}){2,7}(?:%[A-Za-z0-9._-]+)?)(?![A-Za-z0-9:])"
+    rf"(?<![A-Za-z0-9:])("
+    rf"[0-9a-fA-F]{{0,4}}(?::[0-9a-fA-F]{{0,4}}){{2,6}}:{_IPV4_DOTTED}(?:%[A-Za-z0-9._-]+)?"
+    rf"|[0-9a-fA-F]{{0,4}}(?::[0-9a-fA-F]{{0,4}}){{2,7}}(?:%[A-Za-z0-9._-]+)?"
+    rf")(?![A-Za-z0-9:]|\.\d)"
 )
 _CGNAT_NET = ipaddress.IPv4Network("100.64.0.0/10")
 
@@ -128,6 +166,14 @@ def _replace_kv_value(match: re.Match[str], placeholder: str) -> str:
     if val.startswith("'") and val.endswith("'"):
         return f"{prefix}'{placeholder}'"
     return f"{prefix}{placeholder}"
+
+
+def _redact_cn_phone(match: re.Match[str]) -> str:
+    if not match.group("cc") and not match.group("sep"):
+        before = match.string[max(0, match.start() - 32) : match.start()]
+        if _GAME_NUMERIC_KEY_PREFIX_RE.search(before):
+            return match.group(0)
+    return "[PHONE_REDACTED]"
 
 
 def _redact_ipv4(match: re.Match[str]) -> str:
@@ -151,6 +197,8 @@ def _is_non_loopback_ipv6(raw_addr: str) -> bool:
         parsed = ipaddress.IPv6Address(addr)
     except ValueError:
         return False
+    if parsed.ipv4_mapped is not None:
+        return not (parsed.ipv4_mapped.is_loopback or parsed.ipv4_mapped.is_unspecified)
     return not (parsed.is_loopback or parsed.is_unspecified)
 
 
@@ -168,21 +216,56 @@ def _split_line_ending(line: str) -> tuple[str, str]:
     return line, ""
 
 
-def redact_sensitive_text(text: str, *, runtime_secrets: Sequence[str] = ()) -> str:
-    """Redact UIDs, CN phones, emails, user paths, credentials, and private IPs."""
-    if not text:
-        return ""
-    s = str(text)
+def _scan_pem_linear(
+    text: str,
+    *,
+    in_pem_block: bool = False,
+    close_unclosed_at_eof: bool = True,
+) -> tuple[str, bool]:
+    """O(N) linear scanner for PEM private key blocks (handles unclosed and multi-block lines)."""
+    if not in_pem_block and _PEM_BEGIN not in text:
+        return text, False
+    out: list[str] = []
+    pos = 0
+    n = len(text)
+    while pos < n:
+        if in_pem_block:
+            footer = _PEM_FOOTER_RE.search(text, pos)
+            if footer is None:
+                out.append("[REDACTED_PRIVATE_KEY]")
+                return "".join(out), (not close_unclosed_at_eof)
+            out.append("[REDACTED_PRIVATE_KEY]")
+            pos = footer.end()
+            in_pem_block = False
+        else:
+            header = _PEM_HEADER_RE.search(text, pos)
+            if header is None:
+                out.append(text[pos:])
+                break
+            if header.start() > pos:
+                out.append(text[pos : header.start()])
+            pos = header.end()
+            footer = _PEM_FOOTER_RE.search(text, pos)
+            if footer is None:
+                out.append("[REDACTED_PRIVATE_KEY]")
+                return "".join(out), (not close_unclosed_at_eof)
+            out.append("[REDACTED_PRIVATE_KEY]")
+            pos = footer.end()
+            in_pem_block = False
+    return "".join(out), in_pem_block
+
+
+def _redact_non_pem_text(text: str, *, runtime_secrets: Sequence[str] = ()) -> str:
+    s = text
     for secret in runtime_secrets:
         tok = str(secret or "").strip()
         if len(tok) >= 4 and tok in s:
             s = s.replace(tok, "[REDACTED]")
-    s = _PEM_PRIVATE_KEY_RE.sub("[REDACTED_PRIVATE_KEY]", s)
-    s = _PEM_HEADER_RE.sub("[REDACTED_PRIVATE_KEY]", s)
     s = _URL_USERINFO_RE.sub(r"\1[REDACTED]@", s)
+    s = _UID_PAREN_RE.sub(r"\1[UID_REDACTED]\3", s)
     s = _UID_KV_RE.sub(lambda m: _replace_kv_value(m, "[UID_REDACTED]"), s)
-    s = _UID_INLINE_RE.sub("[UID_REDACTED]", s)
-    s = _CN_PHONE_RE.sub("[PHONE_REDACTED]", s)
+    s = _UID_INLINE_RE.sub(r"\1[UID_REDACTED]", s)
+    s = _CN_PHONE_RE.sub(_redact_cn_phone, s)
     s = _EMAIL_RE.sub("[EMAIL_REDACTED]", s)
     s = _WIN_USER_PATH_RE.sub("<USER_PATH>", s)
     s = _POSIX_USER_PATH_RE.sub("<USER_PATH>", s)
@@ -190,6 +273,7 @@ def redact_sensitive_text(text: str, *, runtime_secrets: Sequence[str] = ()) -> 
     s = _BASIC_AUTH_RE.sub(r"\1[REDACTED_TOKEN]", s)
     s = _JWT_RE.sub("[REDACTED_TOKEN]", s)
     s = _API_SECRET_RE.sub("[REDACTED_SECRET]", s)
+    s = _COOKIE_KV_RE.sub(lambda m: _replace_kv_value(m, "[REDACTED]"), s)
     s = _KV_SECRET_RE.sub(lambda m: _replace_kv_value(m, "[REDACTED]"), s)
     s = _BRACKET_IPV6_RE.sub(_redact_ipv6, s)
     s = _BARE_IPV6_RE.sub(_redact_ipv6, s)
@@ -197,7 +281,15 @@ def redact_sensitive_text(text: str, *, runtime_secrets: Sequence[str] = ()) -> 
     return s
 
 
-def _redact_log_sequence(items: Sequence[Any], *, runtime_secrets: Sequence[str] = ()) -> list[Any]:
+def redact_sensitive_text(text: str, *, runtime_secrets: Sequence[str] = ()) -> str:
+    """Redact UIDs, CN phones, emails, user paths, credentials, PEM keys, and private IPs."""
+    if not text:
+        return ""
+    s, _ = _scan_pem_linear(str(text), in_pem_block=False, close_unclosed_at_eof=True)
+    return _redact_non_pem_text(s, runtime_secrets=runtime_secrets)
+
+
+def _redact_log_sequence(items: Iterable[Any], *, runtime_secrets: Sequence[str] = ()) -> list[Any]:
     out: list[Any] = []
     in_pem_block = False
     for item in items:
@@ -205,35 +297,45 @@ def _redact_log_sequence(items: Sequence[Any], *, runtime_secrets: Sequence[str]
             out.append(item)
             continue
         body, eol = _split_line_ending(item)
-        if in_pem_block:
-            footer = _PEM_FOOTER_RE.search(body)
-            if footer is not None:
-                in_pem_block = False
-                tail = redact_sensitive_text(body[footer.end() :], runtime_secrets=runtime_secrets)
-                out.append(f"[REDACTED_PRIVATE_KEY]{tail}{eol}")
-            else:
-                out.append(f"[REDACTED_PRIVATE_KEY]{eol}")
-            continue
-        header = _PEM_HEADER_RE.search(body)
-        if header is not None and _PEM_FOOTER_RE.search(body[header.end() :]) is None:
-            in_pem_block = True
-            head = redact_sensitive_text(body[: header.start()], runtime_secrets=runtime_secrets)
-            out.append(f"{head}[REDACTED_PRIVATE_KEY]{eol}")
-            continue
-        out.append(f"{redact_sensitive_text(body, runtime_secrets=runtime_secrets)}{eol}")
+        pem_cleaned, in_pem_block = _scan_pem_linear(
+            body,
+            in_pem_block=in_pem_block,
+            close_unclosed_at_eof=False,
+        )
+        redacted = _redact_non_pem_text(pem_cleaned, runtime_secrets=runtime_secrets)
+        out.append(f"{redacted}{eol}")
     return out
 
 
 def redact_sensitive_logs(logs: Any, *, runtime_secrets: Sequence[str] = ()) -> Any:
     """Redact log lines while preserving container type, non-string items, and idempotency."""
-    if logs is None:
-        return None
+    if logs is None or isinstance(logs, (bytes, bytearray)):
+        return logs
     if isinstance(logs, str):
         return redact_sensitive_text(logs, runtime_secrets=runtime_secrets)
     if isinstance(logs, list):
         return _redact_log_sequence(logs, runtime_secrets=runtime_secrets)
     if isinstance(logs, tuple):
         return tuple(_redact_log_sequence(logs, runtime_secrets=runtime_secrets))
+    if isinstance(logs, set):
+        return {
+            redact_sensitive_text(item, runtime_secrets=runtime_secrets) if isinstance(item, str) else item
+            for item in logs
+        }
+    if isinstance(logs, frozenset):
+        return frozenset(
+            redact_sensitive_text(item, runtime_secrets=runtime_secrets) if isinstance(item, str) else item
+            for item in logs
+        )
+    if isinstance(logs, dict):
+        return {
+            (redact_sensitive_text(k, runtime_secrets=runtime_secrets) if isinstance(k, str) else k): (
+                redact_sensitive_logs(v, runtime_secrets=runtime_secrets)
+            )
+            for k, v in logs.items()
+        }
+    if isinstance(logs, Iterable):
+        return _redact_log_sequence(logs, runtime_secrets=runtime_secrets)
     return logs
 
 
@@ -244,6 +346,57 @@ def resolve_runs_log_path(log_path: str | Path | None = None) -> Path:
     if env_path := os.environ.get(RUNS_LOG_ENV, "").strip():
         return Path(env_path)
     return DEFAULT_RUNS_LOG_PATH
+
+
+@contextlib.contextmanager
+def _cross_process_file_lock(lock_path: Path, *, timeout_sec: float = _LOCK_TIMEOUT_SEC) -> Generator[None, None, None]:
+    """Acquire a bounded cross-process lock on a sibling .lock file (Windows msvcrt / POSIX fcntl)."""
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as fh:
+        fd = fh.fileno()
+        locked = False
+        deadline = time.perf_counter() + max(0.0, timeout_sec)
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                while True:
+                    try:
+                        fh.seek(0)
+                        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                        locked = True
+                        break
+                    except OSError:
+                        if time.perf_counter() >= deadline:
+                            raise
+                        time.sleep(0.005)
+            else:
+                import fcntl
+
+                while True:
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        locked = True
+                        break
+                    except OSError:
+                        if time.perf_counter() >= deadline:
+                            raise
+                        time.sleep(0.005)
+            yield
+        finally:
+            if locked:
+                try:
+                    if sys.platform == "win32":
+                        import msvcrt
+
+                        fh.seek(0)
+                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                    else:
+                        import fcntl
+
+                        fcntl.flock(fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
 
 
 def _resolve_git_head_path(repo_root: Path) -> Path | None:
@@ -343,7 +496,7 @@ def append_run_record(
     log_path: str | Path | None = None,
     max_bytes: int = MAX_RUNS_LOG_BYTES,
 ) -> dict[str, Any] | None:
-    """Append one redacted structured record to runs.jsonl (Fail-Safe, 5 MiB rotation)."""
+    """Append one redacted structured record to runs.jsonl (Fail-Safe, cross-process locked, 5 MiB rotation)."""
     try:
         safe_exit = _coerce_exit_code(exit_code)
         record: dict[str, Any] = {
@@ -362,7 +515,8 @@ def append_run_record(
         }
         line = json.dumps(record, ensure_ascii=False) + "\n"
         target = resolve_runs_log_path(log_path)
-        with _JOURNAL_LOCK:
+        lock_path = target.with_name(f"{target.name}.lock")
+        with _JOURNAL_LOCK, _cross_process_file_lock(lock_path):
             target.parent.mkdir(parents=True, exist_ok=True)
             if max_bytes > 0 and target.is_file():
                 try:
@@ -373,6 +527,7 @@ def append_run_record(
                     pass
             with target.open("a", encoding="utf-8", newline="\n") as fh:
                 fh.write(line)
+                fh.flush()
         return record
     except Exception:  # noqa: BLE001
         return None

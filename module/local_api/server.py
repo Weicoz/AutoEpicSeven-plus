@@ -49,6 +49,12 @@ _LOOPBACK_HDR_HOSTS = frozenset(("127.0.0.1", "localhost", "[::1]"))
 _PROXY_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP", "Forwarded")
 _ALWAYS_JOURNAL_METHODS = frozenset(("POST", "PUT", "PATCH", "DELETE"))
 _ALWAYS_JOURNAL_GET_PATHS = frozenset(("/api/v1/upstream",))
+_AUTH_DENIAL_CODES = frozenset((401, 403))
+_AUTH_DENIAL_WINDOW_SEC = 60.0
+_AUTH_DENIAL_BURST = 3
+_AUTH_DENIAL_MAX_KEYS = 256
+_AUTH_DENIAL_LOCK = threading.Lock()
+_AUTH_DENIAL_STATE: dict[tuple[str, str, int], tuple[float, int, int]] = {}
 _EXCLUDED_METHODS = frozenset(("loop", "run", "start", "stop", "goto_main", "error_postprocess"))
 _BOOL_MAP = {"true": True, "1": True, "yes": True, "on": True, "false": False, "0": False, "no": False, "off": False}
 
@@ -625,6 +631,26 @@ class _LocalApiHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         logger.debug(f"[LocalAPI] {self.address_string()} - {format % args}")
 
+    def _allow_auth_denial_journal(self, method: str, path: str, status_code: int, now: float) -> tuple[bool, int]:
+        key = (method, path, status_code)
+        with _AUTH_DENIAL_LOCK:
+            state = _AUTH_DENIAL_STATE.get(key)
+            if state is None:
+                if len(_AUTH_DENIAL_STATE) >= _AUTH_DENIAL_MAX_KEYS:
+                    oldest_key = min(_AUTH_DENIAL_STATE, key=lambda k: _AUTH_DENIAL_STATE[k][0])
+                    _AUTH_DENIAL_STATE.pop(oldest_key, None)
+                _AUTH_DENIAL_STATE[key] = (now, 1, 0)
+                return True, 0
+            win_start, emitted, suppressed = state
+            if now - win_start >= _AUTH_DENIAL_WINDOW_SEC:
+                _AUTH_DENIAL_STATE[key] = (now, 1, 0)
+                return True, suppressed
+            if emitted < _AUTH_DENIAL_BURST:
+                _AUTH_DENIAL_STATE[key] = (win_start, emitted + 1, suppressed)
+                return True, 0
+            _AUTH_DENIAL_STATE[key] = (win_start, emitted, suppressed + 1)
+            return False, 0
+
     def _maybe_record_journal(self, status_code: int, err_msg: str) -> None:
         if getattr(self, "_req_journaled", True):
             return
@@ -639,11 +665,19 @@ class _LocalApiHandler(BaseHTTPRequestHandler):
             or (method == "GET" and path in _ALWAYS_JOURNAL_GET_PATHS)
             or status_code >= 400
         ):
+            now = time.perf_counter()
+            suppressed = 0
+            if status_code in _AUTH_DENIAL_CODES:
+                allowed, suppressed = self._allow_auth_denial_journal(method, path, status_code, now)
+                if not allowed:
+                    return
             summary = f"http={status_code}" + (f" error={err_msg}" if err_msg else "")
+            if suppressed > 0:
+                summary += f" suppressed={suppressed}"
             append_run_record(
                 entry="local_api",
                 action=f"{method} {path}",
-                duration_ms=(time.perf_counter() - started_at) * 1000.0,
+                duration_ms=(now - started_at) * 1000.0,
                 exit_code=0 if status_code < 400 else 1,
                 status="ok" if status_code < 400 else "error",
                 error_code=None if status_code < 400 else f"HTTP_{status_code}",
