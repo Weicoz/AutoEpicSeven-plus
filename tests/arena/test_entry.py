@@ -2,12 +2,15 @@
 
 import unittest
 from contextlib import ExitStack
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from module.config import server
+from module.config.config import TaskDeferred
 
 server.set_lang('global_cn')
 
+from tasks.arena.arena import Arena
 from tasks.base.page import page_arena_hub
 from tests.support.arena_entry import entry_replay
 from tests.support.interaction import scene
@@ -181,6 +184,38 @@ class ArenaEntryTests(unittest.TestCase):
             replay.task.ui_goto.assert_not_called()
             self.assertEqual(replay.actions, [])
 
+    def test_settlement_entry_accepts_normal_arena_page(self):
+        with entry_replay([scene('ARENA_CHECK')], self.clock) as replay:
+            self.assertEqual(replay.task._enter_settling_arena(), 'entered')
+            replay.task.ui_goto.assert_not_called()
+            self.assertEqual(replay.actions, [])
+
+    def test_settlement_entry_timeout_defers_with_diagnostics(self):
+        frames = [scene(seconds=0.3)] * 190
+        with entry_replay(frames, self.clock) as replay:
+            with patch('tasks.arena.entry.logger') as logger:
+                self.assertEqual(
+                    replay.task._enter_settling_arena(skip_first_screenshot=False),
+                    'settling_unavailable',
+                )
+            timeout_logs = [
+                call.args for call in logger.warning.call_args_list
+                if call.args and str(call.args[0]).startswith('Arena settlement entry timeout')
+            ]
+            self.assertEqual(len(timeout_logs), 1)
+            message = timeout_logs[0][0] % timeout_logs[0][1:]
+            self.assertIn('settling_npc=False', message)
+            self.assertIn('common_entry_clicks=0', message)
+
+    def test_settlement_entry_caps_clicks_and_never_resets_timeout(self):
+        frames = [scene('ARENA_COMMON_ENTRY', page='page_arena_hub', seconds=0.3)] * 190
+        with entry_replay(frames, self.clock) as replay:
+            self.assertEqual(
+                replay.task._enter_settling_arena(skip_first_screenshot=False),
+                'settling_unavailable',
+            )
+            self.assertEqual(len(replay.clicks('ARENA_COMMON_ENTRY')), 3)
+
     def test_arena_goto_selects_current_settlement_route(self):
         for settling, expected in ((False, 'entered'), (True, 'settling_npc')):
             with self.subTest(settling=settling), entry_replay([scene()], self.clock) as replay:
@@ -192,3 +227,57 @@ class ArenaEntryTests(unittest.TestCase):
                 unselected = replay.task._enter_arena if settling else replay.task._enter_settling_arena
                 selected.assert_called_once_with(skip_first_screenshot=False)
                 unselected.assert_not_called()
+
+    def test_arena_goto_passes_configured_server_update_to_settlement_guard(self):
+        with entry_replay([scene()], self.clock) as replay:
+            replay.task.config.Scheduler_ServerUpdate = '18:00'
+            replay.task._enter_arena = Mock(return_value='entered')
+            with patch('tasks.arena.entry.is_arena_settling_period', return_value=False) as guard:
+                self.assertEqual(replay.task.arena_goto(skip_first_screenshot=False), 'entered')
+            guard.assert_called_once_with(server_update='18:00')
+
+    def test_arena_goto_falls_back_to_region_reset_when_scheduler_missing(self):
+        with entry_replay([scene()], self.clock) as replay:
+            del replay.task.config.Scheduler_ServerUpdate
+            replay.task.config.Emulator_PackageName = 'OVERSEA-Play'
+            replay.task.config.Emulator_ServerRegion = 'Global'
+            replay.task._enter_arena = Mock(return_value='entered')
+            with patch('tasks.arena.entry.is_arena_settling_period', return_value=False) as guard:
+                self.assertEqual(replay.task.arena_goto(skip_first_screenshot=False), 'entered')
+            guard.assert_called_once_with(server_update='18:00')
+
+    def test_arena_run_defers_when_settlement_entry_is_unavailable(self):
+        task = object.__new__(Arena)
+        task.config = SimpleNamespace(
+            Arena_NPCCombat=False,
+            Scheduler_ServerUpdate='18:00',
+            task_delay=Mock(),
+        )
+        task.device = SimpleNamespace(app_is_running=lambda: True, image=object())
+        task.arena_goto = Mock(return_value='settling_unavailable')
+        with patch('tasks.arena.arena.ResourceCoordinator'):
+            with self.assertRaises(TaskDeferred):
+                task.run()
+        task.config.task_delay.assert_called_once_with(server_update=True)
+
+    def test_arena_run_defers_when_npc_recovery_loses_settlement_entry(self):
+        task = object.__new__(Arena)
+        task.config = SimpleNamespace(
+            Arena_NPCCombat=True,
+            Scheduler_ServerUpdate='18:00',
+            task_delay=Mock(),
+        )
+        task.device = SimpleNamespace(app_is_running=lambda: True, image=object())
+        task._is_npc_combat_context = lambda: False
+        task.arena_goto = Mock(return_value='entered')
+        task._update_arena_dashboard_snapshot = Mock()
+
+        def npc_combat(skip_first_screenshot=True):
+            task._arena_entry_status = 'settling_unavailable'
+            return False
+
+        task._run_npc_combat = npc_combat
+        with patch('tasks.arena.arena.ResourceCoordinator'):
+            with self.assertRaises(TaskDeferred):
+                task.run()
+        task.config.task_delay.assert_called_once_with(server_update=True)

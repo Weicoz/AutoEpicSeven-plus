@@ -7,6 +7,7 @@ from module.base.timer import Timer
 from module.base.utils import crop, extract_white_letters
 from module.exception import GameNotRunningError, GamePageUnknownError, SessionInterrupted
 from module.logger import logger
+from module.local_api.run_journal import record_current_ui_page
 from module.ocr.language import resolve_ocr_lang
 from module.ocr.ocr import Ocr, OcrWhiteLetterOnComplexBackground
 from tasks.base.assets.assets_base_page import MENU_PETS_GIFT
@@ -307,6 +308,7 @@ class UI(ResourceBarMixin, MainPage):
                 if self.ui_page_appear(page=page):
                     logger.attr("UI", page.name)
                     self.ui_current = page
+                    record_current_ui_page(page.name)
                     return page
 
             # Unknown page but able to handle
@@ -381,6 +383,7 @@ class UI(ResourceBarMixin, MainPage):
             # Destination page
             if self.ui_page_appear(destination):
                 logger.info(f'Page arrive: {destination}')
+                record_current_ui_page(destination.name)
                 if self.ui_page_confirm(destination):
                     logger.info(f'Page arrive confirm {destination}')
                 if destination == page_main:
@@ -406,6 +409,7 @@ class UI(ResourceBarMixin, MainPage):
                 if page.parent is None or page.check_button is None:
                     continue
                 if self.ui_page_appear(page):
+                    record_current_ui_page(page.name)
                     if pending_source is not None and page != pending_target and not switch_retry.reached():
                         break
                     # Keep ui_goto deterministic: do not mix opportunistic side actions

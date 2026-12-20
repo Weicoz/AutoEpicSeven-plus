@@ -10,6 +10,7 @@ Provides:
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import ipaddress
 import json
 import math
@@ -25,10 +26,14 @@ from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 SCHEMA_VERSION = "1.0.0"
+FAULT_SCHEMA_VERSION = "1.0.0"
 REPO_NAME = "AutoEpicSeven"
 RUNS_LOG_ENV = "AES_RUNS_LOG"
 DEFAULT_RUNS_LOG_PATH = ROOT_DIR / "log" / "runs.jsonl"
+FAULTS_LOG_ENV = "AES_FAULTS_LOG"
+DEFAULT_FAULTS_LOG_PATH = ROOT_DIR / "log" / "faults.jsonl"
 MAX_RUNS_LOG_BYTES = 5 * 1024 * 1024
+MAX_FAULTS_LOG_BYTES = 5 * 1024 * 1024
 _MAX_SUMMARY_CHARS = 500
 _LOCK_TIMEOUT_SEC = 2.0
 _CST = timezone(timedelta(hours=8))
@@ -36,6 +41,8 @@ _CST = timezone(timedelta(hours=8))
 _JOURNAL_LOCK = threading.Lock()
 _BRANCH_LOCK = threading.Lock()
 _BRANCH_CACHE: tuple[str, int, int, str] | None = None
+_UI_PAGE_LOCK = threading.Lock()
+_LAST_UI_PAGE: str | None = None
 
 # PEM private key markers built via concatenation to avoid static secret-scanner false positives.
 _PEM_BEGIN = "-----" + "BEGIN "
@@ -353,6 +360,31 @@ def resolve_runs_log_path(log_path: str | Path | None = None) -> Path:
     return DEFAULT_RUNS_LOG_PATH
 
 
+def resolve_faults_log_path(log_path: str | Path | None = None) -> Path:
+    """Resolve faults.jsonl (explicit > AES_FAULTS_LOG > sibling of AES_RUNS_LOG > default)."""
+    if log_path is not None:
+        return Path(log_path)
+    if env_path := os.environ.get(FAULTS_LOG_ENV, "").strip():
+        return Path(env_path)
+    if runs_path := os.environ.get(RUNS_LOG_ENV, "").strip():
+        return Path(runs_path).with_name("faults.jsonl")
+    return DEFAULT_FAULTS_LOG_PATH
+
+
+def record_current_ui_page(page_name: str | None) -> None:
+    """Remember the last recognized UI page for structured fault diagnostics."""
+    global _LAST_UI_PAGE
+    cleaned = _clean_single_line(page_name, max_len=64) if page_name else None
+    with _UI_PAGE_LOCK:
+        _LAST_UI_PAGE = cleaned or None
+
+
+def get_current_ui_page() -> str | None:
+    """Return the last recognized UI page name, if any."""
+    with _UI_PAGE_LOCK:
+        return _LAST_UI_PAGE
+
+
 @contextlib.contextmanager
 def _cross_process_file_lock(lock_path: Path, *, timeout_sec: float = _LOCK_TIMEOUT_SEC) -> Generator[None, None, None]:
     """Acquire a bounded cross-process lock on a sibling .lock file (Windows msvcrt / POSIX fcntl)."""
@@ -574,3 +606,232 @@ def record_alas_task_run(
         fault_id=fault_id,
         summary=summary,
     )
+
+
+_FAULT_SENSITIVE_KEY_RE = re.compile(
+    r"(?i)(?:^|[^a-z0-9])("
+    r"uid|user[_-]?id|account[_-]?id|player[_-]?id|role[_-]?id|"
+    r"phone|mobile|tel|email|mail|path|file|dir|token|secret|password|passwd|"
+    r"credential|cookie|authorization|session|api[_-]?key|open[_-]?id|stove[_-]?id|"
+    r"玩家uid|角色uid|账号id|账户id|用户id|游戏id|用户名|密码|口令|密钥|秘钥|令牌|"
+    r"凭据|凭证|账号|账户|手机号|电话号码|邮箱"
+    r")(?:$|[^a-z0-9])"
+)
+_FAULT_ABS_HOST_PATH_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9+.:_-])"
+    r"(?:[A-Za-z]:[\\/][^\s\"'<>|(),;\]}]+"
+    r"|/(?:var|opt|etc|srv|usr|tmp|mnt|data|app|workspace|run|proc|sys|bin|lib|device|private)"
+    r"(?:/[^\s\"'<>|(),;\]}]*)?)"
+)
+
+
+def _sanitize_fault_text(value: Any, *, max_len: int = 300) -> str:
+    cleaned = _clean_single_line(value, max_len=max_len)
+    return _FAULT_ABS_HOST_PATH_RE.sub("<HOST_PATH>", cleaned)
+
+
+def _sanitize_fault_value(value: Any, *, depth: int = 0, key: str = "") -> Any:
+    if key and _FAULT_SENSITIVE_KEY_RE.search(key):
+        if value is None:
+            return None
+        return "[REDACTED]"
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        if isinstance(value, float) and not math.isfinite(value):
+            return None
+        return value
+    if depth >= 4:
+        return _sanitize_fault_text(value, max_len=120)
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for index, (item_key, item) in enumerate(value.items()):
+            if index >= 24:
+                break
+            safe_key = _clean_single_line(item_key, max_len=64) or f"field_{index}"
+            out[safe_key] = _sanitize_fault_value(
+                item, depth=depth + 1, key=str(item_key)
+            )
+        return out
+    if isinstance(value, (list, tuple)):
+        return [
+            _sanitize_fault_value(item, depth=depth + 1, key=key)
+            for item in list(value)[:20]
+        ]
+    return _sanitize_fault_text(value, max_len=300)
+
+
+def _sanitize_fault_path(value: Any) -> str | None:
+    if value is None:
+        return None
+    raw = str(value).strip().replace("\\", "/")
+    is_absolute = bool(re.match(r"^(?:[A-Za-z]:/|//|/)", raw))
+    if is_absolute:
+        try:
+            candidate = Path(raw)
+            raw = candidate.resolve().relative_to(ROOT_DIR.resolve()).as_posix()
+        except (OSError, ValueError):
+            return "<HOST_PATH>"
+    try:
+        if Path(raw).is_absolute():
+            raw = Path(raw).resolve().relative_to(ROOT_DIR.resolve()).as_posix()
+    except (OSError, ValueError):
+        return "<HOST_PATH>"
+    while raw.startswith("./"):
+        raw = raw[2:]
+    raw = re.sub(r"/{2,}", "/", raw)
+    return _sanitize_fault_text(raw, max_len=240) or None
+
+
+def compute_fault_fingerprint(
+    *,
+    task: str,
+    error_code: str,
+    summary: str,
+    page_state: dict[str, Any] | None = None,
+    task_state: dict[str, Any] | None = None,
+) -> str:
+    """Build a stable dedupe fingerprint from redacted fault identity fields."""
+    safe_task = _sanitize_fault_text(task, max_len=64).lower()
+    safe_code = _sanitize_fault_text(error_code, max_len=64).lower()
+    safe_summary = _sanitize_fault_text(summary, max_len=_MAX_SUMMARY_CHARS).lower()
+    page = (page_state or {}).get("page", "")
+    reason = (task_state or {}).get("reason", "")
+    material = "|".join(
+        (
+            safe_task,
+            safe_code,
+            re.sub(r"\s+", " ", safe_summary).strip(),
+            _sanitize_fault_text(page, max_len=64).lower(),
+            _sanitize_fault_text(reason, max_len=128).lower(),
+        )
+    )
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()[:16]
+
+
+def record_fault(
+    *,
+    task: str,
+    error_code: str,
+    summary: str,
+    page_state: dict[str, Any] | None = None,
+    task_state: dict[str, Any] | None = None,
+    snapshot_dir: str | Path | None = None,
+    log_file: str | Path | None = None,
+    repro: str | None = None,
+    log_path: str | Path | None = None,
+    max_bytes: int = MAX_FAULTS_LOG_BYTES,
+) -> dict[str, Any] | None:
+    """Upsert one redacted fault into log/faults.jsonl and aggregate by fingerprint."""
+    try:
+        safe_task = _sanitize_fault_text(task, max_len=64) or "unknown"
+        safe_code = _sanitize_fault_text(error_code, max_len=64) or "UnknownError"
+        safe_summary = _sanitize_fault_text(summary, max_len=_MAX_SUMMARY_CHARS) or safe_code
+        safe_page_state = _sanitize_fault_value(page_state or {}, depth=0)
+        if not isinstance(safe_page_state, dict):
+            safe_page_state = {}
+        safe_task_state = _sanitize_fault_value(task_state or {}, depth=0)
+        if not isinstance(safe_task_state, dict):
+            safe_task_state = {}
+        fingerprint = compute_fault_fingerprint(
+            task=safe_task,
+            error_code=safe_code,
+            summary=safe_summary,
+            page_state=safe_page_state,
+            task_state=safe_task_state,
+        )
+        fault_id = f"fault-{fingerprint}"
+        now = datetime.now(_CST).isoformat(timespec="milliseconds")
+        safe_snapshot = _sanitize_fault_path(snapshot_dir)
+        safe_log_file = _sanitize_fault_path(log_file)
+        safe_repro = _sanitize_fault_text(repro, max_len=240) or None
+
+        target = resolve_faults_log_path(log_path)
+        lock_path = target.with_name(f"{target.name}.lock")
+        with _JOURNAL_LOCK, _cross_process_file_lock(lock_path):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            records: list[dict[str, Any]] = []
+            if target.is_file():
+                try:
+                    raw_lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+                except OSError:
+                    raw_lines = []
+                for raw_line in raw_lines:
+                    raw_line = raw_line.strip()
+                    if not raw_line:
+                        continue
+                    try:
+                        parsed = json.loads(raw_line)
+                    except (TypeError, ValueError):
+                        continue
+                    if isinstance(parsed, dict):
+                        records.append(parsed)
+
+            existing = next(
+                (index for index, item in enumerate(records)
+                 if item.get("fingerprint") == fingerprint),
+                None,
+            )
+            if existing is None:
+                record: dict[str, Any] = {
+                    "schema_version": FAULT_SCHEMA_VERSION,
+                    "fault_id": fault_id,
+                    "fingerprint": fingerprint,
+                    "ts": now,
+                    "first_seen": now,
+                    "last_seen": now,
+                    "occurrences": 1,
+                    "task": safe_task,
+                    "error_code": safe_code,
+                    "summary": safe_summary,
+                    "page_state": safe_page_state,
+                    "task_state": safe_task_state,
+                    "snapshot_dir": safe_snapshot,
+                    "log_file": safe_log_file,
+                    "repro": safe_repro,
+                }
+                if max_bytes > 0 and target.is_file():
+                    try:
+                        if target.stat().st_size >= max_bytes:
+                            os.replace(target, target.with_name(f"{target.name}.1"))
+                            records = []
+                    except OSError:
+                        pass
+                records.append(record)
+            else:
+                record = records[existing]
+                try:
+                    count = int(record.get("occurrences", 1))
+                except (TypeError, ValueError):
+                    count = 1
+                record["occurrences"] = count + 1
+                record["last_seen"] = now
+                record["ts"] = now
+                record["summary"] = safe_summary
+                if safe_page_state:
+                    record["page_state"] = safe_page_state
+                if safe_task_state:
+                    record["task_state"] = safe_task_state
+                if safe_snapshot:
+                    record["snapshot_dir"] = safe_snapshot
+                if safe_log_file:
+                    record["log_file"] = safe_log_file
+                if safe_repro:
+                    record["repro"] = safe_repro
+
+            payload = "".join(
+                json.dumps(item, ensure_ascii=False) + "\n" for item in records
+            )
+            temp_path = target.with_name(f"{target.name}.tmp-{os.getpid()}")
+            try:
+                temp_path.write_text(payload, encoding="utf-8", newline="\n")
+                os.replace(temp_path, target)
+            except Exception:
+                try:
+                    temp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                raise
+            return record
+    except Exception:  # noqa: BLE001
+        return None

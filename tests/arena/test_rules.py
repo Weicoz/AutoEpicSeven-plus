@@ -14,7 +14,7 @@ from module.config.config_updater import ConfigUpdater
 
 server.set_lang('global_cn')
 
-from tasks.arena.entry import is_arena_settling_period
+from tasks.arena.entry import arena_settlement_window, is_arena_settling_period
 
 
 class ArenaRuleTests(unittest.TestCase):
@@ -121,3 +121,41 @@ class ArenaRuleTests(unittest.TestCase):
             ):
                 with self.subTest(value=value):
                     self.assertEqual(is_arena_settling_period(value), expected)
+
+    def test_settlement_window_follows_configured_server_reset_time(self):
+        for server_update, timestamp, expected in (
+            # Global resets at 18:00 UTC+8: settlement is Monday 12:00-18:00.
+            ('18:00', '2026-12-21T00:37:00+08:00', False),
+            ('18:00', '2026-12-20T20:00:00+08:00', False),
+            ('18:00', '2026-12-21T11:59:59+08:00', False),
+            ('18:00', '2026-12-21T12:00:00+08:00', True),
+            ('18:00', '2026-12-21T17:59:59+08:00', True),
+            ('18:00', '2026-12-21T18:00:00+08:00', False),
+            # Europe resets at 11:00 UTC+8: settlement is Monday 05:00-11:00.
+            ('11:00', '2026-12-21T05:00:00+08:00', True),
+            ('11:00', '2026-12-21T04:59:59+08:00', False),
+            ('11:00', '2026-12-21T11:00:00+08:00', False),
+            # CN resets at 03:00 UTC+8: settlement is Sunday 21:00-Monday 03:00.
+            ('03:00', '2026-12-20T20:59:59+08:00', False),
+            ('03:00', '2026-12-20T21:00:00+08:00', True),
+            ('03:00', '2026-12-21T02:59:59+08:00', True),
+            ('03:00', '2026-12-21T03:00:00+08:00', False),
+            # Invalid values must fall back to the Asia/CN-safe 02:00 default.
+            ('bad', '2026-12-21T01:59:59+08:00', True),
+            ('25:99', '2026-12-21T02:00:00+08:00', False),
+        ):
+            with self.subTest(server_update=server_update, timestamp=timestamp):
+                self.assertEqual(
+                    is_arena_settling_period(
+                        datetime.fromisoformat(timestamp), server_update=server_update
+                    ),
+                    expected,
+                )
+
+    def test_settlement_window_reports_exact_bounds_for_deferral(self):
+        start, end = arena_settlement_window(
+            datetime.fromisoformat('2026-12-21T00:37:00+08:00'),
+            server_update='18:00',
+        )
+        self.assertEqual(start.isoformat(), '2026-12-21T12:00:00+08:00')
+        self.assertEqual(end.isoformat(), '2026-12-21T18:00:00+08:00')

@@ -1,10 +1,10 @@
-from module.config.config import TaskEnd
+from module.config.config import TaskDeferred, TaskEnd
 from module.exception import SessionInterrupted, SessionRecoveryFailed
 from module.logger import logger
 from tasks.activity.scheduling import schedule_activity_after_battle
 from tasks.arena.burnout import ArenaBurnoutMixin
 from tasks.arena.dashboard import ArenaDashboardMixin
-from tasks.arena.entry import ArenaEntryMixin, is_arena_settling_period
+from tasks.arena.entry import ArenaEntryMixin, arena_settlement_window
 from tasks.arena.npc_combat import ArenaNpcCombatMixin, OcrFastBattleTimes
 from tasks.arena.rewards import ArenaRewardsMixin, next_battle_pass_recheck
 from tasks.base.resource_scheduling import ResourceCoordinator
@@ -48,10 +48,15 @@ class Arena(
         if getattr(self.config, "Arena_NPCCombat", False):
             if self._is_npc_combat_context():
                 logger.info("Arena: detected NPC combat context, skip goto main")
-                status = "settling_npc" if is_arena_settling_period() else "entered"
+                status = (
+                    "settling_npc" if self._is_arena_settling_active() else "entered"
+                )
 
         if status is None:
             status = self.arena_goto(skip_first_screenshot=True)
+
+        if status == "settling_unavailable":
+            self._defer_settling_unavailable()
 
         if status in {"entered", "settling_npc"}:
             self._update_arena_dashboard_snapshot(skip_first_screenshot=True)
@@ -65,6 +70,8 @@ class Arena(
                     if not isinstance(error.__cause__, TaskEnd):
                         self._schedule_after_npc(False)
                     raise
+                if not success and self._arena_entry_status == "settling_unavailable":
+                    self._defer_settling_unavailable()
                 # Record combat progress and the next run before reward popups
                 # can interrupt the session after the last consuming action.
                 self._schedule_after_npc(success)
@@ -79,6 +86,17 @@ class Arena(
 
         self.config.task_delay(success=False)
         return False
+
+    def _defer_settling_unavailable(self) -> None:
+        start, end = arena_settlement_window(now=None, server_update=self._arena_server_update())
+        logger.warning(
+            "Arena: settlement window active (%s ~ %s) but arena entry is "
+            "unavailable; deferring to next server update without counting a failure",
+            start.isoformat(timespec="seconds"),
+            end.isoformat(timespec="seconds"),
+        )
+        self.config.task_delay(server_update=True)
+        raise TaskDeferred("Arena unavailable during weekly settlement window")
 
     def _schedule_after_npc(self, success: bool) -> None:
         budget = getattr(self, "_arena_daily_budget", None)

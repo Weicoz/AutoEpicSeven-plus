@@ -10,6 +10,7 @@ if __name__ == "__main__":
              "进入装备背包并读取已用格数和容量，不更新统计。")
     raise SystemExit(0)
 
+from module.config.config import TaskDeferred
 from module.game_info.context import level_cap
 from module.logger import logger
 from module.ocr.ocr import Digit, DigitCounter
@@ -116,6 +117,9 @@ class DataUpdate(ArenaEntryMixin, ArenaDashboardMixin, UI):
 
         logger.hr("DataUpdate Arena", level=2)
         status = self.arena_goto(skip_first_screenshot=skip_first_screenshot)
+        if status == "settling_unavailable":
+            logger.warning("DataUpdate: arena unavailable during settlement window, skip snapshot")
+            return False
         if status not in {"entered", "settling_npc"}:
             return False
         return self._update_arena_dashboard_snapshot(skip_first_screenshot=True)
@@ -139,7 +143,14 @@ class DataUpdate(ArenaEntryMixin, ArenaDashboardMixin, UI):
         if lightweight:
             self.ui_goto(page_main, skip_first_screenshot=False)
             coordinator.finish_refresh()
-            return not coordinator.pending
+            if coordinator.pending:
+                logger.warning(
+                    "DataUpdate: lightweight resource refresh incomplete; retry scheduled"
+                )
+                deferred = TaskDeferred("Lightweight resource refresh incomplete")
+                deferred.max_consecutive = 3
+                raise deferred
+            return True
 
         updated_any = False
 

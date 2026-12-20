@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from module.config import server
+from module.config.config import TaskDeferred
 from tests.support.daily_missions import EXPECTED, task_type
 from tests.support.interaction import InteractionReplay, scene
 from tests.support.offline import ControlledClock
@@ -150,7 +151,8 @@ class CnDailyRunTests(CnDailyCase):
     def test_full_activity_with_unconfirmed_claim_retries_without_completed_day(self):
         replay, _ = self.run_probe([100], frames=[scene(DAILY, CHEST)] * 50)
         task = replay.task
-        self.assertFalse(task.run())
+        with self.assertRaises(TaskDeferred):
+            task.run()
         self.assert_invalidation_and_return(task)
         self.assertEqual(replay.values[PLAN_PATH], {
             'server': 'CN-Official', 'language': 'cn',
@@ -178,7 +180,8 @@ class CnDailyRunTests(CnDailyCase):
     def test_unreadable_points_invalidate_previous_plan_and_keep_stored_activity(self):
         replay, _ = self.run_probe([100, None])
         task = replay.task
-        self.assertFalse(task.run())
+        with self.assertRaises(TaskDeferred):
+            task.run()
         self.assert_invalidation_and_return(task)
         self.assertEqual(replay.values[PLAN_PATH], {})
         task._scan_daily_missions.assert_not_called()
@@ -189,7 +192,8 @@ class CnDailyRunTests(CnDailyCase):
     def test_reset_during_scan_invalidates_observation_instead_of_reusing_old_day(self):
         replay, _ = self.run_probe([25, 25], next_day=True)
         task = replay.task
-        self.assertFalse(task.run())
+        with self.assertRaises(TaskDeferred):
+            task.run()
         self.assert_invalidation_and_return(task)
         self.assertEqual(replay.values[PLAN_PATH], {})
         task.config.stored.DailyActivity.set.assert_not_called()
@@ -198,7 +202,8 @@ class CnDailyRunTests(CnDailyCase):
     def test_incomplete_scan_retries_without_retaining_old_missions(self):
         replay, _ = self.run_probe([25, 25], complete_scan=False)
         task = replay.task
-        self.assertFalse(task.run())
+        with self.assertRaises(TaskDeferred):
+            task.run()
         self.assert_invalidation_and_return(task)
         self.assertEqual(replay.values[PLAN_PATH], {
             'server': 'CN-Official', 'language': 'cn',
@@ -215,7 +220,8 @@ class CnDailyRunTests(CnDailyCase):
             return rows
 
         task._scan_daily_missions.side_effect = change_server
-        self.assertFalse(task.run())
+        with self.assertRaises(TaskDeferred):
+            task.run()
         self.assertEqual(replay.values[PLAN_PATH], {})
         task.config.stored.DailyActivity.set.assert_not_called()
         task.config.task_delay.assert_called_once_with(minute=5)

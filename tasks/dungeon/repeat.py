@@ -815,7 +815,9 @@ class CombatRepeatMixin:
     def _run_repeat_combat(self, skip_first_screenshot=True) -> bool:
         logger.info("Combat: start server repeat combat")
         timeout = Timer(self.COMBAT_RUN_TIMEOUT_SECONDS, count=240).start()
+        rejection_confirm = Timer(3, count=2).clear()
         start_clicked = False
+        self._repeat_combat_start_rejected = False
 
         while 1:
             if skip_first_screenshot:
@@ -870,6 +872,23 @@ class CombatRepeatMixin:
 
             if self.handle_ui_recovery():
                 timeout.reset()
+                continue
+            if self._repeat_combat_start_rejected:
+                if rejection_confirm.reached():
+                    logger.warning(
+                        "Combat: server repeat start rejected by dialog; defer retry"
+                    )
+                    return False
+                continue
+            if self.appear(TOUCH_TO_CLOSE):
+                if self.appear_then_click(TOUCH_TO_CLOSE, interval=1):
+                    logger.warning(
+                        "Combat: server repeat start rejected by dialog; "
+                        "close popup and confirm next frame"
+                    )
+                    self._repeat_combat_start_rejected = True
+                    rejection_confirm.reset()
+                    continue
                 continue
 
     def _is_repeat_result_window(self) -> bool:

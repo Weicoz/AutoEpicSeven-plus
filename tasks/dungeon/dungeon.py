@@ -11,6 +11,7 @@ if __name__ == "__main__":
     raise SystemExit(0)
 
 import module.config.server as server
+from module.config.config import TaskDeferred
 from module.exception import RequestHumanTakeover
 from module.logger import logger
 from tasks.activity.scheduling import schedule_activity_after_battle
@@ -842,6 +843,11 @@ class Combat(
                 self.config.task_call("MissionReward", force_call=False)
             schedule_activity_after_battle(self.config)
         self.config.task_delay(success=False)
+        if getattr(self, "_repeat_combat_start_rejected", False):
+            self._repeat_combat_start_rejected = False
+            message = "Combat: server repeat start rejected by dialog; deferred retry"
+            logger.warning(message)
+            raise TaskDeferred(message)
         return False
 
 

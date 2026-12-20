@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from module.config import server
+from module.config.config import TaskDeferred
 
 server.set_lang('global_cn')
 
@@ -247,6 +248,17 @@ class ResourceCoordinationTests(unittest.TestCase):
         updater._update_equipment_inventory.assert_not_called()
         updater._update_arena_status.assert_not_called()
         updater._update_combat_status.assert_not_called()
+
+    def test_incomplete_lightweight_refresh_is_deferred_not_failed(self):
+        self.sync.request("Store")
+        updater = object.__new__(DataUpdate)
+        updater.config = self.config
+        updater.device = SimpleNamespace(image=object(), app_is_running=lambda: True)
+        updater.ui_goto = Mock()
+        with self.assertRaises(TaskDeferred):
+            updater.run()
+        self.assertGreater(self.next_run("DataUpdate"), local_now())
+        self.assertTrue(self.sync.pending)
 
     def test_full_scan_due_is_not_replaced_by_lightweight_mode(self):
         self.config.cross_set("DataUpdate.Scheduler.NextRun", local_now() - timedelta(minutes=1))

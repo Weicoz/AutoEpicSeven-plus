@@ -4,6 +4,7 @@ import re
 from dataclasses import asdict
 
 from module.base.timer import Timer
+from module.config.config import TaskDeferred
 from module.config.utils import get_server_last_update
 from module.logger import logger
 from module.ocr.ocr import Digit
@@ -120,8 +121,9 @@ class DailyMissionReward(DailyMissionMixin, CurrentMissionReward):
                 missions = self._scan_daily_missions(skip_first_screenshot=True)
 
         current_day = get_server_last_update(self.config.Scheduler_ServerUpdate).isoformat()
+        current_context = daily_snapshot_context(self.config)
         valid = (points is not None and day == current_day
-                 and context == daily_snapshot_context(self.config))
+                 and context == current_context)
         plan = {}
         if valid:
             plan = {
@@ -148,6 +150,20 @@ class DailyMissionReward(DailyMissionMixin, CurrentMissionReward):
                 logger.info(f"Daily activity {points}/100; prioritize enabled tasks when due")
             self.config.task_delay(server_update=True)
             return True
-        logger.warning("Daily observation incomplete; retry without dispatching an old plan")
+        if not rewards_claimed:
+            reason = "daily reward claim unconfirmed"
+        elif points is None:
+            reason = "daily activity unreadable"
+        elif day != current_day:
+            reason = "server day changed during observation"
+        elif context != current_context:
+            reason = "server or language context changed during observation"
+        else:
+            reason = "daily mission list incomplete"
+        logger.warning(
+            f"Daily observation incomplete ({reason}); retry without dispatching an old plan"
+        )
         self.config.task_delay(minute=self.DAILY_RETRY_MINUTES)
-        return False
+        deferred = TaskDeferred(f"Daily observation incomplete: {reason}")
+        deferred.max_consecutive = 3
+        raise deferred

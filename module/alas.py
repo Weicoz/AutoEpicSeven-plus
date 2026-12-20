@@ -16,6 +16,12 @@ from module.execution_progress import (
     standalone_state,
 )
 from module.idle import IdleRun, IdleWindow, scheduled_queue
+from module.local_api.run_journal import (
+    get_current_ui_page,
+    record_alas_task_run,
+    record_current_ui_page,
+    record_fault,
+)
 from module.logger import logger, save_error_log
 from module.notify import handle_notify
 from module.session import run_with_session_recovery
@@ -90,6 +96,8 @@ class AzurLaneAutoScript:
         success = False
         deferred = False
         run_error = None
+        snapshot_dir = None
+        record_current_ui_page(None)
         if standalone:
             # A direct command is one work unit; scheduler helper actions during
             # idle handling must not start independent batches or notifications.
@@ -127,6 +135,21 @@ class AzurLaneAutoScript:
             logger.info(f'{task}: {error}')
             run_error = error
             deferred = True
+            limit = getattr(error, 'max_consecutive', None)
+            if limit is not None:
+                streaks = getattr(self, '_defer_streaks', None)
+                if streaks is None:
+                    streaks = {}
+                    self._defer_streaks = streaks
+                streak = streaks.get(task, 0) + 1
+                streaks[task] = streak
+                if streak >= limit:
+                    streaks[task] = 0
+                    logger.warning(
+                        f'{task}: deferred {streak} consecutive times; count as failure'
+                    )
+                    deferred = False
+                    return False
             return False if standalone else None
         except TaskEnd:
             success = True
@@ -139,7 +162,9 @@ class AzurLaneAutoScript:
         except (GameStuckError, GameTooManyClickError) as e:
             run_error = e
             logger.error(e)
-            self.save_error_log()
+            saved = self.save_error_log()
+            if isinstance(saved, str):
+                snapshot_dir = saved
             logger.warning(f'Game stuck, {self.device.package} will be restarted in 10 seconds')
             logger.warning('If you are playing by hand, please stop AES')
             self.config.task_call('Restart')
@@ -148,7 +173,9 @@ class AzurLaneAutoScript:
         except GameBugError as e:
             run_error = e
             logger.warning(e)
-            self.save_error_log()
+            saved = self.save_error_log()
+            if isinstance(saved, str):
+                snapshot_dir = saved
             logger.warning('An error has occurred in Epic Seven game client, AES is unable to handle')
             logger.warning(f'Restarting {self.device.package} to fix it')
             self.config.task_call('Restart')
@@ -160,7 +187,9 @@ class AzurLaneAutoScript:
             self.checker.check_now()
             if self.checker.is_available():
                 logger.critical('Game page unknown')
-                self.save_error_log()
+                saved = self.save_error_log()
+                if isinstance(saved, str):
+                    snapshot_dir = saved
                 handle_notify(
                     self.config.Error_OnePushConfig,
                     system_notification=getattr(self.config, 'Error_SystemNotification', None),
@@ -180,7 +209,9 @@ class AzurLaneAutoScript:
             logger.exception(e)
             self.error_postprocess()
             logger.critical('This is likely to be a mistake of developers, but sometimes just random issues')
-            self.save_error_log()
+            saved = self.save_error_log()
+            if isinstance(saved, str):
+                snapshot_dir = saved
             handle_notify(
                 self.config.Error_OnePushConfig,
                 system_notification=getattr(self.config, 'Error_SystemNotification', None),
@@ -203,7 +234,9 @@ class AzurLaneAutoScript:
             run_error = e
             logger.exception(e)
             self.error_postprocess()
-            self.save_error_log()
+            saved = self.save_error_log()
+            if isinstance(saved, str):
+                snapshot_dir = saved
             handle_notify(
                 self.config.Error_OnePushConfig,
                 system_notification=getattr(self.config, 'Error_SystemNotification', None),
@@ -214,7 +247,6 @@ class AzurLaneAutoScript:
         finally:
             try:
                 import sys as _sys
-                from module.local_api.run_journal import record_alas_task_run
 
                 if run_error is None:
                     active_exc = _sys.exc_info()[1]
@@ -222,6 +254,46 @@ class AzurLaneAutoScript:
                         isinstance(active_exc, SystemExit) and active_exc.code in (None, 0)
                     ):
                         run_error = active_exc
+                fault_id = None
+                if not deferred and not success:
+                    if run_error is not None:
+                        fault_error_code = type(run_error).__name__
+                        detail = f": {run_error}" if str(run_error) else ""
+                        fault_summary = f"{task} failed: {fault_error_code}{detail}"
+                    else:
+                        fault_error_code = "TaskFailed"
+                        fault_summary = (
+                            f"{task} returned failure without exception "
+                            f"(config={getattr(self, 'config_name', '')} command={command})"
+                        )
+                    device_obj = self.__dict__.get('device')
+                    package = getattr(device_obj, 'package', None)
+                    log_file = getattr(logger, 'log_file', None)
+                    page_state = {
+                        'page': get_current_ui_page() or 'unknown',
+                        'page_source': 'last_recognized',
+                        'command': str(command),
+                        'entry': 'alas.run',
+                        'package': package if isinstance(package, str) else None,
+                    }
+                    recorded_fault = record_fault(
+                        task=task,
+                        error_code=fault_error_code,
+                        summary=fault_summary,
+                        page_state=page_state,
+                        snapshot_dir=snapshot_dir,
+                        log_file=log_file if isinstance(log_file, str) else None,
+                        repro=(
+                            f"python aesctl.py -c {getattr(self, 'config_name', 'alas')} "
+                            f"run {task}"
+                        ),
+                    )
+                    if recorded_fault is not None:
+                        fault_id = recorded_fault.get('fault_id')
+                if not deferred:
+                    streaks = getattr(self, '_defer_streaks', None)
+                    if streaks:
+                        streaks.pop(task, None)
                 record_alas_task_run(
                     config_name=str(getattr(self, 'config_name', '')),
                     task=task,
@@ -230,6 +302,7 @@ class AzurLaneAutoScript:
                     success=success,
                     deferred=deferred,
                     error=run_error,
+                    fault_id=fault_id,
                 )
             except Exception:
                 pass
@@ -245,7 +318,10 @@ class AzurLaneAutoScript:
         Save last 60 screenshots in ./log/error/<timestamp>
         Save logs to ./log/error/<timestamp>/log.txt
         """
-        save_error_log(config=self.config, device=self.device)
+        folder = save_error_log(config=self.config, device=self.device)
+        if isinstance(folder, str):
+            self._last_error_snapshot_dir = folder
+        return folder
 
     def error_postprocess(self):
         """

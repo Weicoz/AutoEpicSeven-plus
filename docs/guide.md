@@ -17,6 +17,8 @@ Set-Location <repo-root>
   启用后通过 `http://<你的Tailscale-IP>:22669` 永久固定访问。
 - 本机控制 API：`http://127.0.0.1:22670`（仅本机回环，Bearer Token 存于 `config/backup/local_api.token`）
 - 结构化执行台账：`log/runs.jsonl`（自动脱敏且超 5 MiB 轮转至 `log/runs.jsonl.1`，可通过环境变量 `AES_RUNS_LOG` 指定输出路径；错误日志导出经 `handle_sensitive_logs()` 自动脱敏）
+- 结构化故障台账：`log/faults.jsonl`（同指纹去重聚合 `occurrences`，含 `fault_id`/`error_code`/页面与任务状态摘要/截图或日志目录/复现命令，严格脱敏 UID/手机号/邮箱/宿主机路径/凭据；`runs.jsonl` 的失败记录通过 `fault_id` 反查；可用 `AES_FAULTS_LOG` 覆盖路径）
+- Arena 周结算窗口按 `Scheduler.ServerUpdate`（`Alas.Emulator.ServerRegion`）推导，为每周一服务器重置前 6 小时：`Asia/Korea/Japan` 为周一 02:00 前、`Global` 为周一 12:00–18:00、`Europe` 为周一 05:00–11:00（UTC+8）；结算期入口不可用时优雅延期至下一服务器重置，不计 `TaskFailed`/`CRITICAL`。
 
 ## 2. CLI（`aesctl.py`）常用命令
 

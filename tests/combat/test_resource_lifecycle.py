@@ -102,6 +102,19 @@ class ResourceLifecycleTests(unittest.TestCase):
         replay.assert_retried(self, "POPUP_CONFIRM", 1)
         self.assertEqual(replay.clicks("REPEAT_START"), [])
 
+    def test_repeat_start_rejection_dialog_is_closed_and_deferred(self):
+        menu = scene("REPEAT_COMBAT_MENU_CHECK", "REPEAT_START")
+        rejection = scene("TOUCH_TO_CLOSE")
+        replay = self.replay([menu, rejection] + [rejection] * 10)
+        coordinator = self.observe(replay, stamina=8)
+        before = coordinator.observation("stamina")
+        self.assertIsNotNone(before)
+        self.assertFalse(replay.task._run_repeat_combat())
+        self.assertEqual(replay.clicks("REPEAT_START"), [0])
+        self.assertEqual(replay.clicks("TOUCH_TO_CLOSE"), [1])
+        self.assertTrue(replay.task._repeat_combat_start_rejected)
+        self.assertIsNone(coordinator.observation("stamina"))
+
     def test_repeat_unknown_and_missing_start_do_not_invalidate_observations(self):
         for frame in (scene(), scene("REPEAT_COMBAT_MENU_CHECK")):
             with self.subTest(buttons=frame["buttons"]):
