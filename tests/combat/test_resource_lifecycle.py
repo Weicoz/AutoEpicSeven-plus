@@ -44,6 +44,8 @@ class ResourceLifecycleTests(unittest.TestCase):
         task._is_fast_combat_locked = lambda: False
         task._combat_supports_fast_combat = lambda: True
         task._detect_auto_combat_state = lambda: None
+        # Direct _run_fast_combat calls model a prepared batch cost.
+        task._stamina_pending_spend = 20
         return replay
 
     def observe(self, replay, stamina=80):

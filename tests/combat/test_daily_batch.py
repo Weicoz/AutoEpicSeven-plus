@@ -2,8 +2,9 @@
 
 import unittest
 from copy import deepcopy
+from datetime import timedelta
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from module.config.deep import deep_get
 from tasks.base.resource_scheduling import RESOURCE_STATE_PATH
@@ -13,6 +14,46 @@ from tests.support.daily_planning import DailyPlanningCase
 
 
 class CombatDailyBatchTests(DailyPlanningCase, unittest.TestCase):
+    def test_daily_wait_reads_next_run_after_task_delay(self):
+        task = self.task()
+        budget = task._daily_combat_budget
+        expected = self.day + timedelta(hours=3)
+
+        def delay(**kwargs):
+            self.set("Combat.Scheduler.NextRun", expected)
+
+        self.config.task_delay.side_effect = delay
+        task._daily_combat_delay(budget, resource_need=80)
+        waits = deep_get(self.data, RESOURCE_STATE_PATH)["servers"]["CN-Official"]["waits"]
+        self.assertEqual(waits["Combat"]["next_run"], expected.isoformat())
+        self.assertEqual(self.config.cross_get("Combat.Scheduler.NextRun"), expected)
+
+    def test_floor_reserve_marks_repeat_resources_protected(self):
+        self.snapshot(points=100)
+        self.config.Combat_FastCombat = False
+        self.set("Combat.Combat.FastCombat", False)
+        self.set("Combat.Combat.StaminaReserveNext0300", True)
+        self.set("Combat.Combat.StaminaCap", 360)
+        self.config.Combat_RepeatCombatPrioritizeStamina = True
+        self.set("Combat.Combat.RepeatCombatPrioritizeStamina", True)
+        task = self.task(fast=0, repeat=1)
+        now = self.day + timedelta(hours=1)
+        with (
+            patch("tasks.dungeon.daily.local_now", return_value=now),
+            patch("tasks.dungeon.daily.stamina_reserve_floor", return_value=72),
+        ):
+            self.assertTrue(
+                task._run_daily_combat_batch(
+                    task._daily_combat_budget, 20, leif=1
+                )
+            )
+        task._prepare_repeat_combat.assert_called_once_with(
+            leif_count=1,
+            prioritize_stamina=False,
+            skip_first_screenshot=True,
+        )
+        self.assertTrue(self.config.Combat_RepeatCombatPrioritizeStamina)
+
     def test_exhausted_fast_quota_does_not_lower_repeat_resource_gate(self):
         self.snapshot(points=100)
         self.config.Combat_RepeatCombatPrioritizeStamina = True

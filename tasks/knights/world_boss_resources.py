@@ -12,9 +12,8 @@ from tasks.base.resource_scheduling import (
     RESOURCE_REFRESH_RETRY_MINUTES,
     ResourceCoordinator,
     config_value,
-    local_now,
 )
-from tasks.base.stamina_reserve import next_stamina_spendable_time
+from tasks.base.stamina_reserve import local_now, next_stamina_spendable_time
 from tasks.knights.assets.assets_knights_world_boss_entry_resources import (
     OCR_WORLD_BOSS_ATTEMPTS,
 )

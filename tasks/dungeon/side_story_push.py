@@ -10,9 +10,9 @@ from module.exception import RequestHumanTakeover
 from module.execution_progress import report_task_progress
 from module.logger import logger
 from module.ocr.ocr import Ocr
-from tasks.base.resource_scheduling import local_now
 from tasks.base.stamina_reserve import (
     evaluate_stamina_spend,
+    local_now,
     log_stamina_decision,
     next_stamina_spendable_time,
 )

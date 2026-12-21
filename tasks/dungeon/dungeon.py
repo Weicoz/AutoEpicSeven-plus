@@ -412,6 +412,7 @@ class Combat(
         ResourceCoordinator(self.config).invalidate("stamina")
         self._combat_stamina_raw = None
         self._stamina_pending_spend = None
+        self._combat_stamina_cost_unknown = False
 
         if not hasattr(self.device, "image") or self.device.image is None:
             self.device.screenshot()
@@ -503,17 +504,20 @@ class Combat(
             if urgent_success:
                 urgent_success = self._leave_to_main(skip_first_screenshot=True)
 
-            self._combat_domain_override = None
             if not urgent_success:
                 self._leave_to_main(skip_first_screenshot=True)
                 if getattr(self, "_combat_stamina_deferred", False):
                     self._combat_stamina_deferred = False
                     if self._combat_burnout_schedule():
+                        self._combat_domain_override = None
                         return True
                     if self._combat_delay_for_stamina_reserve():
+                        self._combat_domain_override = None
                         return True
+                self._combat_domain_override = None
                 self.config.task_delay(success=False)
                 return False
+            self._combat_domain_override = None
         elif urgent_tasks_checked:
             logger.info("Combat: Urgent Tasks already checked this server day")
         elif urgent_tasks_enabled:
@@ -694,7 +698,13 @@ class Combat(
                     self._daily_combat_budget, current_stamina or 0,
                     leif=leif.value if leif is not None else 0,
                 )
-            target_leif_count = self._server_repeat_target_leif_count(current_stamina)
+            if current_stamina is None:
+                target_leif_count = 0
+                self._combat_stamina_deferred = True
+            else:
+                target_leif_count = self._server_repeat_target_leif_count(
+                    current_stamina
+                )
             logger.attr("CombatRepeatTargetLeifCount", target_leif_count)
             fast_stamina = current_stamina or 0
 
@@ -720,7 +730,9 @@ class Combat(
                     logger.attr("CombatFastAvailableStamina", fast_stamina)
             else:
                 logger.info("Combat: less than one 80-stamina unit, skip server repeat")
-                if (current_stamina or 0) <= 0:
+                if self._combat_server_repeat_should_defer(
+                    current_stamina, fast_combat_selected
+                ):
                     self._combat_stamina_deferred = True
 
             if success and fast_combat_selected and fast_stamina > 0:
@@ -785,19 +797,15 @@ class Combat(
                         logger.attr("CombatRepeatFixedRemainingCount", fixed_remaining)
 
                     if affordable_count == 0:
-                        self._combat_stamina_deferred = True
-                        if (
-                            not (
-                                self._combat_is_farm_task()
-                                or self._combat_burnout_enabled()
-                            )
-                            and fast_combat_completed_count
-                            >= self._combat_repeat_count()
-                        ):
+                        fixed_completed = self._combat_fixed_repeat_completed_by_fast(
+                            fast_combat_completed_count
+                        )
+                        if fixed_completed:
                             logger.info(
                                 "Combat: fixed combat count completed by fast combat"
                             )
                         else:
+                            self._combat_stamina_deferred = True
                             logger.info(
                                 "Combat: insufficient stamina for pet repeat combat"
                             )

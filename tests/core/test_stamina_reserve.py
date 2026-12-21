@@ -168,6 +168,49 @@ class SpendGateTests(unittest.TestCase):
         self.assertFalse(evaluate_stamina_spend(None, 20, config(), now).allowed)
         self.assertFalse(evaluate_stamina_spend("bad", 20, config(), now).allowed)
 
+    def test_bool_cap_and_invalid_cost_or_reserve_fail_closed(self):
+        now = datetime(2026, 12, 22, 3, 0, 0)
+        self.assertEqual(stamina_reserve_settings(config(cap=True)), (True, 360))
+        for bad_cost in ("bad", True, -1, None):
+            decision = evaluate_stamina_spend(300, bad_cost, config(), now)
+            self.assertFalse(decision.allowed)
+            self.assertEqual(decision.reason, "cost_invalid")
+        reserve_bad = evaluate_stamina_spend(
+            300, 20, config(), now, extra_reserve=True
+        )
+        self.assertFalse(reserve_bad.allowed)
+        self.assertEqual(reserve_bad.reason, "reserve_invalid")
+        self.assertIsNone(
+            next_stamina_spendable_time(100, "bad", config(), now=now)
+        )
+
+    def test_reserve_callers_use_shanghai_clock(self):
+        from tasks.automaton_tower import automaton_tower
+        from tasks.base.stamina_reserve import local_now as reserve_now
+        from tasks.dungeon import (
+            burnout,
+            daily,
+            episode_push,
+            repeat,
+            side_story_push,
+            urgent_tasks,
+        )
+        from tasks.knights import world_boss, world_boss_resources
+
+        for module in (
+            burnout,
+            daily,
+            episode_push,
+            repeat,
+            side_story_push,
+            urgent_tasks,
+            world_boss,
+            world_boss_resources,
+            automaton_tower,
+        ):
+            with self.subTest(module=module.__name__):
+                self.assertIs(module.local_now, reserve_now)
+
     def test_cap_override_changes_spendable_budget(self):
         now = datetime(2026, 12, 22, 3, 0, 0)
         # cap=100 -> floor 0; 20 stamina can spend all the way to 0.
@@ -315,6 +358,58 @@ class CombatIntegrationTests(unittest.TestCase):
         self.assertEqual(replay.actions, [])
         self.assertTrue(task._combat_stamina_deferred)
 
+    def test_normal_start_unknown_cost_fails_closed_and_audits(self):
+        now = datetime(2026, 12, 22, 3, 0, 0)
+        prepare = scene("REPEAT_COMBAT_MENU", "FAST_COMBAT_OFF", "COMBAT_START")
+        replay = self.replay([prepare] * 5, now=now)
+        task = replay.task
+        task.config.Combat_Domain = "SpiritAltar"
+        task.config.Combat_AltarGrade = "MissingGrade"
+        task._combat_stamina_raw = 300
+        with (
+            patch("tasks.dungeon.burnout.local_now", return_value=now),
+            patch("tasks.dungeon.burnout.log_stamina_decision") as log,
+        ):
+            self.assertFalse(task._run_normal_combat(lambda: False))
+        self.assertEqual(replay.actions, [])
+        self.assertTrue(task._combat_stamina_deferred)
+        self.assertTrue(task._combat_stamina_cost_unknown)
+        self.assertTrue(
+            any(call.args[0].reason == "cost_unknown" for call in log.call_args_list)
+        )
+
+    def test_fast_start_unknown_planned_cost_fails_closed_even_legacy(self):
+        now = datetime(2026, 12, 22, 3, 0, 0)
+        prepare = scene("REPEAT_COMBAT_MENU", "FAST_COMBAT_ON", "COMBAT_START")
+        replay = self.replay([prepare] * 5, now=now, reserve=False)
+        task = replay.task
+        task._combat_stamina_raw = 300
+        task._stamina_pending_spend = None
+        with patch("tasks.dungeon.burnout.local_now", return_value=now):
+            self.assertFalse(task._run_fast_combat())
+        self.assertEqual(replay.actions, [])
+        self.assertTrue(task._combat_stamina_deferred)
+        self.assertTrue(task._combat_stamina_cost_unknown)
+
+    def test_fast_retry_keeps_full_batch_cost_until_settlement(self):
+        now = datetime(2026, 12, 22, 3, 0, 0)  # floor=72
+        prepare = scene(
+            "REPEAT_COMBAT_MENU", "FAST_COMBAT_ON", "COMBAT_START", seconds=0.1
+        )
+        slow_prepare = scene(
+            "REPEAT_COMBAT_MENU", "FAST_COMBAT_ON", "COMBAT_START", seconds=5.0
+        )
+        replay = self.replay([prepare, slow_prepare, prepare], now=now)
+        task = replay.task
+        task._combat_stamina_raw = 300
+        task._stamina_pending_spend = 200  # 10x fast combat batch
+        with patch("tasks.dungeon.burnout.local_now", return_value=now):
+            self.assertFalse(task._run_fast_combat())
+        self.assertEqual(replay.clicks("COMBAT_START"), [0])
+        self.assertTrue(task._combat_stamina_deferred)
+        self.assertEqual(task._combat_stamina_raw, 100)
+        self.assertIsNone(task._stamina_pending_spend)
+
 
 class CombatWaitTests(unittest.TestCase):
     def test_burnout_waits_until_reset_instead_of_spinning_before_reset(self):
@@ -379,6 +474,49 @@ class UrgentTasksReserveIntegrationTests(unittest.TestCase):
             self.assertEqual(allowed._run_urgent_tasks_daily(), (True, 5))
         self.assertIn("normal", allowed.steps)
 
+    def test_urgent_repeat_target_zero_marks_deferred(self):
+        from tests.support.history_urgent_tasks_first_clear import Daily
+
+        daily = Daily(gray=False, pet=True)
+        daily.fast_enabled = False
+        daily.stamina = 29
+        daily._server_repeat_target_leif_count = lambda stamina: 0
+        self.assertEqual(daily._run_urgent_tasks_daily(), (False, 0))
+        self.assertTrue(daily._combat_stamina_deferred)
+
+
+class CombatDeferRuleTests(unittest.TestCase):
+    def test_small_server_repeat_unit_and_fixed_completion_helpers(self):
+        task = object.__new__(Combat)
+        self.assertTrue(task._combat_server_repeat_should_defer(None, False))
+        self.assertTrue(task._combat_server_repeat_should_defer(0, True))
+        self.assertTrue(task._combat_server_repeat_should_defer(40, False))
+        self.assertFalse(task._combat_server_repeat_should_defer(40, True))
+        self.assertFalse(task._combat_server_repeat_should_defer(80, False))
+        task.config = config()
+        task._combat_is_farm_task = lambda: False
+        task._combat_burnout_enabled = lambda: False
+        task._combat_repeat_count = lambda: 5
+        self.assertTrue(task._combat_fixed_repeat_completed_by_fast(5))
+        self.assertFalse(task._combat_fixed_repeat_completed_by_fast(4))
+        task._combat_burnout_enabled = lambda: True
+        self.assertFalse(task._combat_fixed_repeat_completed_by_fast(5))
+
+    def test_urgent_domain_override_uses_urgent_need_for_defer(self):
+        now = datetime(2026, 12, 22, 3, 0, 0)  # floor=72
+        cfg = config()
+        calls = []
+        cfg.task_delay = lambda **kwargs: calls.append(kwargs)
+        task = object.__new__(Combat)
+        task.config = cfg
+        task._combat_domain_override = "UrgentTasks"
+        task._uses_server_repeat_combat = lambda: False
+        task._combat_stamina_raw = 101
+        with patch("tasks.dungeon.burnout.local_now", return_value=now):
+            self.assertTrue(task._combat_delay_for_stamina_reserve())
+        # Urgent Tasks cost 30: 101 - 30 = 71 < floor 72, so wait for reset.
+        self.assertEqual(calls[-1]["target"], datetime(2026, 12, 23, 3, 0, 0))
+
 
 def _resource_value(value, total=0):
     from tests.support.resources import resource_values
@@ -387,6 +525,29 @@ def _resource_value(value, total=0):
 
 
 class EpisodeReserveIntegrationTests(unittest.TestCase):
+    def test_episode_push_resets_stale_deferred_target(self):
+        from tests.support.episode import EpisodeReplay
+
+        now = datetime(2026, 12, 22, 3, 0, 0)
+        prepare = "REPEAT_COMBAT_MENU"
+        frames = [
+            scene(prepare, "COMBAT_START", stamina=(20, 92), seconds=0.1),
+            scene(prepare, "COMBAT_START", stamina=(20, 92), seconds=0.1),
+            scene(prepare, "COMBAT_START", stamina=(20, 92), seconds=0.1),
+            scene("COMBAT_RESULT_CLEAR", seconds=0.1),
+            scene(map_ready=True, seconds=0.1),
+        ]
+        with ControlledClock() as clock:
+            replay = EpisodeReplay(frames, clock)
+            replay.task.config = config()
+            replay.task._stamina_deferred_target = datetime(2030, 1, 1, 3, 0, 0)
+            with (
+                patch("tasks.dungeon.side_story_push.local_now", return_value=now),
+                patch("tasks.dungeon.episode_push.local_now", return_value=now),
+            ):
+                replay.task._push(limit=1)
+            self.assertIsNone(replay.task._stamina_deferred_target)
+
     def test_main_episode_start_respects_floor_after_three_stable_frames(self):
         from tests.support.episode import EpisodeReplay
 
@@ -461,7 +622,7 @@ class EpisodeReserveIntegrationTests(unittest.TestCase):
 
 
 class AutomatonTowerReserveIntegrationTests(unittest.TestCase):
-    def _task(self, clock, stamina):
+    def _task(self, clock, stamina, *, floor_reading=None, floor_unknown=False, settings=None):
         from tasks.automaton_tower.stamina import FloorStamina
         from tests.support.automaton_tower import PREPARE, TowerReplay, capture
 
@@ -470,9 +631,14 @@ class AutomatonTowerReserveIntegrationTests(unittest.TestCase):
         task.config.cross_set("Combat.Combat.StaminaReserveNext0300", True)
         task.config.cross_set("Combat.Combat.StaminaCap", 360)
         task._tower_stamina = lambda: stamina
-        task._floor_stamina = lambda current: FloorStamina(20, current) if current is not None else None
+        if floor_unknown:
+            task._floor_stamina = lambda current: None
+        elif floor_reading is not None:
+            task._floor_stamina = lambda current: floor_reading
+        else:
+            task._floor_stamina = lambda current: FloorStamina(20, current) if current is not None else None
         task._detect_dead_hero_slots = list
-        task.stamina_settings = SimpleNamespace(enabled=False, reserve_leaves=0)
+        task.stamina_settings = settings or SimpleNamespace(enabled=False, reserve_leaves=0)
         task.device.image = replay.image
         return replay, task
 
@@ -508,6 +674,103 @@ class AutomatonTowerReserveIntegrationTests(unittest.TestCase):
             task.stamina_reserve_deferred_at = target
             task._schedule_next_run(success=False, stamina_stop=True)
             task.config.task_delay.assert_called_once_with(target=target)
+
+    def test_tower_unknown_floor_cost_fails_closed_when_reserve_enabled(self):
+        now = datetime(2026, 12, 22, 3, 0, 0)  # floor=72
+        with ControlledClock() as clock:
+            replay, task = self._task(
+                clock, stamina=92, floor_unknown=True
+            )
+            with (
+                patch(
+                    "tasks.automaton_tower.automaton_tower.local_now",
+                    return_value=now,
+                ),
+                patch(
+                    "tasks.automaton_tower.automaton_tower.log_stamina_decision"
+                ) as log,
+            ):
+                self.assertEqual(task._run_battle(), "stamina")
+            self.assertEqual(replay.clicks("AUTOMATON_TOWER_BATTLE_START"), [])
+            self.assertTrue(
+                any(
+                    call.args[0].reason == "cost_unknown"
+                    for call in log.call_args_list
+                )
+            )
+            self.assertEqual(
+                task.stamina_reserve_deferred_at,
+                datetime(2026, 12, 23, 3, 0, 0),
+            )
+
+    def test_tower_missing_stamina_audits_and_defers_to_next_0300(self):
+        from tasks.automaton_tower.stamina import FloorStamina
+
+        now = datetime(2026, 12, 22, 3, 0, 0)  # floor=72
+        with ControlledClock() as clock:
+            replay, task = self._task(
+                clock, stamina=6, floor_reading=FloorStamina(25, 6)
+            )
+            with (
+                patch(
+                    "tasks.automaton_tower.automaton_tower.local_now",
+                    return_value=now,
+                ),
+                patch(
+                    "tasks.automaton_tower.automaton_tower.log_stamina_decision"
+                ) as log,
+            ):
+                self.assertEqual(task._run_battle(), "stamina")
+            self.assertEqual(replay.clicks("AUTOMATON_TOWER_BATTLE_START"), [])
+            self.assertTrue(log.called)
+            self.assertEqual(
+                task.stamina_reserve_deferred_at,
+                datetime(2026, 12, 23, 3, 0, 0),
+            )
+
+    def test_tower_refill_preview_blocks_dialog_when_floor_unreachable(self):
+        from tasks.automaton_tower.stamina import FloorStamina
+
+        now = datetime(2026, 12, 22, 2, 50, 0)  # floor=358
+        with ControlledClock() as clock:
+            replay, task = self._task(
+                clock,
+                stamina=6,
+                floor_reading=FloorStamina(25, 6),
+                settings=SimpleNamespace(enabled=True, reserve_leaves=0),
+            )
+            with patch(
+                "tasks.automaton_tower.automaton_tower.local_now",
+                return_value=now,
+            ):
+                self.assertEqual(task._run_battle(), "stamina")
+            self.assertEqual(replay.actions, [])
+            self.assertEqual(
+                task.stamina_reserve_deferred_at,
+                datetime(2026, 12, 23, 3, 0, 0),
+            )
+
+    def test_tower_refill_floor_refusal_sets_deferred_without_buying(self):
+        from tasks.automaton_tower.stamina import FloorStamina
+        from tests.support.automaton_tower import TowerReplay, capture
+
+        now = datetime(2026, 12, 22, 2, 50, 0)  # floor=358
+        with ControlledClock() as clock:
+            replay = TowerReplay([capture("Scrcpy-20261118-214446-585")], clock)
+            task = replay.task
+            task.config.cross_set("Combat.Combat.StaminaReserveNext0300", True)
+            task.config.cross_set("Combat.Combat.StaminaCap", 360)
+            task.stamina_settings = SimpleNamespace(enabled=True, reserve_leaves=0)
+            with patch(
+                "tasks.automaton_tower.automaton_tower.local_now",
+                return_value=now,
+            ):
+                self.assertFalse(task._refill_stamina(FloorStamina(25, 6)))
+            self.assertEqual(replay.actions, [])
+            self.assertEqual(
+                task.stamina_reserve_deferred_at,
+                datetime(2026, 12, 23, 3, 0, 0),
+            )
 
 
 if __name__ == "__main__":

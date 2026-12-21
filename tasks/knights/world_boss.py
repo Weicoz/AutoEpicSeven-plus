@@ -6,9 +6,10 @@ from module.logger import logger
 from module.ocr.ocr import Ocr
 from tasks.base.assets.assets_base_page import BACK
 from tasks.base.page import page_knights
-from tasks.base.resource_scheduling import ResourceCoordinator, local_now
+from tasks.base.resource_scheduling import ResourceCoordinator
 from tasks.base.stamina_reserve import (
     evaluate_stamina_spend,
+    local_now,
     log_stamina_decision,
     stamina_reserve_floor,
 )

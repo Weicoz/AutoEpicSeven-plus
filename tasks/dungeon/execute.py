@@ -222,15 +222,29 @@ class CombatExecuteMixin:
                     COMBAT_START,
                     interval=self.COMBAT_START_INTERVAL_SECONDS,
                 ):
-                    stamina_cost = self._combat_stage_stamina_cost()
-                    if stamina_cost is not None and not self._combat_stamina_click_allowed(
-                        stamina_cost, label="NormalCombat"
-                    ):
+                    stamina_cost, stamina_cost_state = (
+                        self._combat_stamina_cost_status()
+                    )
+                    if stamina_cost_state == "non_stamina":
+                        normal_allowed = self._combat_stamina_click_allowed(
+                            0, label="NormalCombat", non_stamina=True
+                        )
+                    elif stamina_cost_state == "unknown":
+                        normal_allowed = self._combat_stamina_click_allowed(
+                            None, label="NormalCombat", cost_unknown=True
+                        )
+                    else:
+                        normal_allowed = self._combat_stamina_click_allowed(
+                            stamina_cost, label="NormalCombat"
+                        )
+                    if not normal_allowed:
                         logger.info(
                             "Combat: stamina reserve floor blocks normal battle "
-                            "start (floor/current gate), defer current round"
+                            f"start (state={stamina_cost_state}), defer current round"
                         )
                         self._combat_stamina_deferred = True
+                        if stamina_cost_state == "unknown":
+                            self._combat_stamina_cost_unknown = True
                         return False
                     # A visible start control is the first potentially paying
                     # action. Persist invalidation before dispatch so a dropped
@@ -288,6 +302,7 @@ class CombatExecuteMixin:
 
     def _run_fast_combat(self, skip_first_screenshot=True) -> bool:
         logger.info("Combat: run fast combat")
+        planned_cost = getattr(self, "_stamina_pending_spend", None)
         wait_timeout = self.FAST_COMBAT_WAIT_TIMEOUT_SECONDS
         timeout = Timer(wait_timeout, count=240).start()
         result_wait_timeout = Timer(wait_timeout, count=0).clear()
@@ -334,18 +349,35 @@ class CombatExecuteMixin:
                         continue
 
                     if self.appear(COMBAT_START, interval=self.COMBAT_START_INTERVAL_SECONDS):
-                        planned_cost = getattr(self, "_stamina_pending_spend", None)
-                        if planned_cost is None:
-                            planned_cost = self._combat_stage_stamina_cost() or 0
-                        if not self._combat_stamina_click_allowed(
-                            planned_cost, label="FastCombat"
-                        ):
+                        planned_valid = (
+                            not isinstance(planned_cost, bool)
+                            and planned_cost is not None
+                        )
+                        planned_int = 0
+                        if planned_valid:
+                            try:
+                                planned_int = int(planned_cost)
+                            except (TypeError, ValueError):
+                                planned_valid = False
+                            planned_valid = planned_valid and planned_int > 0
+                        if planned_valid:
+                            fast_allowed = self._combat_stamina_click_allowed(
+                                planned_int, label="FastCombat"
+                            )
+                        else:
+                            fast_allowed = self._combat_stamina_click_allowed(
+                                None, label="FastCombat", cost_unknown=True
+                            )
+                        if not fast_allowed:
                             logger.info(
                                 "Combat: stamina reserve floor blocks fast battle "
-                                f"start (floor/current gate, cost={planned_cost}), "
+                                f"start (floor/current gate, "
+                                f"planned_cost={planned_cost!r}), "
                                 "defer current round"
                             )
                             self._combat_stamina_deferred = True
+                            if not planned_valid:
+                                self._combat_stamina_cost_unknown = True
                             return False
                         # Keep successful preparation reads until a start click is
                         # actually issued, including when no affordable run exists.
@@ -353,8 +385,7 @@ class CombatExecuteMixin:
                         ResourceCoordinator(self.config).invalidate("stamina", "leif")
                         self.device.click(COMBAT_START)
                         logger.info("Combat: start fast combat")
-                        self._record_combat_stamina_spend(planned_cost)
-                        self._stamina_pending_spend = None
+                        self._record_combat_stamina_spend(planned_int)
                         stage = "pending"
                         start_pending.reset()
                         result_wait_timeout.clear()
@@ -405,3 +436,6 @@ class CombatExecuteMixin:
             if stuck_timer_swapped and previous_stuck_timer is not None:
                 self.device.stuck_timer = previous_stuck_timer
                 self.device.stuck_timer.reset()
+            # Keep the prepared batch cost across prepare retries; only a
+            # completed/aborted run clears it here.
+            self._stamina_pending_spend = None

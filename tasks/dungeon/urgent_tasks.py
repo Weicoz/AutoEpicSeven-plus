@@ -12,9 +12,9 @@ from tasks.base.resource_bar import (
     RESOURCE_KIND_INT,
     ResourceBarSpec,
 )
-from tasks.base.resource_scheduling import local_now
 from tasks.base.stamina_reserve import (
     evaluate_stamina_spend,
+    local_now,
     log_stamina_decision,
     stamina_reserve_floor,
 )
@@ -676,12 +676,18 @@ class UrgentTasksNavigateMixin:
             repeat_ready = has_pet and not self._is_repeat_combat_unavailable()
             if repeat_ready and remaining > 1:
                 target_leif_count = self._server_repeat_target_leif_count(stamina)
-                if target_leif_count > 0 and self._prepare_repeat_combat(
-                    leif_count=target_leif_count,
-                    skip_first_screenshot=True,
-                ) and self._run_repeat_combat(skip_first_screenshot=True):
-                    self._urgent_tasks_repeat_started = True
-                    return True, completed
+                if target_leif_count > 0:
+                    if self._prepare_repeat_combat(
+                        leif_count=target_leif_count,
+                        skip_first_screenshot=True,
+                    ) and self._run_repeat_combat(skip_first_screenshot=True):
+                        self._urgent_tasks_repeat_started = True
+                        return True, completed
+                    return False, completed
+                logger.info(
+                    "UrgentTasks: insufficient repeat stamina at reserve floor"
+                )
+                self._combat_stamina_deferred = True
                 return False, completed
 
             if stamina is not None and stamina_cost is not None and stamina < stamina_cost:

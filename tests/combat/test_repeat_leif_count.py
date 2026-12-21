@@ -1,7 +1,7 @@
 """Step-aware Leif budgets and screenshot replay for Dimensional Hunt."""
 
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 import numpy as np
@@ -276,6 +276,29 @@ class RepeatLeifTests(unittest.TestCase):
                 expected = [(0, "REPEAT_START")] if ready_frames else []
                 self.assertEqual([(frame, name) for frame, name, _ in replay.actions], expected)
 
+    def test_dimensional_repeat_start_exempt_from_energy_floor(self):
+        now = datetime(2026, 12, 22, 3, 0, 0)  # floor=72
+        task = self.replay(
+            Combat_BurnoutMode="Daily", Combat_RepeatCombatLeifCount=5
+        ).task
+        task.config.Combat_StaminaReserveNext0300 = True
+        task.config.Combat_StaminaCap = 360
+        task._combat_stamina_raw = 0
+        task._repeat_combat_prepared_leif_count = 2
+        task._repeat_combat_prepared_prioritize_stamina = True
+        with patch("tasks.dungeon.burnout.local_now", return_value=now):
+            self.assertEqual(task._repeat_combat_stamina_cost(), 0)
+            self.assertTrue(task._authorize_repeat_combat_start())
+
+        # Regular Hunt is still blocked when closing stamina would breach floor.
+        task.config.Combat_HuntBoss = "Wyvern"
+        task.config.Combat_HuntGrade = "Hell"
+        task._repeat_combat_prepared_prioritize_stamina = True
+        with patch("tasks.dungeon.burnout.local_now", return_value=now):
+            self.assertEqual(task._repeat_combat_stamina_cost(), 160)
+            self.assertFalse(task._authorize_repeat_combat_start())
+            self.assertTrue(task._combat_stamina_deferred)
+
 
 class RepeatPreparationTests(unittest.TestCase):
     """Synthetic tab/configuration observations retain production click timers."""
@@ -458,3 +481,28 @@ class RepeatPreparationTests(unittest.TestCase):
         replay.task._ocr_repeat_remaining_duration = lambda: timedelta(seconds=600)
         self.assertTrue(replay.task._prepare_repeat_combat(leif_count=0))
         self.assertEqual(replay.clicks("PRIORITIZE_OWNED_STAMINA_OFF"), [])
+
+    def test_prepared_prioritize_stamina_is_persisted_for_gate_cost(self):
+        now = datetime(2026, 12, 22, 3, 0, 0)  # floor=72
+        replay = self.replay(self.frames(mode="Extract"))
+        task = replay.task
+        task.config.Combat_RepeatCombatPrioritizeStamina = False
+        task.config.cross_set("Combat.Combat.StaminaReserveNext0300", True)
+        task.config.cross_set("Combat.Combat.StaminaCap", 360)
+        self.assertTrue(task._prepare_repeat_combat(prioritize_stamina=True))
+        self.assertTrue(task._repeat_combat_prepared_prioritize_stamina)
+        self.assertEqual(task._repeat_combat_stamina_cost(), 2 * 80)
+        # Config says leaf-first, but the prepared batch really uses owned stamina.
+        task._combat_stamina_raw = 92
+        with patch("tasks.dungeon.burnout.local_now", return_value=now):
+            self.assertFalse(task._authorize_repeat_combat_start())
+
+        # Config says owned-first, but the prepared batch is leaf-funded: cost 0
+        # still requires current > floor and is allowed at 92 > 72.
+        task.config.Combat_RepeatCombatPrioritizeStamina = True
+        task._repeat_combat_prepared_prioritize_stamina = False
+        task._combat_stamina_deferred = False
+        task._combat_stamina_raw = 92
+        self.assertEqual(task._repeat_combat_stamina_cost(), 0)
+        with patch("tasks.dungeon.burnout.local_now", return_value=now):
+            self.assertTrue(task._authorize_repeat_combat_start())

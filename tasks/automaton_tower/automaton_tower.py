@@ -104,7 +104,6 @@ from tasks.base.page import (
     page_combat_season,
 )
 from tasks.base.resource_bar import RESOURCE_BAR_LAYOUT_COMBAT
-from tasks.base.resource_scheduling import local_now
 from tasks.base.season_countdown import (
     SeasonRemaining,
     compute_next_season_reset,
@@ -113,8 +112,10 @@ from tasks.base.season_countdown import (
 )
 from tasks.base.stamina_reserve import (
     evaluate_stamina_spend,
+    local_now,
     log_stamina_decision,
     next_stamina_spendable_time,
+    stamina_cost_unknown_decision,
     stamina_reserve_settings,
 )
 from tasks.dungeon.assets.assets_dungeon_action import AUTO_COMBAT, COMBAT_RESULT_LEAVE
@@ -741,15 +742,33 @@ class AutomatonTower(AutomatonTowerEntry):
                         if balance is not None and balance <= settings.reserve_leaves:
                             logger.info("Automaton Tower: insufficient leaves above the configured reserve")
                             return False
+                        now = local_now()
                         refill_decision = evaluate_stamina_spend(
                             before.current + LEAF_STAMINA,
                             before.cost,
                             self.config,
-                            local_now(),
+                            now,
                             label="AutomatonTowerRefill",
                         )
                         log_stamina_decision(refill_decision, "AutomatonTowerRefill")
                         if not refill_decision.allowed:
+                            enabled, _cap = stamina_reserve_settings(self.config)
+                            if enabled:
+                                self.stamina_missing = max(
+                                    1,
+                                    refill_decision.required
+                                    + before.cost
+                                    - before.current,
+                                )
+                                target = next_stamina_spendable_time(
+                                    before.current,
+                                    before.cost,
+                                    self.config,
+                                    now=now,
+                                )
+                                self.stamina_reserve_deferred_at = (
+                                    target if target is not None and target > now else None
+                                )
                             logger.info(
                                 "Automaton Tower: leaf refill would not clear the stamina "
                                 f"reserve floor (floor={refill_decision.floor}), no purchase"
@@ -1320,6 +1339,8 @@ class AutomatonTower(AutomatonTowerEntry):
                         return "failed"
                     current = self._tower_stamina()
                     stamina_before = self._floor_stamina(current)
+                    enabled, _cap = stamina_reserve_settings(self.config)
+                    now = local_now()
                     if stamina_before is not None:
                         logger.info(
                             f"Automaton Tower: stamina={current}, floor cost={stamina_before.cost}, "
@@ -1328,13 +1349,61 @@ class AutomatonTower(AutomatonTowerEntry):
                         missing = stamina_before.cost - stamina_before.current
                         if missing > 0:
                             self.stamina_missing = missing
-                        if missing > 0 and (
-                            not self.stamina_settings.enabled or self._unsupported()
-                            or missing > LEAF_STAMINA or refilled
-                        ):
-                            logger.info("Automaton Tower: insufficient stamina; no leaf refill available")
-                            return "stamina"
+                        decision = evaluate_stamina_spend(
+                            current, stamina_before.cost, self.config, now,
+                            label="AutomatonTower",
+                        )
+                        log_stamina_decision(decision, "AutomatonTower")
+                        if enabled and not decision.allowed:
+                            self.stamina_missing = max(
+                                1, decision.required + stamina_before.cost - current
+                            )
+                            target = next_stamina_spendable_time(
+                                current, stamina_before.cost, self.config, now=now,
+                            )
+                            self.stamina_reserve_deferred_at = (
+                                target if target is not None and target > now else None
+                            )
                         if missing > 0:
+                            if (
+                                not self.stamina_settings.enabled or self._unsupported()
+                                or missing > LEAF_STAMINA or refilled
+                            ):
+                                logger.info("Automaton Tower: insufficient stamina; no leaf refill available")
+                                return "stamina"
+                            preview = evaluate_stamina_spend(
+                                current + LEAF_STAMINA,
+                                stamina_before.cost,
+                                self.config,
+                                now,
+                                label="AutomatonTowerRefillPreview",
+                            )
+                            log_stamina_decision(preview, "AutomatonTowerRefillPreview")
+                            if not preview.allowed:
+                                if enabled:
+                                    self.stamina_missing = max(
+                                        1,
+                                        preview.required
+                                        + stamina_before.cost
+                                        - current,
+                                    )
+                                    target = next_stamina_spendable_time(
+                                        current,
+                                        stamina_before.cost,
+                                        self.config,
+                                        now=now,
+                                    )
+                                    self.stamina_reserve_deferred_at = (
+                                        target
+                                        if target is not None and target > now
+                                        else None
+                                    )
+                                logger.info(
+                                    "Automaton Tower: leaf refill would not clear the "
+                                    f"stamina reserve floor (floor={preview.floor}), "
+                                    "no purchase or refill dialog"
+                                )
+                                return "stamina"
                             # Trigger the in-game refill dialog; the actual leaf
                             # purchase is re-checked in _refill_stamina and the
                             # post-refill start click passes the floor gate again.
@@ -1345,19 +1414,7 @@ class AutomatonTower(AutomatonTowerEntry):
                             start_attempts += 1
                             start_retry.reset()
                             continue
-                        now = local_now()
-                        decision = evaluate_stamina_spend(
-                            current, stamina_before.cost, self.config, now,
-                            label="AutomatonTower",
-                        )
-                        log_stamina_decision(decision, "AutomatonTower")
                         if not decision.allowed:
-                            self.stamina_missing = max(
-                                1, decision.required + stamina_before.cost - current
-                            )
-                            self.stamina_reserve_deferred_at = next_stamina_spendable_time(
-                                current, stamina_before.cost, self.config, now=now,
-                            )
                             logger.info(
                                 "Automaton Tower: stamina reserve floor blocks battle start "
                                 f"(floor={decision.floor}, current={current}, "
@@ -1366,25 +1423,33 @@ class AutomatonTower(AutomatonTowerEntry):
                             return "stamina"
                     else:
                         logger.info(f"Automaton Tower: stamina={current}, floor cost or estimate unavailable")
-                        enabled, _cap = stamina_reserve_settings(self.config)
-                        if current is not None or enabled:
-                            now = local_now()
-                            decision = evaluate_stamina_spend(
-                                current, 0, self.config, now, label="AutomatonTower"
+                        if enabled:
+                            decision = stamina_cost_unknown_decision(
+                                current, self.config, now, label="AutomatonTower"
                             )
                             log_stamina_decision(decision, "AutomatonTower")
-                            if not decision.allowed:
-                                self.stamina_missing = max(
-                                    1, decision.required - (current or 0)
-                                )
-                                self.stamina_reserve_deferred_at = next_stamina_spendable_time(
-                                    current, 0, self.config, now=now,
-                                )
-                                logger.info(
-                                    "Automaton Tower: stamina reserve floor blocks battle start "
-                                    f"(floor={decision.floor}, current={current}, cost unknown)"
-                                )
-                                return "stamina"
+                            conservative_cost = LEAF_STAMINA
+                            self.stamina_missing = max(
+                                1,
+                                decision.required
+                                + conservative_cost
+                                - (decision.current or 0),
+                            )
+                            target = next_stamina_spendable_time(
+                                current,
+                                conservative_cost,
+                                self.config,
+                                now=now,
+                            )
+                            self.stamina_reserve_deferred_at = (
+                                target if target is not None and target > now else None
+                            )
+                            logger.info(
+                                "Automaton Tower: stamina reserve floor blocks battle start "
+                                f"(floor={decision.floor}, current={current}, "
+                                "cost unknown, fail-closed)"
+                            )
+                            return "stamina"
                     self.device.click(AUTOMATON_TOWER_BATTLE_START)
                     if start_attempts == 0:
                         timeout.reset()

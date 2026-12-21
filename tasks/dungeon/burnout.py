@@ -5,12 +5,13 @@ from tasks.base.resource_bar import RESOURCE_BAR_LAYOUT_MAIN
 from tasks.base.resource_scheduling import (
     RESOURCE_REFRESH_RETRY_MINUTES,
     ResourceCoordinator,
-    local_now,
 )
 from tasks.base.stamina_reserve import (
     evaluate_stamina_spend,
+    local_now,
     log_stamina_decision,
     next_stamina_spendable_time,
+    stamina_cost_unknown_decision,
     stamina_reserve_floor,
     stamina_reserve_settings,
 )
@@ -105,15 +106,81 @@ class CombatBurnoutMixin:
         logger.attr('StaminaReserveAvailable', available)
         return available
 
-    def _combat_stamina_click_allowed(self, cost, *, label="CombatStart"):
+    def _combat_non_stamina_target(self) -> bool:
+        """Return whether the target explicitly consumes a non-Energy resource."""
+        return (
+            self._dungeon_domain() == "Hunt"
+            and self._combat_grade() == "Dimensional"
+        )
+
+    def _combat_stamina_cost_status(self) -> tuple[int | None, str]:
+        """Return ``(cost, state)`` where state is known/non_stamina/unknown."""
+        if self._combat_non_stamina_target():
+            return 0, "non_stamina"
+        cost = self._combat_stage_stamina_cost()
+        if cost is None or isinstance(cost, bool):
+            return None, "unknown"
+        try:
+            value = int(cost)
+        except (TypeError, ValueError):
+            return None, "unknown"
+        if value <= 0:
+            return None, "unknown"
+        return value, "known"
+
+    def _combat_server_repeat_should_defer(
+        self, current_stamina, fast_combat_selected
+    ) -> bool:
+        """Whether zero/insufficient owned stamina blocks further repeat work."""
+        if current_stamina is None:
+            return True
+        try:
+            available = max(0, int(current_stamina))
+        except (TypeError, ValueError):
+            return True
+        if available <= 0:
+            return True
+        return not fast_combat_selected and available < SERVER_REPEAT_LEIF_STAMINA
+
+    def _combat_fixed_repeat_completed_by_fast(self, fast_completed_count) -> bool:
+        """A fixed repeat quota finished by fast combat is not a stamina defer."""
+        if self._combat_is_farm_task() or self._combat_burnout_enabled():
+            return False
+        try:
+            completed = int(fast_completed_count)
+            required = int(self._combat_repeat_count())
+        except (TypeError, ValueError):
+            return False
+        return completed >= required
+
+    def _combat_stamina_click_allowed(
+        self,
+        cost,
+        *,
+        label="CombatStart",
+        non_stamina=False,
+        cost_unknown=False,
+    ):
         """Re-check the reserve floor immediately before a consuming click."""
         enabled, _cap = stamina_reserve_settings(self.config)
-        if not enabled:
+        now = local_now()
+        raw = getattr(self, "_combat_stamina_raw", None)
+        if non_stamina:
+            floor = stamina_reserve_floor(self.config, now)
+            current_text = "unknown" if raw is None else raw
+            logger.info(
+                f"StaminaReserve[{label}]: floor={floor} "
+                f"current={current_text} cost=0 allowed=True "
+                "reason=non_stamina_resource"
+            )
+            logger.attr("StaminaReserveFloor", floor)
+            logger.attr("StaminaCurrent", current_text)
+            logger.attr("StaminaReserveAllowed", True)
+            return True
+        if not enabled and not cost_unknown:
             # Legacy mode without the 03:00 rule keeps its historical behavior;
             # callers already verified the world-boss reserve / affordability.
             return True
-        now = local_now()
-        raw = getattr(self, "_combat_stamina_raw", None)
         if raw is None:
             observed = ResourceCoordinator(self.config).observation(
                 "stamina", now=now
@@ -121,6 +188,14 @@ class CombatBurnoutMixin:
             if observed is not None:
                 raw = observed.get("value")
         wb_reserve = self._combat_stamina_reserve()
+        if cost_unknown:
+            decision = stamina_cost_unknown_decision(
+                raw, self.config, now,
+                extra_reserve=wb_reserve, label=label,
+            )
+            log_stamina_decision(decision, label)
+            self._last_combat_stamina_decision = decision
+            return False
         decision = evaluate_stamina_spend(
             raw, cost, self.config, now,
             extra_reserve=wb_reserve, label=label,
@@ -131,6 +206,10 @@ class CombatBurnoutMixin:
 
     def _combat_delay_for_stamina_reserve(self) -> bool:
         """Defer to the earliest reserve-allowed moment without spinning."""
+        if getattr(self, "_combat_stamina_cost_unknown", False):
+            self._combat_stamina_cost_unknown = False
+            self.config.task_delay(minute=RESOURCE_REFRESH_RETRY_MINUTES)
+            return True
         enabled, _cap = stamina_reserve_settings(self.config)
         if not enabled:
             return False

@@ -20,8 +20,8 @@ from tasks.base.resource_bar import (
     ResourceBarValue,
     parse_resource_bar_text,
 )
-from tasks.base.resource_scheduling import ResourceCoordinator, local_now
-from tasks.base.stamina_reserve import stamina_reserve_floor
+from tasks.base.resource_scheduling import ResourceCoordinator
+from tasks.base.stamina_reserve import local_now, stamina_reserve_floor
 from tasks.dungeon.assets.assets_dungeon_repeat_battle import (
     OCR_REPEAT_COMBAT_TIMES,
     PRIORITIZE_OWNED_STAMINA_OFF,
@@ -232,7 +232,12 @@ class CombatRepeatMixin:
         if self._repeat_leif_step() == 2:
             # Dimensional Hunt consumes spectral cores / Leifs, not stamina.
             return 0
-        if not self._repeat_prioritize_stamina():
+        prioritize = getattr(
+            self, "_repeat_combat_prepared_prioritize_stamina", None
+        )
+        if prioritize is None:
+            prioritize = self._repeat_prioritize_stamina()
+        if not prioritize:
             # Leaf-funded batch: the floor check still requires current > floor,
             # but the Energy balance itself is not debited.
             return 0
@@ -242,6 +247,10 @@ class CombatRepeatMixin:
         return int(count) * SERVER_REPEAT_LEIF_STAMINA
 
     def _authorize_repeat_combat_start(self, label="RepeatCombat") -> bool:
+        if self._repeat_leif_step() == 2:
+            return self._combat_stamina_click_allowed(
+                0, label=label, non_stamina=True
+            )
         cost = self._repeat_combat_stamina_cost()
         if self._combat_stamina_click_allowed(cost, label=label):
             return True
@@ -654,6 +663,12 @@ class CombatRepeatMixin:
         toggle_clicks: dict[str, int] = {}
         self._repeat_combat_estimated_duration = timedelta()
         self._repeat_combat_prepared_leif_count = 0
+        effective_prioritize_stamina = (
+            self._repeat_prioritize_stamina()
+            if prioritize_stamina is None
+            else bool(prioritize_stamina)
+        )
+        self._repeat_combat_prepared_prioritize_stamina = effective_prioritize_stamina
         requested_leif_count = (
             self._repeat_combat_leif_count() if leif_count is None else leif_count
         )
@@ -705,7 +720,7 @@ class CombatRepeatMixin:
                     stage = "leif"
                     continue
                 if self._ensure_repeat_toggle(
-                    self._repeat_prioritize_stamina() if prioritize_stamina is None else prioritize_stamina,
+                    effective_prioritize_stamina,
                     PRIORITIZE_OWNED_STAMINA_ON,
                     PRIORITIZE_OWNED_STAMINA_OFF,
                     f"prioritize {self._repeat_owned_resource_label()}",

@@ -26,9 +26,9 @@ from module.ocr.language import resolve_ocr_lang
 from module.ocr.ocr import Ocr
 from tasks.base.assets.assets_base_popup import SKIP_TUTORIAL
 from tasks.base.page import page_episode
-from tasks.base.resource_scheduling import local_now
 from tasks.base.stamina_reserve import (
     evaluate_stamina_spend,
+    local_now,
     log_stamina_decision,
     next_stamina_spendable_time,
 )
@@ -278,6 +278,7 @@ class Episode(SideStoryPushMixin, StorySkipMixin, EpisodeNavigateMixin, CombatEn
             out: unlocked-stage map or a positively identified blocking state
         """
         self._reset_story_intro()
+        self._stamina_deferred_target = None
         timeout = Timer(self.NAVIGATION_TIMEOUT, count=0).start()
         star_condition_timeout = Timer(12, count=0).clear()
         stamina_timeout = Timer(12, count=0).clear()

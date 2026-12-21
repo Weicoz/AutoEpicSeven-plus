@@ -4,7 +4,8 @@ from datetime import timedelta
 
 from module.logger import logger
 from tasks.activity.scheduling import schedule_activity_after_battle
-from tasks.base.resource_scheduling import ResourceCoordinator, local_now
+from tasks.base.resource_scheduling import ResourceCoordinator
+from tasks.base.stamina_reserve import local_now, stamina_reserve_floor
 from tasks.knights.world_boss_resources import world_boss_stamina_reserve
 from tasks.mission_reward.planning import DailyBudget
 from tasks.mission_reward.scheduling import should_schedule_mission_reward
@@ -31,15 +32,18 @@ class DailyCombatMixin:
 
     def _daily_combat_delay(self, budget, resource_need=None):
         if budget.needs_daily or budget.has_remaining or budget.pending is not None:
-            if resource_need is not None and budget.pending is None:
-                ResourceCoordinator(self.config).wait("Combat", "stamina", resource_need)
+            wait_needed = resource_need is not None and budget.pending is None
+            target = None
+            if wait_needed:
                 target = self._combat_stamina_reserve_target(resource_need)
-                if target is not None and target > local_now() + timedelta(
-                    minutes=budget.retry_minutes
-                ):
-                    self.config.task_delay(target=target)
-                    return
-            self.config.task_delay(minute=budget.retry_minutes)
+            if target is not None and target > local_now() + timedelta(
+                minutes=budget.retry_minutes
+            ):
+                self.config.task_delay(target=target)
+            else:
+                self.config.task_delay(minute=budget.retry_minutes)
+            if wait_needed:
+                ResourceCoordinator(self.config).wait("Combat", "stamina", resource_need)
         else:
             self.config.task_delay(server_update=True)
 
@@ -116,7 +120,10 @@ class DailyCombatMixin:
             min(50, leif + (stamina // 80 if self._repeat_prioritize_stamina() else 0))
             if original else stamina // 80
         )
-        protected = world_boss_stamina_reserve(self.config) > 0
+        protected = (
+            world_boss_stamina_reserve(self.config) > 0
+            or stamina_reserve_floor(self.config, local_now()) > 0
+        )
         if protected and original and self._repeat_prioritize_stamina():
             # The game may take a partial owned-stamina unit before leaves.
             # With a protected balance, choose a wholly affordable owned batch

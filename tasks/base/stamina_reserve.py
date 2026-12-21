@@ -63,6 +63,9 @@ def seconds_until_next_reset(now: datetime | None = None) -> float:
 
 
 def _normalize_cap(cap) -> int:
+    if isinstance(cap, bool):
+        logger.warning(f"Stamina reserve: invalid cap={cap!r}, fallback to {DEFAULT_STAMINA_CAP}")
+        return DEFAULT_STAMINA_CAP
     try:
         value = int(cap)
     except (TypeError, ValueError):
@@ -72,6 +75,16 @@ def _normalize_cap(cap) -> int:
         logger.warning(f"Stamina reserve: cap={value} <= 0, fallback to {DEFAULT_STAMINA_CAP}")
         return DEFAULT_STAMINA_CAP
     return value
+
+
+def _nonnegative_int(value) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number >= 0 else None
 
 
 def compute_stamina_reserve_floor(
@@ -180,15 +193,24 @@ def evaluate_stamina_spend(
     """
     enabled, cap = stamina_reserve_settings(config)
     floor = compute_stamina_reserve_floor(now, cap=cap, enabled=enabled)
-    try:
-        cost_value = max(0, int(cost or 0))
-    except (TypeError, ValueError):
-        cost_value = 0
-    try:
-        extra = max(0, int(extra_reserve or 0))
-    except (TypeError, ValueError):
-        extra = 0
+    cost_parsed = _nonnegative_int(cost)
+    extra_parsed = _nonnegative_int(extra_reserve if extra_reserve is not None else 0)
+    cost_value = 0 if cost_parsed is None else cost_parsed
+    extra = 0 if extra_parsed is None else extra_parsed
     required = max(floor, extra)
+    if extra_parsed is None:
+        return StaminaSpendDecision(
+            allowed=False,
+            current=_nonnegative_int(current),
+            cost=cost_value,
+            floor=floor,
+            required=required,
+            spendable=0,
+            remaining=None,
+            reason="reserve_invalid",
+            enabled=enabled,
+        )
+    current_value = _nonnegative_int(current)
     if current is None:
         return StaminaSpendDecision(
             allowed=False,
@@ -201,9 +223,7 @@ def evaluate_stamina_spend(
             reason="stamina_unknown",
             enabled=enabled,
         )
-    try:
-        current_value = int(current)
-    except (TypeError, ValueError):
+    if current_value is None:
         return StaminaSpendDecision(
             allowed=False,
             current=None,
@@ -213,6 +233,18 @@ def evaluate_stamina_spend(
             spendable=0,
             remaining=None,
             reason="stamina_invalid",
+            enabled=enabled,
+        )
+    if cost_parsed is None:
+        return StaminaSpendDecision(
+            allowed=False,
+            current=current_value,
+            cost=cost_value,
+            floor=floor,
+            required=required,
+            spendable=max(0, current_value - required),
+            remaining=None,
+            reason="cost_invalid",
             enabled=enabled,
         )
     spendable = max(0, current_value - required)
@@ -268,6 +300,37 @@ def log_stamina_decision(decision: StaminaSpendDecision, label: str = "stamina")
     logger.attr("StaminaReserveAllowed", decision.allowed)
 
 
+def stamina_cost_unknown_decision(
+    current: int | None,
+    config=None,
+    now: datetime | None = None,
+    *,
+    extra_reserve: int = 0,
+    label: str = "stamina",
+) -> StaminaSpendDecision:
+    """Fail-closed decision when the Energy cost of a target cannot be read."""
+    enabled, cap = stamina_reserve_settings(config)
+    floor = compute_stamina_reserve_floor(now, cap=cap, enabled=enabled)
+    extra_parsed = _nonnegative_int(extra_reserve if extra_reserve is not None else 0)
+    extra = 0 if extra_parsed is None else extra_parsed
+    required = max(floor, extra)
+    current_value = _nonnegative_int(current)
+    spendable = (
+        max(0, current_value - required) if current_value is not None else 0
+    )
+    return StaminaSpendDecision(
+        allowed=False,
+        current=current_value,
+        cost=0,
+        floor=floor,
+        required=required,
+        spendable=spendable,
+        remaining=None,
+        reason="cost_unknown",
+        enabled=enabled,
+    )
+
+
 def stamina_spendable(
     current: int | None,
     config=None,
@@ -317,22 +380,20 @@ def next_stamina_spendable_time(
     """
     if current is None:
         return None
-    try:
-        current_value = int(current)
-    except (TypeError, ValueError):
+    current_value = _nonnegative_int(current)
+    if current_value is None:
         return None
-    try:
-        cost_value = max(0, int(cost or 0))
-    except (TypeError, ValueError):
-        cost_value = 0
+    cost_value = _nonnegative_int(cost)
+    if cost_value is None:
+        return None
     base_now = _to_shanghai(now)
     anchor = _to_shanghai(observed_at) if observed_at is not None else base_now
     _, config_cap = stamina_reserve_settings(config)
-    predict_cap = _normalize_cap(capacity if capacity and int(capacity) > 0 else config_cap)
-    try:
-        regen_minutes = max(1, STAMINA_REGEN_MINUTES)
-    except (TypeError, ValueError):
-        regen_minutes = STAMINA_REGEN_MINUTES
+    capacity_parsed = _nonnegative_int(capacity)
+    predict_cap = _normalize_cap(
+        capacity_parsed if capacity_parsed else config_cap
+    )
+    regen_minutes = max(1, STAMINA_REGEN_MINUTES)
     regen_seconds = regen_minutes * 60
     horizon = base_now + timedelta(hours=max(1, int(horizon_hours)))
 

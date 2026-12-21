@@ -19,8 +19,10 @@ RESOURCE_REFRESH_RETRY_MINUTES = 30
 
 
 def local_now():
-    """Use the scheduler's local naive timestamps with an explicit local zone."""
-    return datetime.now().astimezone().replace(tzinfo=None)
+    """Use Asia/Shanghai naive timestamps for scheduling and reserve rules."""
+    from tasks.base.stamina_reserve import local_now as _shanghai_now
+
+    return _shanghai_now()
 
 
 def config_value(config, path, default=None):
