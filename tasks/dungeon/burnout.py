@@ -1,12 +1,18 @@
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from module.logger import logger
 from tasks.base.resource_bar import RESOURCE_BAR_LAYOUT_MAIN
 from tasks.base.resource_scheduling import (
-    RESOURCE_RECOVERY_SECONDS,
     RESOURCE_REFRESH_RETRY_MINUTES,
     ResourceCoordinator,
     local_now,
+)
+from tasks.base.stamina_reserve import (
+    evaluate_stamina_spend,
+    log_stamina_decision,
+    next_stamina_spendable_time,
+    stamina_reserve_floor,
+    stamina_reserve_settings,
 )
 from tasks.dungeon.episode_materials import EPISODE_STAMINA_COST
 from tasks.knights.world_boss_resources import world_boss_stamina_reserve
@@ -40,7 +46,7 @@ class CombatBurnoutMixin:
     Burnout mode for the daily Combat task.
 
     Instead of waiting for the next server day after a settled run, burnout
-    mode predicts when natural stamina regeneration (1 point every 4 minutes)
+    mode predicts when natural stamina regeneration (1 point every 5 minutes)
     will cover the stamina cost of the next combat batch, and schedules the
     next run at that moment. Combined with the normal combat flow this burns
     stamina as soon as it becomes sufficient, all day long.
@@ -58,12 +64,132 @@ class CombatBurnoutMixin:
     def _combat_stamina_reserve(self):
         return world_boss_stamina_reserve(self.config)
 
-    def _combat_available_stamina(self, stamina):
+    def _combat_stamina_floor(self, now=None):
+        return stamina_reserve_floor(
+            self.config, local_now() if now is None else now
+        )
+
+    def _combat_stamina_required_reserve(self, now=None):
+        wb_reserve = self._combat_stamina_reserve()
+        floor = self._combat_stamina_floor(now)
+        return max(wb_reserve, floor), floor, wb_reserve
+
+    def _record_combat_stamina_observation(self, raw_stamina):
+        try:
+            self._combat_stamina_raw = (
+                None if raw_stamina is None else max(0, int(raw_stamina))
+            )
+        except (TypeError, ValueError):
+            self._combat_stamina_raw = None
+
+    def _record_combat_stamina_spend(self, amount):
+        raw = getattr(self, "_combat_stamina_raw", None)
+        if raw is None:
+            return
+        try:
+            cost = max(0, int(amount or 0))
+        except (TypeError, ValueError):
+            return
+        self._combat_stamina_raw = max(0, raw - cost)
+
+    def _combat_available_stamina(self, stamina, now=None):
         if stamina is None:
+            self._record_combat_stamina_observation(None)
             return None
-        reserved = self._combat_stamina_reserve()
-        logger.attr('WorldBossReservedStamina', reserved)
-        return max(0, stamina - reserved)
+        self._record_combat_stamina_observation(stamina)
+        required, floor, wb_reserve = self._combat_stamina_required_reserve(now)
+        logger.attr('WorldBossReservedStamina', wb_reserve)
+        logger.attr('StaminaReserveFloor', floor)
+        logger.attr('StaminaReserveCurrent', int(stamina))
+        available = max(0, int(stamina) - required)
+        logger.attr('StaminaReserveAvailable', available)
+        return available
+
+    def _combat_stamina_click_allowed(self, cost, *, label="CombatStart"):
+        """Re-check the reserve floor immediately before a consuming click."""
+        enabled, _cap = stamina_reserve_settings(self.config)
+        if not enabled:
+            # Legacy mode without the 03:00 rule keeps its historical behavior;
+            # callers already verified the world-boss reserve / affordability.
+            return True
+        now = local_now()
+        raw = getattr(self, "_combat_stamina_raw", None)
+        if raw is None:
+            observed = ResourceCoordinator(self.config).observation(
+                "stamina", now=now
+            )
+            if observed is not None:
+                raw = observed.get("value")
+        wb_reserve = self._combat_stamina_reserve()
+        decision = evaluate_stamina_spend(
+            raw, cost, self.config, now,
+            extra_reserve=wb_reserve, label=label,
+        )
+        log_stamina_decision(decision, label)
+        self._last_combat_stamina_decision = decision
+        return decision.allowed
+
+    def _combat_delay_for_stamina_reserve(self) -> bool:
+        """Defer to the earliest reserve-allowed moment without spinning."""
+        enabled, _cap = stamina_reserve_settings(self.config)
+        if not enabled:
+            return False
+        need = self._combat_burnout_batch_need()
+        if need is None:
+            need = self._combat_stage_stamina_cost()
+        if need is None:
+            need = 1
+        now = local_now().replace(microsecond=0)
+        raw = getattr(self, "_combat_stamina_raw", None)
+        coordinator = ResourceCoordinator(self.config)
+        if raw is None:
+            coordinator.request("Combat", keys=("stamina",))
+            self.config.task_delay(minute=RESOURCE_REFRESH_RETRY_MINUTES)
+            coordinator.wait("Combat", "stamina", need)
+            return True
+        target = next_stamina_spendable_time(
+            raw,
+            need,
+            self.config,
+            now=now,
+            extra_reserve=self._combat_stamina_reserve(),
+        )
+        if target is None:
+            logger.info(
+                "Combat: stamina reserve has no spendable moment in horizon, "
+                "delay until next server update"
+            )
+            self.config.task_delay(server_update=True)
+            coordinator.wait("Combat", "stamina", need)
+            return True
+        if target <= now:
+            self.config.task_delay(minute=self.COMBAT_BURNOUT_RECHECK_MINUTES)
+            coordinator.wait("Combat", "stamina", need)
+            return True
+        logger.info(
+            f"Combat: stamina reserve blocks spending (current={raw}, need>={need}), "
+            f"wait until {target}"
+        )
+        self.config.task_delay(target=target)
+        coordinator.wait("Combat", "stamina", need)
+        return True
+
+    def _combat_stamina_reserve_target(self, need, now=None):
+        """Return the next reserve-allowed timestamp for ``need`` Energy."""
+        enabled, _cap = stamina_reserve_settings(self.config)
+        if not enabled:
+            return None
+        raw = getattr(self, "_combat_stamina_raw", None)
+        if raw is None:
+            return None
+        moment = local_now().replace(microsecond=0) if now is None else now
+        return next_stamina_spendable_time(
+            raw,
+            need,
+            self.config,
+            now=moment,
+            extra_reserve=self._combat_stamina_reserve(),
+        )
 
     def _combat_burnout_enabled(self) -> bool:
         if self._combat_is_farm_task():
@@ -163,19 +289,20 @@ class CombatBurnoutMixin:
             )
             return False
 
-        reserve = self._combat_stamina_reserve()
-        need = base_need + reserve
-
         self._combat_burnout_refresh_status()
         coordinator = ResourceCoordinator(self.config)
         now = local_now().replace(microsecond=0)
         observed = coordinator.observation("stamina", now=now)
+        wb_reserve = self._combat_stamina_reserve()
+        floor = stamina_reserve_floor(self.config, now)
+        required = max(wb_reserve, floor)
+        need = base_need + required
         # Dashboard values are for display and can predate an entire combat
         # session. Only a fresh, unconsumed observation can authorize a short
         # rerun or anchor recovery. In particular, a missing home flag must
         # never resurrect the old 415/360 after the menu just reported 8.
         if observed is None or (
-            observed["value"] < need
+            observed["value"] < base_need + required
             and observed.get("capacity", observed["total"]) <= 0
         ):
             logger.warning("Combat burnout: stamina or recovery cap unknown, request refresh and retry later")
@@ -188,14 +315,22 @@ class CombatBurnoutMixin:
         capacity = observed.get("capacity", observed["total"])
         logger.attr("BurnoutStamina", f"{value}/{capacity}")
         logger.attr("BurnoutStaminaNeed", need)
-        if value >= need:
+        logger.attr("StaminaReserveFloor", floor)
+        logger.attr("StaminaReserveCurrent", value)
+        logger.attr("WorldBossReservedStamina", wb_reserve)
+        decision = evaluate_stamina_spend(
+            value, base_need, self.config, now,
+            extra_reserve=wb_reserve, label="CombatBurnout",
+        )
+        log_stamina_decision(decision, "CombatBurnout")
+        if decision.allowed:
             # Stockpiled stamina can afford the batch even above a small or
             # unknown natural cap. Check the fresh amount before cap limits.
             logger.info("Combat burnout: stamina already sufficient, run again shortly")
             self.config.task_delay(minute=self.COMBAT_BURNOUT_RECHECK_MINUTES)
             return True
 
-        if (self._uses_server_repeat_combat() or reserve) and need > capacity:
+        if base_need > capacity:
             # A low-level natural cap cannot form a server-repeat unit. Keep
             # the real 80-point gate for external gifts instead of waking on
             # a full but still unaffordable bar over and over.
@@ -203,18 +338,33 @@ class CombatBurnoutMixin:
             coordinator.wait("Combat", "stamina", base_need)
             return True
 
-        # Natural regeneration can never exceed the cap, so a batch larger
-        # than the cap waits until stamina is full instead of forever.
-        need = min(need, capacity)
         observed_at = datetime.fromisoformat(observed["at"])
-        target = observed_at + timedelta(seconds=(need - value) * RESOURCE_RECOVERY_SECONDS["stamina"])
-
+        target = next_stamina_spendable_time(
+            value,
+            base_need,
+            self.config,
+            now=now,
+            extra_reserve=wb_reserve,
+            observed_at=observed_at,
+            capacity=capacity,
+        )
+        if target is None:
+            logger.warning(
+                "Combat burnout: no spendable moment within horizon, "
+                "fallback to server update"
+            )
+            self.config.task_delay(server_update=True)
+            coordinator.wait("Combat", "stamina", base_need)
+            return True
         if target <= now:
             logger.info("Combat burnout: stamina already sufficient, run again shortly")
             self.config.task_delay(minute=self.COMBAT_BURNOUT_RECHECK_MINUTES)
             return True
 
-        logger.info(f"Combat burnout: stamina {value} -> {need}, wait until {target}")
+        logger.info(
+            f"Combat burnout: stamina {value} -> {need} "
+            f"(floor={floor}, wb={wb_reserve}), wait until {target}"
+        )
         self.config.task_delay(target=target)
         coordinator.wait("Combat", "stamina", base_need)
         return True

@@ -55,7 +55,7 @@ class ResourceRefreshTests(unittest.TestCase):
         self.assertEqual(self.config.stored.Stamina.value, 8)
         self.assertEqual(self.config.stored.Stamina.total, 360)
         self.assertEqual(self.config.stored.Stamina.time, self.now)
-        self.assertEqual(self.next_run(), self.now + timedelta(minutes=72 * 4))
+        self.assertEqual(self.next_run(), self.now + timedelta(minutes=72 * 5))
         self.assertFalse(self.sync.pending)
 
     def test_no_observation_never_uses_old_dashboard_to_schedule_one_minute(self):
@@ -98,7 +98,7 @@ class ResourceRefreshTests(unittest.TestCase):
         self.sync.observe(resource_values(stamina=(0, 360)), "Main")
         self.repeat_amount(0)
         self.task._combat_burnout_schedule()
-        self.assertEqual(self.next_run(), self.now + timedelta(minutes=320))
+        self.assertEqual(self.next_run(), self.now + timedelta(minutes=400))
 
     def test_capacity_below_batch_does_not_block_sufficient_overflow(self):
         self.sync.observe(resource_values(stamina=(80, 50)), "Main")
@@ -124,7 +124,7 @@ class ResourceRefreshTests(unittest.TestCase):
         recorded_at = self.now
         self.now += timedelta(minutes=2)
         self.task._combat_burnout_schedule()
-        self.assertEqual(self.next_run(), recorded_at + timedelta(minutes=288))
+        self.assertEqual(self.next_run(), recorded_at + timedelta(minutes=360))
 
     def test_capacity_survives_integer_reads_without_faking_their_total(self):
         self.sync.observe(resource_values(stamina=(415, 360)), "Main")
@@ -166,7 +166,7 @@ class ResourceRefreshTests(unittest.TestCase):
         self.sync.observe(resource_values(stamina=(0, 360)), "Main")
         self.sync.wait("Combat", "stamina", 80)
         self.repeat_amount(8)
-        self.assertEqual(self.next_run(), self.now + timedelta(minutes=288))
+        self.assertEqual(self.next_run(), self.now + timedelta(minutes=360))
 
     def test_partial_shop_snapshot_without_required_currency_remains_unknown(self):
         from tasks.activity.legacy.huche_shop_2026_09_17.huche_shop import HucheShop

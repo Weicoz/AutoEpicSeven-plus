@@ -37,6 +37,8 @@ class DailyPlanningCase:
             side_effect=lambda *args: self.day + timedelta(days=1),
         ))
         self.data = {}
+        self.set("Combat.Combat.StaminaReserveNext0300", False)
+        self.set("Combat.Combat.StaminaCap", 360)
         self.config = SimpleNamespace(
             Emulator_PackageName="com.zlongame.cn.epicseven",
             Emulator_GameLanguage="cn", Scheduler_ServerUpdate="03:00",

@@ -270,6 +270,8 @@
       "RepeatCombatLegendarySpeed": 4,
       "RepeatCombatFlatMainStatExceptSpeed": true,
       "RepeatCombatExcludeOtherworldLegendary": false,
+      "StaminaReserveNext0300": true,
+      "StaminaCap": 360,
       "Saint37AutoRecycle": false
     },
     "UrgentTasks": {

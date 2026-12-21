@@ -26,6 +26,12 @@ from module.ocr.language import resolve_ocr_lang
 from module.ocr.ocr import Ocr
 from tasks.base.assets.assets_base_popup import SKIP_TUTORIAL
 from tasks.base.page import page_episode
+from tasks.base.resource_scheduling import local_now
+from tasks.base.stamina_reserve import (
+    evaluate_stamina_spend,
+    log_stamina_decision,
+    next_stamina_spendable_time,
+)
 from tasks.base.ui import UI
 from tasks.dungeon.assets.assets_dungeon_action import (
     AUTO_COMBAT,
@@ -242,6 +248,11 @@ class Episode(SideStoryPushMixin, StorySkipMixin, EpisodeNavigateMixin, CombatEn
             return False
         self.stop_reason = self._push_side_story(limit) if mode == 'Side' else self._push(limit=limit)
         logger.info(f'Episode: stopped ({self.stop_reason}), completed nodes={self.completed_stages}')
+        if self.stop_reason == 'no_stamina':
+            deferred_target = getattr(self, '_stamina_deferred_target', None)
+            if deferred_target is not None:
+                logger.info(f'Episode: stamina reserve defer until {deferred_target}')
+                self.config.task_delay(target=deferred_target)
         if self.stop_reason == 'navigation_timeout':
             self._save_navigation_diagnostics()
         return self.stop_reason in ('stage_limit', 'story_complete')
@@ -500,7 +511,15 @@ class Episode(SideStoryPushMixin, StorySkipMixin, EpisodeNavigateMixin, CombatEn
                     else:
                         stamina_values, stamina_matches = values, 1
                 cost, available = stamina_values
-                if available < cost:
+                now = local_now()
+                decision = evaluate_stamina_spend(
+                    available, cost, self.config, now, label="Episode"
+                )
+                log_stamina_decision(decision, "Episode")
+                if available < cost or not decision.allowed:
+                    self._stamina_deferred_target = next_stamina_spendable_time(
+                        available, cost, self.config, now=now
+                    )
                     return 'no_stamina'
                 if pending is None:
                     pending = ('resumed_battle',)

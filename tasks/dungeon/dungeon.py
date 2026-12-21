@@ -180,6 +180,10 @@ class Combat(
         if budget is not None and budget.active:
             self._daily_combat_delay(budget)
             return
+        if getattr(self, "_combat_stamina_deferred", False):
+            self._combat_stamina_deferred = False
+            if self._combat_delay_for_stamina_reserve():
+                return
         if self._combat_is_farm_task():
             self.config.task_delay(minute=self.COMBAT_BACKGROUND_CHECK_MINUTES)
             return
@@ -379,6 +383,7 @@ class Combat(
         completed_sessions = 0
         normal_session_settled = False
         settled_session = None
+        self._combat_stamina_deferred = False
 
         if self._rune_balance_enabled() and server.lang != "global_cn":
             logger.warning("Rune balance currently supports global-server Chinese only")
@@ -405,6 +410,8 @@ class Combat(
         if not self._combat_is_farm_task():
             ResourceCoordinator(self.config).begin("Combat")
         ResourceCoordinator(self.config).invalidate("stamina")
+        self._combat_stamina_raw = None
+        self._stamina_pending_spend = None
 
         if not hasattr(self.device, "image") or self.device.image is None:
             self.device.screenshot()
@@ -499,6 +506,12 @@ class Combat(
             self._combat_domain_override = None
             if not urgent_success:
                 self._leave_to_main(skip_first_screenshot=True)
+                if getattr(self, "_combat_stamina_deferred", False):
+                    self._combat_stamina_deferred = False
+                    if self._combat_burnout_schedule():
+                        return True
+                    if self._combat_delay_for_stamina_reserve():
+                        return True
                 self.config.task_delay(success=False)
                 return False
         elif urgent_tasks_checked:
@@ -649,6 +662,7 @@ class Combat(
                     elif fast_prepare == "no_stamina":
                         logger.info("Combat: no stamina available, leave prepare page")
                         self._combat_runtime_clear()
+                        self._combat_stamina_deferred = True
                         if self._leave_to_main(skip_first_screenshot=True):
                             self._combat_delay_after_settled()
                             return True
@@ -706,6 +720,8 @@ class Combat(
                     logger.attr("CombatFastAvailableStamina", fast_stamina)
             else:
                 logger.info("Combat: less than one 80-stamina unit, skip server repeat")
+                if (current_stamina or 0) <= 0:
+                    self._combat_stamina_deferred = True
 
             if success and fast_combat_selected and fast_stamina > 0:
                 fast_prepare, fast_combat_prepared_count = self._prepare_fast_combat(
@@ -722,6 +738,7 @@ class Combat(
                     fast_combat_selected = False
                 elif fast_prepare == "no_stamina":
                     logger.info("Combat: remaining stamina cannot start fast combat")
+                    self._combat_stamina_deferred = True
                 else:
                     success = False
 
@@ -768,6 +785,7 @@ class Combat(
                         logger.attr("CombatRepeatFixedRemainingCount", fixed_remaining)
 
                     if affordable_count == 0:
+                        self._combat_stamina_deferred = True
                         if (
                             not (
                                 self._combat_is_farm_task()
@@ -806,6 +824,21 @@ class Combat(
             success = self._leave_to_main(skip_first_screenshot=True)
 
         logger.attr("CombatRepeatCombatStarted", repeat_combat_started)
+
+        if not success and getattr(self, "_combat_stamina_deferred", False):
+            logger.info(
+                "Combat: stamina reserve floor blocked consumption, "
+                "defer to the next allowed moment"
+            )
+            self._combat_stamina_deferred = False
+            self._combat_runtime_clear()
+            self._leave_to_main(skip_first_screenshot=True)
+            if self._combat_burnout_schedule():
+                return True
+            if self._combat_delay_for_stamina_reserve():
+                return True
+            self.config.task_delay(server_update=True)
+            return True
 
         if success:
             should_schedule_reward = (

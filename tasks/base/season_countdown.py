@@ -127,7 +127,7 @@ def compute_next_season_reset(
 def compute_stamina_recovery_delay_minutes(
     missing_stamina: int | None,
     *,
-    minutes_per_stamina: int = 4,
+    minutes_per_stamina: int = 5,
     min_minutes: int = 30,
     max_minutes: int = 240,
     default_minutes: int = 60,

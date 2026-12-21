@@ -164,8 +164,8 @@ class ManualChecks(unittest.TestCase):
             clock.start()
             self.addCleanup(clock.stop)
 
-    def test_recover_10_in_40min(self):
-        s = make_stamina(100, 336, now() - timedelta(minutes=40))
+    def test_recover_10_in_50min(self):
+        s = make_stamina(100, 336, now() - timedelta(minutes=50))
         self.assertTrue(s.predict_current() == 110, f"got {s.predict_current()}")
 
     def test_recovery_capped_at_total(self):
@@ -184,17 +184,17 @@ class ManualChecks(unittest.TestCase):
         s = make_stamina(100, 0, now() - timedelta(hours=1))
         self.assertTrue(s.predict_current() == 100, f"got {s.predict_current()}")
 
-    def test_deficit_100_400min(self):
+    def test_deficit_100_500min(self):
         t0 = now()
         s = make_stamina(100, 336, t0)
-        expect = t0 + timedelta(minutes=(200 - 100) * 4)
+        expect = t0 + timedelta(minutes=(200 - 100) * 5)
         got = s.predict_reach_time(200)
         self.assertTrue(near(got, expect), f"got {got}, expect {expect}")
 
     def test_partial_tick_credited(self):
         t0 = now()
         s = make_stamina(100, 336, t0 - timedelta(minutes=2))
-        expect = t0 + timedelta(minutes=400 - 2)
+        expect = t0 + timedelta(minutes=500 - 2)
         got = s.predict_reach_time(200)
         self.assertTrue(near(got, expect), f"got {got}, expect {expect}")
 
@@ -287,7 +287,7 @@ class ManualChecks(unittest.TestCase):
         config = DelayRecorder(stamina=make_stamina(0, 336, t0))
         combat = FakeCombat(config, domain="Hunt", grade="Hell", use_fast=False, repeat_count=5)
         result = combat._combat_burnout_schedule()
-        expect = t0 + timedelta(minutes=20 * 4)
+        expect = t0 + timedelta(minutes=20 * 5)
         got = config.delay_calls[-1]["target"] if config.delay_calls else None
         self.assertTrue(result is True and got is not None and near(got, expect), f"got {got}, expect {expect}")
 
@@ -299,7 +299,7 @@ class ManualChecks(unittest.TestCase):
         t0 = now()
         worst = make_stamina(0, 336, t0)
         got = worst.predict_reach_time(336)
-        self.assertTrue(got - t0 < timedelta(hours=24), f"got {got - t0}")
+        self.assertTrue(near(got, t0 + timedelta(minutes=336 * 5)), f"got {got - t0}")
 
     def test_empty_flags_full_in_5h(self):
         t0 = now()

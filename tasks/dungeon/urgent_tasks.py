@@ -12,6 +12,12 @@ from tasks.base.resource_bar import (
     RESOURCE_KIND_INT,
     ResourceBarSpec,
 )
+from tasks.base.resource_scheduling import local_now
+from tasks.base.stamina_reserve import (
+    evaluate_stamina_spend,
+    log_stamina_decision,
+    stamina_reserve_floor,
+)
 from tasks.dungeon.assets.assets_dungeon_action import URGENT_TASKS_REWARD_EXCHANGE
 from tasks.dungeon.assets.assets_dungeon_configs_combat_entry import (
     URGENT_CHECK,
@@ -573,13 +579,27 @@ class UrgentTasksNavigateMixin:
                 return False, completed
 
             stamina = self._read_urgent_tasks_stamina(skip_first_screenshot=True)
-            reserve = world_boss_stamina_reserve(self.config)
+            wb_reserve = world_boss_stamina_reserve(self.config)
+            floor = stamina_reserve_floor(self.config, local_now())
+            reserve = max(wb_reserve, floor)
             if reserve and stamina is None:
                 # Without a current owned amount, neither foreground nor
                 # server repeat can prove that the protected balance survives.
-                logger.warning("UrgentTasks: stamina unknown, retain world boss reserve and retry later")
+                logger.warning(
+                    "UrgentTasks: stamina unknown, retain stamina reserve "
+                    f"(floor={floor}, wb={wb_reserve}) and retry later"
+                )
+                logger.attr("StaminaReserveFloor", floor)
+                logger.attr("StaminaCurrent", "unknown")
+                self._combat_stamina_deferred = True
                 return False, completed
             if stamina is not None:
+                self._combat_stamina_raw = max(0, int(stamina))
+                decision = evaluate_stamina_spend(
+                    stamina, 0, self.config, local_now(),
+                    extra_reserve=wb_reserve, label="UrgentTasks",
+                )
+                log_stamina_decision(decision, "UrgentTasks")
                 stamina = max(0, stamina - reserve)
             stamina_cost = self._combat_stage_stamina_cost()
 
@@ -668,6 +688,7 @@ class UrgentTasksNavigateMixin:
                 logger.info(
                     f"UrgentTasks: insufficient stamina ({stamina}/{stamina_cost})"
                 )
+                self._combat_stamina_deferred = True
                 return False, completed
 
             if not self._run_normal_combat(

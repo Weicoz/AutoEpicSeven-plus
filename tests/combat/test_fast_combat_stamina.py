@@ -23,6 +23,7 @@ def repeat_budget(stamina, *, mode="Daily", leif_count=1):
         task=SimpleNamespace(command="Combat"), Combat_Domain="Hunt",
         Combat_HuntGrade="Hell", Combat_BurnoutMode=mode,
         Combat_RepeatCombatLeifCount=leif_count,
+        Combat_StaminaReserveNext0300=False,
     )
     target = combat._server_repeat_target_leif_count(stamina)
     return target, combat._server_repeat_stamina_budget(stamina, target, True)

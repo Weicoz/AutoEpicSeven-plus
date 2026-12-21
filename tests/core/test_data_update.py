@@ -83,7 +83,7 @@ class ResourceCoordinationTests(unittest.TestCase):
     def test_stamina_below_server_batch_only_shortens_wait(self):
         self.wait("Combat", "stamina", 80)
         self.sync.observe(resource_values(stamina=(40, 336)), "Main")
-        self.assertAlmostEqual((self.next_run("Combat") - local_now()).total_seconds(), 40 * 240, delta=3)
+        self.assertAlmostEqual((self.next_run("Combat") - local_now()).total_seconds(), 40 * 300, delta=3)
         self.sync.observe(resource_values(stamina=(80, 336)), "Main")
         self.assertLessEqual(self.next_run("Combat"), local_now())
 

@@ -222,6 +222,16 @@ class CombatExecuteMixin:
                     COMBAT_START,
                     interval=self.COMBAT_START_INTERVAL_SECONDS,
                 ):
+                    stamina_cost = self._combat_stage_stamina_cost()
+                    if stamina_cost is not None and not self._combat_stamina_click_allowed(
+                        stamina_cost, label="NormalCombat"
+                    ):
+                        logger.info(
+                            "Combat: stamina reserve floor blocks normal battle "
+                            "start (floor/current gate), defer current round"
+                        )
+                        self._combat_stamina_deferred = True
+                        return False
                     # A visible start control is the first potentially paying
                     # action. Persist invalidation before dispatch so a dropped
                     # acknowledgement or a crash cannot revive the pre-battle
@@ -229,6 +239,7 @@ class CombatExecuteMixin:
                     ResourceCoordinator(self.config).invalidate("stamina", "leif")
                     self.device.click(COMBAT_START)
                     logger.info("Combat: start normal foreground battle")
+                    self._record_combat_stamina_spend(stamina_cost or 0)
                     stage = "battle"
                     start_pending.reset()
                     auto_enter.reset()
@@ -323,12 +334,27 @@ class CombatExecuteMixin:
                         continue
 
                     if self.appear(COMBAT_START, interval=self.COMBAT_START_INTERVAL_SECONDS):
+                        planned_cost = getattr(self, "_stamina_pending_spend", None)
+                        if planned_cost is None:
+                            planned_cost = self._combat_stage_stamina_cost() or 0
+                        if not self._combat_stamina_click_allowed(
+                            planned_cost, label="FastCombat"
+                        ):
+                            logger.info(
+                                "Combat: stamina reserve floor blocks fast battle "
+                                f"start (floor/current gate, cost={planned_cost}), "
+                                "defer current round"
+                            )
+                            self._combat_stamina_deferred = True
+                            return False
                         # Keep successful preparation reads until a start click is
                         # actually issued, including when no affordable run exists.
                         # Invalidate before the click, never after result handling.
                         ResourceCoordinator(self.config).invalidate("stamina", "leif")
                         self.device.click(COMBAT_START)
                         logger.info("Combat: start fast combat")
+                        self._record_combat_stamina_spend(planned_cost)
+                        self._stamina_pending_spend = None
                         stage = "pending"
                         start_pending.reset()
                         result_wait_timeout.clear()

@@ -6,7 +6,12 @@ from module.logger import logger
 from module.ocr.ocr import Ocr
 from tasks.base.assets.assets_base_page import BACK
 from tasks.base.page import page_knights
-from tasks.base.resource_scheduling import ResourceCoordinator
+from tasks.base.resource_scheduling import ResourceCoordinator, local_now
+from tasks.base.stamina_reserve import (
+    evaluate_stamina_spend,
+    log_stamina_decision,
+    stamina_reserve_floor,
+)
 from tasks.knights.assets.assets_knights_main_page import (
     KNIGHTS_CHECK,
     WORLD_BOSS_CHECK,
@@ -264,7 +269,16 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
                         return 'exhausted'
                     stamina = self._read_world_boss_stamina() if remaining is not None else None
                     if remaining is not None and stamina is not None:
-                        if stamina.value < WORLD_BOSS_STAMINA_COST:
+                        decision = evaluate_stamina_spend(
+                            stamina.value, WORLD_BOSS_STAMINA_COST, self.config,
+                            local_now(), label="WorldBoss",
+                        )
+                        log_stamina_decision(decision, "WorldBoss")
+                        if not decision.allowed:
+                            logger.attr(
+                                "WorldBossStaminaReserveFloor",
+                                stamina_reserve_floor(self.config, local_now()),
+                            )
                             self._defer_world_boss(stamina)
                             return 'no_stamina'
                         resources_ready = True
@@ -369,7 +383,13 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
 
                 if not start_pending and self.appear(BATTLE_START):
                     stamina = self._read_world_boss_stamina()
-                    if stamina is None or stamina.value < WORLD_BOSS_STAMINA_COST:
+                    decision = evaluate_stamina_spend(
+                        stamina.value if stamina is not None else None,
+                        WORLD_BOSS_STAMINA_COST, self.config,
+                        local_now(), label="WorldBoss",
+                    )
+                    log_stamina_decision(decision, "WorldBoss")
+                    if not decision.allowed:
                         self._world_boss_no_stamina_pending_back = True
                         continue
                     ResourceCoordinator(self.config).request('Knights', keys=('stamina',))

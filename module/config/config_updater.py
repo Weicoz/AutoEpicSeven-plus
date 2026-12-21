@@ -753,6 +753,12 @@ class ConfigUpdater:
 
         if deep_get(data, 'Combat.UrgentTasks.Enable', default=True) is False:
             yield 'Combat.UrgentTasks.Difficulty'
+        if deep_get(
+            data,
+            f'{task_prefix}.StaminaReserveNext0300',
+            default=True,
+        ) is False:
+            yield f'{task_prefix}.StaminaCap'
 
     def get_hidden_args(self, data) -> t.Set[str]:
         """

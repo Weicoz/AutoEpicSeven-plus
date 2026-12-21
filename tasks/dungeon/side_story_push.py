@@ -10,6 +10,12 @@ from module.exception import RequestHumanTakeover
 from module.execution_progress import report_task_progress
 from module.logger import logger
 from module.ocr.ocr import Ocr
+from tasks.base.resource_scheduling import local_now
+from tasks.base.stamina_reserve import (
+    evaluate_stamina_spend,
+    log_stamina_decision,
+    next_stamina_spendable_time,
+)
 from tasks.dungeon.assets.assets_dungeon_action import (
     AUTO_COMBAT,
     CHOOSE_TEAM,
@@ -109,6 +115,7 @@ class SideStoryPushMixin:
         """
         self._reset_story_intro()
         self._side_story_identity_cache = None
+        self._stamina_deferred_target = None
         timeout = Timer(self.NAVIGATION_TIMEOUT, count=0).start()
         cost_timeout = Timer(12, count=0).clear()
         watch_retry = Timer(self.WATCH_RETRY_TIMEOUT, count=0).clear()
@@ -205,10 +212,18 @@ class SideStoryPushMixin:
                             and watch_retry.reached()
                         ):
                             cost = self._side_story_cost()
+                            allowed = False
+                            if cost is not None:
+                                decision = evaluate_stamina_spend(
+                                    cost[1], cost[0], self.config, local_now(),
+                                    label="SideStory",
+                                )
+                                allowed = decision.allowed
                             if (
                                 cost is not None
                                 and cost[1] == watch_dispatched_available
                                 and cost[1] >= cost[0]
+                                and allowed
                             ):
                                 if self._click(SIDE_STORY_WATCH):
                                     watch_retries += 1
@@ -231,9 +246,17 @@ class SideStoryPushMixin:
                             return 'unreadable_stamina'
                         continue
                     cost_timeout.clear()
-                    if cost[1] < cost[0]:
+                    now = local_now()
+                    decision = evaluate_stamina_spend(
+                        cost[1], cost[0], self.config, now, label="SideStory"
+                    )
+                    log_stamina_decision(decision, "SideStory")
+                    if cost[1] < cost[0] or not decision.allowed:
                         watch_low_stamina_count += 1
                         if watch_low_stamina_count >= 2:
+                            self._stamina_deferred_target = next_stamina_spendable_time(
+                                cost[1], cost[0], self.config, now=now
+                            )
                             return 'no_stamina'
                         continue
                     watch_low_stamina_count = 0
@@ -299,7 +322,16 @@ class SideStoryPushMixin:
                             return 'unreadable_stamina'
                         continue
                     cost_timeout.clear()
-                if stamina_values[1] < stamina_values[0]:
+                now = local_now()
+                decision = evaluate_stamina_spend(
+                    stamina_values[1], stamina_values[0], self.config, now,
+                    label="SideStory",
+                )
+                log_stamina_decision(decision, "SideStory")
+                if stamina_values[1] < stamina_values[0] or not decision.allowed:
+                    self._stamina_deferred_target = next_stamina_spendable_time(
+                        stamina_values[1], stamina_values[0], self.config, now=now
+                    )
                     return 'no_stamina'
                 entered = True
                 if self.appear(COMBAT_START):

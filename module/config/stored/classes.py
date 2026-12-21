@@ -253,8 +253,8 @@ class StoredNaturalRecoverCounter(StoredCounter):
 
 
 class StoredStamina(StoredNaturalRecoverCounter):
-    # E7 stamina recovers 1 point every 4 minutes.
-    RECOVER_SECONDS = 4 * 60
+    # E7 stamina recovers 1 point every 5 minutes.
+    RECOVER_SECONDS = 5 * 60
 
 
 class StoredArenaFlag(StoredNaturalRecoverCounter):

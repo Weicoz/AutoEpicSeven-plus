@@ -129,7 +129,7 @@ class WorldBossResourceTests(unittest.TestCase):
         task = object.__new__(Knights)
         task.config = self.config
         task._defer_world_boss(resource_values(stamina=(3, 360))['stamina'])
-        self.assertEqual(task._world_boss_retry_target, self.now + timedelta(minutes=68))
+        self.assertEqual(task._world_boss_retry_target, self.now + timedelta(minutes=85))
         self.config.task_delay(target=task._world_boss_retry_target)
         task._schedule_world_boss_wait()
         sync = ResourceCoordinator(self.config)
@@ -159,7 +159,7 @@ class WorldBossResourceTests(unittest.TestCase):
         sync = ResourceCoordinator(self.config)
         sync.wait('Combat', 'stamina', 20)
         sync.observe(resource_values(stamina=(40, 360)), 'Main')
-        self.assertEqual(self.config.cross_get('Combat.Scheduler.NextRun'), self.now + timedelta(minutes=80))
+        self.assertEqual(self.config.cross_get('Combat.Scheduler.NextRun'), self.now + timedelta(minutes=100))
         record_world_boss_attempts(self.config, 0)
         sync.observe(resource_values(stamina=(40, 360)), 'WorldBoss')
         self.assertEqual(self.config.cross_get('Combat.Scheduler.NextRun'), self.now)
@@ -238,6 +238,34 @@ class WorldBossReplayTests(unittest.TestCase):
         self.assertEqual(replay.clicks('BATTLE_RESULT_CONFIRM'), [5])
         self.assertEqual(replay.index, 6)
 
+    def test_stamina_reserve_blocks_world_boss_at_floor(self):
+        replay = self.replay([scene('CHOOSE_TEAM', attempts=2, stamina=72)] * 4)
+        task = replay.task
+        task.config.cross_set('Combat.Combat.StaminaReserveNext0300', True)
+        now = datetime(2026, 11, 7, 3, 0, 0)  # floor=72
+        with patch('tasks.knights.world_boss.local_now', return_value=now), \
+                patch('tasks.knights.world_boss_resources.local_now', return_value=now):
+            self.assertEqual(task._world_boss_once(), 'no_stamina')
+        self.assertEqual(replay.actions, [])
+
+    def test_stamina_reserve_allows_world_boss_above_floor(self):
+        replay = self.replay([
+            scene('CHOOSE_TEAM', attempts=2, stamina=92),
+            scene('FORM_A_TEAM', stamina=92),
+            scene('AUTO_CONFIG', 'BATTLE_START', stamina=92),
+            scene('BATTLE_START', stamina=92),
+            scene('BATTLE_START', stamina=92),
+            scene('BATTLE_RESULT_CONFIRM', stamina=92),
+            scene('CHOOSE_TEAM', attempts=1, stamina=72),
+        ])
+        task = replay.task
+        task.config.cross_set('Combat.Combat.StaminaReserveNext0300', True)
+        now = datetime(2026, 11, 7, 3, 0, 0)  # floor=72
+        with patch('tasks.knights.world_boss.local_now', return_value=now), \
+                patch('tasks.knights.world_boss_resources.local_now', return_value=now):
+            self.assertEqual(task._world_boss_once(), 'completed')
+        self.assertEqual(replay.clicks('BATTLE_START'), [2])
+
     def test_reentry_reads_manual_remaining_instead_of_local_rounds(self):
         replay = self.replay([scene('CHOOSE_TEAM', attempts=1, stamina=0)])
         replay.task._world_boss_completed_rounds = 0
@@ -300,7 +328,7 @@ class WorldBossReplayTests(unittest.TestCase):
                     self.assertTrue(task.run())
                 self.assertEqual(order, ['run_support', 'run_shop', 'run_weekly_task'])
                 self.assertEqual(config.cross_get('Knights.Scheduler.NextRun'),
-                                 min(reminder, now + timedelta(minutes=68)))
+                                 min(reminder, now + timedelta(minutes=85)))
                 _, bucket = ResourceCoordinator(config)._load()
                 self.assertEqual(bucket['waits']['Knights']['need'], 20)
                 self.assertEqual(world_boss_stamina_reserve(config), 40)

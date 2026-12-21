@@ -129,7 +129,7 @@ class SeasonCountdownTests(unittest.TestCase):
         self.assertEqual(compute_stamina_recovery_delay_minutes(None), 60)
         self.assertEqual(compute_stamina_recovery_delay_minutes(0), 60)
         self.assertEqual(compute_stamina_recovery_delay_minutes(3), 30)
-        self.assertEqual(compute_stamina_recovery_delay_minutes(19), 76)
+        self.assertEqual(compute_stamina_recovery_delay_minutes(19), 95)
         self.assertEqual(compute_stamina_recovery_delay_minutes(100), 240)
 
 
@@ -297,7 +297,7 @@ class AutomatonTowerBiweeklyClosedLoopTests(unittest.TestCase):
             task.config.task_delay.reset_mock()
             task.stamina_missing = 25
             task._schedule_next_run(success=False, stamina_stop=True)
-            task.config.task_delay.assert_called_once_with(minute=100)
+            task.config.task_delay.assert_called_once_with(minute=125)
 
             task.config.task_delay.reset_mock()
             task.exit_reason = "not_in_rotation"

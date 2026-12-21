@@ -20,7 +20,8 @@ from tasks.base.resource_bar import (
     ResourceBarValue,
     parse_resource_bar_text,
 )
-from tasks.base.resource_scheduling import ResourceCoordinator
+from tasks.base.resource_scheduling import ResourceCoordinator, local_now
+from tasks.base.stamina_reserve import stamina_reserve_floor
 from tasks.dungeon.assets.assets_dungeon_repeat_battle import (
     OCR_REPEAT_COMBAT_TIMES,
     PRIORITIZE_OWNED_STAMINA_OFF,
@@ -217,10 +218,39 @@ class CombatRepeatMixin:
     def _server_repeat_target_leif_count(self, stamina: int | None) -> int:
         if self._combat_burnout_enabled() and self._repeat_leif_step() == 1 and stamina is not None:
             return calculate_server_repeat_leif_count(stamina)
+        protected_reserve = (
+            world_boss_stamina_reserve(self.config) > 0
+            or stamina_reserve_floor(self.config, local_now()) > 0
+        )
         if (self._repeat_leif_step() == 1 and self._repeat_prioritize_stamina()
-                and world_boss_stamina_reserve(self.config) and stamina is not None):
+                and protected_reserve and stamina is not None):
             return min(self._repeat_combat_leif_count(), calculate_server_repeat_leif_count(stamina))
         return self._repeat_combat_leif_count()
+
+    def _repeat_combat_stamina_cost(self) -> int:
+        """Ordinary stamina consumed by one prepared server-repeat batch."""
+        if self._repeat_leif_step() == 2:
+            # Dimensional Hunt consumes spectral cores / Leifs, not stamina.
+            return 0
+        if not self._repeat_prioritize_stamina():
+            # Leaf-funded batch: the floor check still requires current > floor,
+            # but the Energy balance itself is not debited.
+            return 0
+        count = getattr(self, "_repeat_combat_prepared_leif_count", 0) or 0
+        if count <= 0:
+            count = self._repeat_combat_leif_count()
+        return int(count) * SERVER_REPEAT_LEIF_STAMINA
+
+    def _authorize_repeat_combat_start(self, label="RepeatCombat") -> bool:
+        cost = self._repeat_combat_stamina_cost()
+        if self._combat_stamina_click_allowed(cost, label=label):
+            return True
+        logger.info(
+            "Combat: stamina reserve floor blocks server repeat start "
+            f"(cost={cost}), defer current round"
+        )
+        self._combat_stamina_deferred = True
+        return False
 
     def _server_repeat_stamina_budget(
         self,
@@ -850,17 +880,28 @@ class CombatRepeatMixin:
                 if self.appear(
                     REPEAT_START, interval=self.COMBAT_START_INTERVAL_SECONDS
                 ):
+                    if not self._authorize_repeat_combat_start("RepeatCombatStart"):
+                        return False
                     # Preparation is read-only with respect to currencies.
                     # Only this potentially consuming action invalidates the
                     # snapshot, before dispatch so interrupted runs stay safe.
                     ResourceCoordinator(self.config).invalidate("stamina", "leif")
                     self.device.click(REPEAT_START)
                     logger.info("Combat: request server repeat combat")
+                    self._record_combat_stamina_spend(
+                        self._repeat_combat_stamina_cost()
+                    )
                     start_clicked = True
                     timeout.reset()
                     continue
 
             if self.appear(POPUP_CONFIRM, interval=1):
+                if not start_clicked:
+                    if not self._authorize_repeat_combat_start("RepeatCombatConfirm"):
+                        return False
+                    self._record_combat_stamina_spend(
+                        self._repeat_combat_stamina_cost()
+                    )
                 # A resumed invocation may begin at the confirmation dialog
                 # without seeing its original start click in this process.
                 ResourceCoordinator(self.config).invalidate("stamina", "leif")

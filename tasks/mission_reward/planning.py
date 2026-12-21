@@ -285,6 +285,26 @@ class DailyBudget:
             state["pending"] = None
             self._save(root)
 
+    def abort(self):
+        """Roll back a reservation whose consuming click was never dispatched."""
+        if not self.active:
+            return
+        root, _ = self._load()
+        state = self._pending_state(root)
+        if state is None or state.get("pending") is None:
+            return
+        pending = state["pending"]
+        kind = pending.get("kind")
+        count = _number(pending.get("count"))
+        bucket = "extra_used" if pending.get("extra") else "used"
+        used = state.setdefault(bucket, {})
+        used[kind] = max(0, _number(used.get(kind)) - count)
+        capacity = state.setdefault("capacity", {}).get(kind)
+        if type(capacity) is int:
+            state["capacity"][kind] = capacity + count
+        state["pending"] = None
+        self._save(root)
+
     def request_review(self):
         if not self.active:
             return

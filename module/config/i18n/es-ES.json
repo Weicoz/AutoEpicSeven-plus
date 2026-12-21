@@ -925,6 +925,14 @@
       "name": "Excluir equipo épico de Grieta",
       "help": "No limpia automáticamente equipo épico obtenido en Grieta."
     },
+    "StaminaReserveNext0300": {
+      "name": "Reserva de estamina hasta las 03:00",
+      "help": "Activado por defecto. Calcula floor=clamp(tope-ceil(minutos_hasta_las_03:00/5),0,tope) en Asia/Shanghai con recuperación de 5 minutos por punto; solo consume si la estamina actual > floor y el consumo único no baja de floor. Nunca compra estamina con Skystone ni otras monedas."
+    },
+    "StaminaCap": {
+      "name": "Tope de estamina",
+      "help": "Tope de estamina de la cuenta usado para la reserva hasta las 03:00. Por defecto 360 (UI observada en esta cuenta); se puede sobrescribir."
+    },
     "Saint37AutoRecycle": {
       "name": "Venta Automática de Equipo",
       "help": "Solo se aplica a Saint 3-7. Tras liquidar el combate repetido en segundo plano, abre la bolsa temporal, selecciona rápido el equipo blanco y verde, lo vende y vuelve a la pantalla principal."

@@ -1316,6 +1316,14 @@
         "type": "checkbox",
         "value": false
       },
+      "StaminaReserveNext0300": {
+        "type": "checkbox",
+        "value": true
+      },
+      "StaminaCap": {
+        "type": "input",
+        "value": 360
+      },
       "Saint37AutoRecycle": {
         "type": "checkbox",
         "value": false

@@ -11,7 +11,9 @@ from module.logger import logger
 from module.ocr.language import resolve_ocr_lang
 
 RESOURCE_STATE_PATH = "DataUpdate.ResourceRuntime.State"
-RESOURCE_RECOVERY_SECONDS = {"arena_flag": 3600, "stamina": 240}
+# E7 natural stamina recovery is 1 point every 5 minutes (epic7x.com Energy
+# and r/EpicSeven agree; see tasks/base/stamina_reserve.py).
+RESOURCE_RECOVERY_SECONDS = {"arena_flag": 3600, "stamina": 300}
 RESOURCE_OBSERVATION_SECONDS = 300
 RESOURCE_REFRESH_RETRY_MINUTES = 30
 
@@ -221,15 +223,39 @@ class ResourceCoordinator:
                 continue
             value = parsed[key]
             need = wait["need"]
-            if task == 'Combat' and key == 'stamina':
-                from tasks.knights.world_boss_resources import (
-                    world_boss_stamina_reserve,
+            capacity = bucket["observations"][key].get("capacity", value.total)
+            if key == "stamina" and task in ("Combat", "Knights"):
+                from tasks.base.stamina_reserve import (
+                    evaluate_stamina_spend,
+                    next_stamina_spendable_time,
                 )
 
-                need += world_boss_stamina_reserve(self.config)
-            if value.value >= need:
+                extra = 0
+                if task == "Combat":
+                    from tasks.knights.world_boss_resources import (
+                        world_boss_stamina_reserve,
+                    )
+
+                    extra = world_boss_stamina_reserve(self.config)
+                decision = evaluate_stamina_spend(
+                    value.value, need, self.config, now, extra_reserve=extra
+                )
+                if decision.allowed:
+                    target = now
+                else:
+                    target = next_stamina_spendable_time(
+                        value.value,
+                        need,
+                        self.config,
+                        now=now,
+                        extra_reserve=extra,
+                        capacity=capacity,
+                    )
+                    if target is None:
+                        continue
+            elif value.value >= need:
                 target = now
-            elif (bucket["observations"][key].get("capacity", value.total) >= need
+            elif (capacity >= need
                   and key in RESOURCE_RECOVERY_SECONDS):
                 # The HUD does not expose the partial recovery countdown. A
                 # whole interval per missing point is a conservative deadline.

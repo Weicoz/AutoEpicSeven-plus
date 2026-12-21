@@ -1,8 +1,10 @@
 """Split configured daily combat allowances at verified mission boundaries."""
 
+from datetime import timedelta
+
 from module.logger import logger
 from tasks.activity.scheduling import schedule_activity_after_battle
-from tasks.base.resource_scheduling import ResourceCoordinator
+from tasks.base.resource_scheduling import ResourceCoordinator, local_now
 from tasks.knights.world_boss_resources import world_boss_stamina_reserve
 from tasks.mission_reward.planning import DailyBudget
 from tasks.mission_reward.scheduling import should_schedule_mission_reward
@@ -29,9 +31,15 @@ class DailyCombatMixin:
 
     def _daily_combat_delay(self, budget, resource_need=None):
         if budget.needs_daily or budget.has_remaining or budget.pending is not None:
-            self.config.task_delay(minute=budget.retry_minutes)
             if resource_need is not None and budget.pending is None:
                 ResourceCoordinator(self.config).wait("Combat", "stamina", resource_need)
+                target = self._combat_stamina_reserve_target(resource_need)
+                if target is not None and target > local_now() + timedelta(
+                    minutes=budget.retry_minutes
+                ):
+                    self.config.task_delay(target=target)
+                    return
+            self.config.task_delay(minute=budget.retry_minutes)
         else:
             self.config.task_delay(server_update=True)
 
@@ -80,9 +88,18 @@ class DailyCombatMixin:
                     if success:
                         budget.confirm()
                         self._daily_combat_review(budget)
-                    returned = self._leave_to_main(skip_first_screenshot=True)
-                    self._daily_combat_delay(budget)
-                    return success and returned
+                        returned = self._leave_to_main(skip_first_screenshot=True)
+                        self._daily_combat_delay(budget)
+                        return success and returned
+                    if getattr(self, "_combat_stamina_deferred", False):
+                        self._combat_stamina_deferred = False
+                        budget.abort()
+                        returned = self._leave_to_main(skip_first_screenshot=True)
+                        self._daily_combat_delay(budget, resource_need=cost or 1)
+                        return returned
+                    self._leave_to_main(skip_first_screenshot=True)
+                    self.config.task_delay(success=False)
+                    return False
                 if status == "failed":
                     self._leave_to_main(skip_first_screenshot=True)
                     self.config.task_delay(success=False)
@@ -129,6 +146,13 @@ class DailyCombatMixin:
             session["daily_reservation"] = budget.pending
             self._combat_runtime_set(session)
             if not self._run_repeat_combat(skip_first_screenshot=True):
+                if getattr(self, "_combat_stamina_deferred", False):
+                    self._combat_stamina_deferred = False
+                    budget.abort()
+                    self._combat_runtime_clear()
+                    returned = self._leave_to_main(skip_first_screenshot=True)
+                    self._daily_combat_delay(budget, resource_need=80)
+                    return returned
                 self.config.task_delay(success=False)
                 return False
             accepted = self._combat_runtime_build()
@@ -151,5 +175,7 @@ class DailyCombatMixin:
                     and (self._repeat_prioritize_stamina() or not original)
                     and stamina < 80):
                 needs.append(80)
+        if needs:
+            self._combat_stamina_deferred = True
         self._daily_combat_delay(budget, resource_need=min(needs) if needs else None)
         return returned

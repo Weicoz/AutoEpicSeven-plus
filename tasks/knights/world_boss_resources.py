@@ -9,12 +9,12 @@ from module.ocr.language import resolve_ocr_lang
 from module.ocr.ocr import Ocr
 from tasks.base.resource_bar import RESOURCE_BAR_LAYOUT_COMBAT
 from tasks.base.resource_scheduling import (
-    RESOURCE_RECOVERY_SECONDS,
     RESOURCE_REFRESH_RETRY_MINUTES,
     ResourceCoordinator,
     config_value,
     local_now,
 )
+from tasks.base.stamina_reserve import next_stamina_spendable_time
 from tasks.knights.assets.assets_knights_world_boss_entry_resources import (
     OCR_WORLD_BOSS_ATTEMPTS,
 )
@@ -82,9 +82,16 @@ class WorldBossResourcesMixin:
     def _defer_world_boss(self, stamina=None):
         now = local_now().replace(microsecond=0)
         target = now + timedelta(minutes=RESOURCE_REFRESH_RETRY_MINUTES)
-        if stamina is not None and stamina.value < WORLD_BOSS_STAMINA_COST <= stamina.total:
-            target = now + timedelta(seconds=(WORLD_BOSS_STAMINA_COST - stamina.value)
-                                     * RESOURCE_RECOVERY_SECONDS['stamina'])
+        if stamina is not None:
+            moment = next_stamina_spendable_time(
+                stamina.value,
+                WORLD_BOSS_STAMINA_COST,
+                self.config,
+                now=now,
+                capacity=stamina.total,
+            )
+            if moment is not None:
+                target = moment
         self._world_boss_retry_target = min(
             target, get_server_next_update(self.config.Scheduler_ServerUpdate),
         )

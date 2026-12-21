@@ -32,10 +32,31 @@ class InteractionReplay:
         self.task.device = self
         self.task.interval_timer = {}
         self.values = {}
+        # Legacy interaction replays opt out of the next-03:00 reserve rule
+        # without polluting persisted-value assertions; dedicated reserve
+        # tests opt in through config.cross_set.
+        self.stamina_reserve_enabled = False
+        self.stamina_reserve_cap = 360
+
+        def cross_get(key, default=None):
+            if key == 'Combat.Combat.StaminaReserveNext0300':
+                return self.stamina_reserve_enabled
+            if key == 'Combat.Combat.StaminaCap':
+                return self.stamina_reserve_cap
+            return self.values.get(key, default)
+
+        def cross_set(key, value):
+            if key == 'Combat.Combat.StaminaReserveNext0300':
+                self.stamina_reserve_enabled = bool(value)
+            elif key == 'Combat.Combat.StaminaCap':
+                self.stamina_reserve_cap = int(value)
+            else:
+                self.values[key] = value
+
         self.task.config = SimpleNamespace(
             Emulator_GameLanguage='cn', Emulator_PackageName='com.stove.epic7.google',
-            Scheduler_ServerUpdate='02:00', cross_get=lambda key, default=None: self.values.get(key, default),
-            cross_set=lambda key, value: self.values.__setitem__(key, value),
+            Scheduler_ServerUpdate='02:00', cross_get=cross_get,
+            cross_set=cross_set,
             task_call=Mock(), task_delay=Mock(),
             GachaResult_SaveScreenshot=False, GachaResult_OcrResult=False,
         )

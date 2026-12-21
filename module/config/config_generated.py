@@ -155,6 +155,8 @@ class GeneratedConfig:
     Combat_RepeatCombatLegendarySpeed = 4  # 2, 3, 4, 5
     Combat_RepeatCombatFlatMainStatExceptSpeed = True
     Combat_RepeatCombatExcludeOtherworldLegendary = False
+    Combat_StaminaReserveNext0300 = True
+    Combat_StaminaCap = 360
     Combat_Saint37AutoRecycle = False
 
     # Group `UrgentTasks`

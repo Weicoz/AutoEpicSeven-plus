@@ -34,7 +34,14 @@ class ResourceConfig:
             self.cross_set(f"{task}.Scheduler.Enable", True)
             self.cross_set(f"{task}.Scheduler.NextRun", local_now().replace(microsecond=0) + timedelta(hours=10))
         self.cross_set("Arena.Arena", {"BurnoutMode": "Burnout", "NPCCombat": True})
-        self.cross_set("Combat.Combat", {"BurnoutMode": "Burnout", "Domain": "Hunt"})
+        self.cross_set("Combat.Combat", {
+            "BurnoutMode": "Burnout",
+            "Domain": "Hunt",
+            # Legacy resource tests predate the next-03:00 reserve rule;
+            # dedicated reserve tests opt in explicitly.
+            "StaminaReserveNext0300": False,
+            "StaminaCap": 360,
+        })
 
     def cross_get(self, key, default=None):
         return deep_get(self.data, key, default)

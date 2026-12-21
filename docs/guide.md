@@ -19,6 +19,7 @@ Set-Location <repo-root>
 - 结构化执行台账：`log/runs.jsonl`（自动脱敏且超 5 MiB 轮转至 `log/runs.jsonl.1`，可通过环境变量 `AES_RUNS_LOG` 指定输出路径；错误日志导出经 `handle_sensitive_logs()` 自动脱敏）
 - 结构化故障台账：`log/faults.jsonl`（同指纹去重聚合 `occurrences`，含 `fault_id`/`error_code`/页面与任务状态摘要/截图或日志目录/复现命令，严格脱敏 UID/手机号/邮箱/宿主机路径/凭据；`runs.jsonl` 的失败记录通过 `fault_id` 反查；可用 `AES_FAULTS_LOG` 覆盖路径）
 - Arena 周结算窗口按 `Scheduler.ServerUpdate`（`Alas.Emulator.ServerRegion`）推导，为每周一服务器重置前 6 小时：`Asia/Korea/Japan` 为周一 02:00 前、`Global` 为周一 12:00–18:00、`Europe` 为周一 05:00–11:00（UTC+8）；结算期入口不可用时优雅延期至下一服务器重置，不计 `TaskFailed`/`CRITICAL`。
+- **次日 03:00 体力预留（默认开启）**：`Combat.Combat.StaminaReserveNext0300`（默认 `true`）控制全自动体力消耗门禁，`Combat.Combat.StaminaCap`（默认 `360`，实机 UI；关闭预留时隐藏）为账号体力上限；按 `Asia/Shanghai` 下次 `03:00` 与 `5 分钟/点` 计算 `floor=clamp(cap-ceil(距下次03:00分钟/5),0,cap)`，仅当当前体力 `> floor` 且单次消耗后仍 `>= floor` 时才允许快速/普通/重复/Burnout/Daily/Farm/UrgentTasks、Episode 主线与支线、World Boss 与月塔战斗提交，触底时安全等待下一个可消耗时刻并写入 `StaminaReserve[<label>]`（含 floor/current/allowed）脱敏审计日志；严禁天空石买体力。可通过 `aesctl.py config set Combat.Combat.StaminaReserveNext0300=false` 关闭或 `Combat.Combat.StaminaCap=...` 覆盖上限。
 
 ## 2. CLI（`aesctl.py`）常用命令
 

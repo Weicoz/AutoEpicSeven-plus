@@ -241,6 +241,7 @@ class CombatPrepare:
         if additional_handler is None:
             additional_handler = self._handle_dungeon_additional
         logger.hr("Combat Prepare Fast", level=2)
+        self._stamina_pending_spend = None
         timeout = Timer(self.COMBAT_COUNT_TIMEOUT_SECONDS, count=80).start()
         zero_confirm = Timer(self.COMBAT_ZERO_CONFIRM_SECONDS, count=2).clear()
         enable_pending = Timer(self.COMBAT_FAST_ENABLE_TIMEOUT_SECONDS, count=0).clear()
@@ -350,5 +351,6 @@ class CombatPrepare:
                 prepare_check=prepare_check,
                 additional_handler=additional_handler,
             ):
+                self._stamina_pending_spend = target * stamina_cost
                 return "ready", target
             return "failed", 0
