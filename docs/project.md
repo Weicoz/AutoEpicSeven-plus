@@ -71,6 +71,11 @@
     - Arena 消费弹窗全模态识别与关闭核验：移除会漏检正文且双按钮条带单行 OCR 乱码的 strip 启发式；`_handle_unequipped_hero_popup()` 命中消费词时缓存全弹窗 OCR boxes 并直接交给 blocked 分支处理，禁止丢弃后重扫；`BATTLE_START` 待定重试前统一使用全弹窗 `ARENA_UNEQUIPPED_POPUP_AREA` OCR 检测标题/正文/按钮；取消后（模板或实时 OCR 取消框）短延时截新图确认弹窗消失，最多补点 1 次取消，仍未关闭 Fail-Closed 返回 `failed`；确认关闭后回读实时 `ArenaFlag` 并刷新本地资源条状态，仅旗帜确认为 0 才返回 `exhausted`，非零或未知返回 `failed`。
     - 延期等待与公告流边界：`module/alas.py` 记录 `TaskDeferred.app_stopped` 标记，在下一次等待周期 `Optimization_WhenTaskQueueEmpty='goto_main'` 时跳过重新拉起已停止的游戏，避免白跑一轮重试；`Login._handle_login_domain_popup_flow()` 遇版本服务器错误立即返回 `network_error` 交由主登录循环统一计数与节流，消除子循环无界点击泄漏。
     - 回归与安全门禁：`Sanctuary.DAILY_FOREST_CARE_MAX_CLICKS` 调整为 6（容忍网络弹窗吞点，仍远低于 12 次守卫）；`tasks/dungeon/repeat.py` 4 处 `TOUCH_TO_CLOSE` 直点统一改走 `handle_touch_to_close()`；补齐 ndarray 实图路径、取消确认/旗帜回读/补点上限、CARE 丢点与恒定正数预算、单帧瞬断/已消耗重启/窗口翻转、公告流让出、延期后跳过 goto_main 等离线回归测试。待实机验证项：CARE `(N>0)` 实时计数 OCR、Arena 实机取消后弹窗关闭与顶部旗帜刷新、英文客户端版本服务器标题文案与连续重试恢复。
+21. Item 99 合入收口与 6 张故障单结单（2026-12-23，`4520c602`）：
+    - 合入与推送：`Weicoz/aes-1222-fix-1223`（`7c844ff1` + `4520c602`）相对 `d9dc1eaf` 为快进（`git merge-base --is-ancestor origin/local-dev 4520c602` 通过），本地 `local-dev` 与 `origin/local-dev` 均快进至 `4520c602`，未推 `upstream`，未强推。
+    - 回归与台账：定向回归 `tests/arena` 84、`tests/sanctuary` 152、`tests/core` 4 模块 106、`repeat` 相关测试 78 全部 `OK`；测试窗口前后生产 `log/runs.jsonl`（59537 字节）与 `log/faults.jsonl`（4313 字节）SHA-256 均零变化。
+    - 6 张故障单结单：`module/local_api/run_journal.py` 暂无结单状态字段，按最小扩展在既有记录追加 `status=resolved`、`resolved_at`、`resolution_commit=4520c602...`、`resolution_summary`（保留原有字段与脱敏格式，跨进程锁 + 临时文件原子替换）；结单前同目录备份 `log/faults.jsonl.bak-20261223-051431`（SHA-256 与备份前一致）。结单对象：`fault-b399128d66b77c6b`（Arena `BATTLE_START` 消费弹窗）、`fault-9c7378835a76fb30`（SanctuaryDaily `CARE` 计数）、`fault-687bdc0561f67e6a`（SecretShop `SessionRecoveryFailed`）、`fault-20ea36030cfa0e32`（GotoMain）、`fault-5a3df22b6dc75f69`（SecretShop 14:12）、`fault-6a2b9605d78e0cb5`（Restart×3），根因与修复见第 19、20 条。
+    - 遗留：3 项非阻断 P2 润色项与 3 项实机验证边界待后续处理；本轮未触碰 MuMu/E7/AES 进程与运行中脚本。
 
 ## 相关文档
 
