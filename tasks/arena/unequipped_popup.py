@@ -324,6 +324,50 @@ def find_popup_confirm_button_area(
     return None
 
 
+def find_cancel_button_area(
+    boxes: Iterable,
+    modal_area: tuple[int, int, int, int] = ARENA_UNEQUIPPED_POPUP_AREA,
+) -> tuple[int, int, int, int] | None:
+    """Locate the explicit cancel action in a modal's bottom button row.
+
+    Supports both the live 3-button row (left 取消 at x≈425) and the
+    2026-12-22 purchase-flag dialog (2-button row, 取消 at x≈533).
+    Never returns a purchase/confirm control.
+    """
+    mx1, my1, mx2, my2 = modal_area
+    safe_bounds = (mx1 + 4, my1 + 4, mx2 - 4, my2 - 4)
+    candidates = []
+
+    for item in boxes:
+        text = str(getattr(item, "ocr_text", "") or "").strip()
+        if not text:
+            continue
+        compact = _normalize_compact(text)
+        if compact not in CANCEL_BUTTON_LABELS:
+            continue
+        if contains_forbidden_spending_text((text,)):
+            continue
+        raw_box = getattr(item, "box", None)
+        if not raw_box or len(raw_box) != 4:
+            continue
+        x1, y1, x2, y2 = (int(v) for v in raw_box)
+        if x2 <= x1 or y2 <= y1:
+            continue
+        cx = (x1 + x2) // 2
+        cy = (y1 + y2) // 2
+        if (
+            cy < ARENA_UNEQUIPPED_POPUP_BUTTON_MIN_Y
+            or not (mx1 <= cx <= mx2 and my1 <= cy <= my2)
+        ):
+            continue
+        candidates.append((cx, cy, _clamp_area((x1, y1, x2, y2), safe_bounds)))
+
+    if not candidates:
+        return None
+    # Leftmost cancel control owns the dismiss action in both layouts.
+    return min(candidates, key=lambda candidate: (candidate[0], candidate[1]))[2]
+
+
 def _has_three_button_cancel_or_confirm(boxes: Iterable) -> bool:
     """Return True if OCR boxes match the 3-button row geometry (y ~ 556)."""
     for item in boxes:
@@ -389,7 +433,9 @@ class ArenaUnequippedPopupMixin:
                 - "clicked": clicked 不再显示 (preferred) or 确认 (fallback)
                 - "waiting": popup is recognized, waiting for click interval
                 - "aborted": popup stayed open past max retries
-                - "none": disabled, not an unequipped-hero popup, or spending-excluded
+                - "blocked": spending/refill popup detected; no confirm click made
+                - "none": disabled, not an unequipped-hero popup,
+                    or otherwise not actionable
         """
         if not self._arena_ignore_ungeared_hero_popup_enabled():
             return "none"
@@ -408,7 +454,7 @@ class ArenaUnequippedPopupMixin:
             logger.info(
                 "Arena NPC: popup matches spending/refill exclusion, refuse auto-confirm"
             )
-            return "none"
+            return "blocked"
         if not is_unequipped_hero_popup_text(texts):
             return "none"
 

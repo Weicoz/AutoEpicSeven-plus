@@ -175,6 +175,9 @@ class UI(ResourceBarMixin, MainPage):
         if self._is_login_network_error_10001():
             return True
 
+        if self.is_version_server_error():
+            return True
+
         # The CN first-launch agreement needs its own action before entering.
         if server_.is_cn_server(self.config.Emulator_PackageName) and self.appear(
             LOGIN_AGREEMENT_UNCHECKED, interval=0

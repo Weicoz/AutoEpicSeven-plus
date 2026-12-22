@@ -20,6 +20,9 @@ if __name__ == "__main__":
 import datetime
 import re
 
+import numpy as np
+
+from module.base.button import ClickButton
 from module.base.timer import Timer
 from module.base.utils import point_in_area
 from module.config.utils import get_server_next_monday_update, get_server_next_month_update, get_server_next_update
@@ -43,6 +46,10 @@ from tasks.sanctuary.assets.assets_sanctuary_forest_of_elves import (
     OCR_PENGUIN_TIME,
 )
 from tasks.sanctuary.monthly import SanctuaryMonthlyMixin
+
+# Captured 2026-12-22 11:35 (global_cn 1280x720): the 照料(0/3) / 照料(N/3)
+# counter text sits right of the CARE leaf icon (icon area 1084..1109).
+CARE_COUNT_OCR_AREA = (1110, 536, 1218, 576)
 
 
 class OcrForestDuration(OcrWhiteLetterOnComplexBackground, Duration):
@@ -69,6 +76,26 @@ class OcrForestDuration(OcrWhiteLetterOnComplexBackground, Duration):
         return Duration.format_result(self, result)
 
 
+class OcrCareCount(OcrWhiteLetterOnComplexBackground):
+    """Parse the 照料(N/3) / Care(N/3) counter shown on the CARE button."""
+
+    def after_process(self, result):
+        result = super().after_process(result)
+        result = result.replace("O", "0").replace("o", "0")
+        result = result.replace("I", "1").replace("l", "1")
+        result = result.replace("／", "/")
+        return result
+
+    def format_result(self, result) -> tuple[int, int, int]:
+        match = re.search(r"(\d+)\s*/\s*(\d+)", result)
+        if not match:
+            return 0, 0, 0
+        current, total = int(match.group(1)), int(match.group(2))
+        if total <= 0 or current > total:
+            return 0, 0, 0
+        return current, total - current, total
+
+
 class Sanctuary(SanctuaryMonthlyMixin, UI):
     """
     圣域任务
@@ -77,6 +104,7 @@ class Sanctuary(SanctuaryMonthlyMixin, UI):
     DAILY_FOREST_DELAY_BUFFER_SECONDS = 10
     DAILY_FOREST_MAX_SECONDS = 168 * 60 * 60 + 59 * 60 + 59
     DAILY_FOREST_ZERO_SKIP_TIMERS = {"Care"}
+    DAILY_FOREST_CARE_MAX_CLICKS = 3
     DAILY_FOREST_REWARD_ROWS = (
         ("Penguin", OCR_PENGUIN_TIME),
         ("Flower", OCR_FLOWER_TIME),
@@ -145,6 +173,7 @@ class Sanctuary(SanctuaryMonthlyMixin, UI):
         # of each clicked match so another crop cannot cause a useless review.
         self._daily_claim_attempts = set()
         self.interval_clear(CARE)
+        self._daily_care_clicks = 0
         while 1:
             self.device.screenshot()
 
@@ -157,13 +186,17 @@ class Sanctuary(SanctuaryMonthlyMixin, UI):
                 continue
 
             if self._care_ready(interval=1):
-                self.device.click(CARE)
-                claimed_any = True
-                self._daily_claim_attempts.add("Care")
-                self._wait_daily_claim_settle()
-                timeout.reset()
-                no_action_confirm.reset()
-                continue
+                if self._daily_care_clicks >= self.DAILY_FOREST_CARE_MAX_CLICKS:
+                    logger.warning("Daily CARE click budget reached")
+                else:
+                    self.device.click(CARE)
+                    self._daily_care_clicks += 1
+                    claimed_any = True
+                    self._daily_claim_attempts.add("Care")
+                    self._wait_daily_claim_settle()
+                    timeout.reset()
+                    no_action_confirm.reset()
+                    continue
 
             matches = CLAIM_REWARDS.match_multi_template(self.device.image, threshold=20)
             if matches:
@@ -212,6 +245,8 @@ class Sanctuary(SanctuaryMonthlyMixin, UI):
     def _care_ready(self, interval=1) -> bool:
         """
         CARE uses luma + color double check to avoid overlay/shadow false positives.
+        The icon stays visible after daily care charges reach 0/N and clicking
+        then only shows "请稍后再试。", so require a live positive OCR counter.
         """
         self.device.stuck_record_add(CARE)
 
@@ -226,7 +261,26 @@ class Sanctuary(SanctuaryMonthlyMixin, UI):
         if appear and interval:
             self.interval_reset(CARE, interval=interval)
 
-        return appear
+        if not appear:
+            return False
+
+        current, _, total = self._ocr_daily_care_count()
+        if total <= 0 or current <= 0 or current > total:
+            logger.info(f"Daily CARE unavailable: {current}/{total}")
+            return False
+        logger.attr("DailyCareCount", f"{current}/{total}")
+        return True
+
+    def _ocr_daily_care_count(self) -> tuple[int, int, int]:
+        image = getattr(self.device, "image", None)
+        if not isinstance(image, np.ndarray):
+            return 0, 0, 0
+        ocr = OcrCareCount(
+            ClickButton(CARE_COUNT_OCR_AREA, name="CareCount"),
+            lang=self._ocr_lang(),
+            name="CareCount",
+        )
+        return ocr.ocr_single_line(image)
 
     def _daily_claim_signature(self) -> tuple[int, int]:
         matches = CLAIM_REWARDS.match_multi_template(self.device.image, threshold=20)

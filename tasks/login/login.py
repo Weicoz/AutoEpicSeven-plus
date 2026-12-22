@@ -49,6 +49,7 @@ from module.ocr.ocr import Duration, OcrWhiteLetterOnComplexBackground
 from tasks.base.assets.assets_base_popup import (
     NETWORK_ERROR_ABNORMAL,
     NETWORK_ERROR_DISCONNECT,
+    TOUCH_TO_CLOSE,
 )
 from tasks.base.page import BACK
 from tasks.base.ui import UI
@@ -325,12 +326,16 @@ class Login(UI):
             # clicks reset the flood counter and exhaust the device click guard.
             stalled_disconnect = False
             disconnected = self.appear(NETWORK_ERROR_DISCONNECT)
+            version_error = self.is_version_server_error()
+            retrying_network = disconnected or version_error
             # Count only consecutive retries on a visible disconnect. A
             # transient network error can use the same arrow, but is not
             # evidence that this dialog survived any previous retry.
-            if not disconnected or network_login_error or login_error:
+            if not retrying_network or network_login_error or login_error:
                 disconnect_retries = 0
-            if not (network_login_error or login_error) and (disconnected or self.appear(NETWORK_ERROR_ABNORMAL)):
+            if not (network_login_error or login_error) and (
+                retrying_network or self.appear(NETWORK_ERROR_ABNORMAL)
+            ):
                 main_confirm.reset()
                 if network_error_window.reached():
                     network_error_window.reset()
@@ -339,24 +344,32 @@ class Login(UI):
                 # Give the third retry its full interval to take effect. A
                 # persistent lost session shares the login-error restart, but
                 # the network flood budget survives that process transition.
-                stalled_disconnect = (disconnected and not error_retried and disconnect_retries >= 3
-                                      and self.interval_is_reached(NETWORK_ERROR_DISCONNECT))
+                retry_button = NETWORK_ERROR_DISCONNECT if disconnected else TOUCH_TO_CLOSE
+                stalled_disconnect = (retrying_network and not error_retried and disconnect_retries >= 3
+                                      and self.interval_is_reached(retry_button))
                 if not stalled_disconnect:
                     if not self.handle_network_error():
                         continue
-                    if disconnected:
+                    if retrying_network:
                         disconnect_retries += 1
                     network_error_count += 1
                     logger.warning(f'Network popup count in current window: {network_error_count}')
 
                     if network_error_count >= 12:
-                        logger.warning('Too many network popups during login, fallback to maintenance delay')
-                        maintenance_minutes = self._ocr_maintenance_minutes()
-                        maintenance_minutes = max(maintenance_minutes, 30)
+                        if version_error:
+                            logger.warning(
+                                'Version server unreachable during login, fallback to retry delay'
+                            )
+                            maintenance_minutes = 30
+                        else:
+                            logger.warning('Too many network popups during login, fallback to maintenance delay')
+                            maintenance_minutes = self._ocr_maintenance_minutes()
+                            maintenance_minutes = max(maintenance_minutes, 30)
                         self._delay_tasks_during_maintenance(maintenance_minutes)
                         self.device.app_stop()
                         raise TaskDeferred(
-                            f'Too many network popups, waiting {maintenance_minutes} minutes'
+                            f'{"Version server unreachable" if version_error else "Too many network popups"}, '
+                            f'waiting {maintenance_minutes} minutes'
                         )
 
                     timeout.reset()

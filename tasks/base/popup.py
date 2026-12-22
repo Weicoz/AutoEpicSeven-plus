@@ -1,18 +1,36 @@
+import re
 from typing import Callable
 
+import numpy as np
+
 from module.base.base import ModuleBase
+from module.base.button import ClickButton
 from module.base.utils import color_similarity_2d
 from module.exception import SessionInterrupted
 from module.logger import logger
+from module.ocr.language import resolve_ocr_lang
 from module.ocr.ocr import Duration, OcrWhiteLetterOnComplexBackground
 from tasks.base.assets.assets_base_page import BACK
 from tasks.base.assets.assets_base_popup import *
+
+# The startup "unable to connect to version server" dialog is captured on
+# 2026-12-22 14:15 (global_cn 1280x720): title at (477,153)-(803,188) and its
+# retry chevron at (640,560) matches the shared TOUCH_TO_CLOSE artwork.
+VERSION_SERVER_ERROR_OCR_AREA = (440, 135, 840, 205)
+VERSION_SERVER_ERROR_TEXTS = ("无法连接至版本服务器", "無法連接至版本伺服器")
+VERSION_SERVER_ERROR_RETRY_INTERVAL_SECONDS = 5
+_VERSION_SERVER_ERROR_STRIP_RE = re.compile(r"[\s。．.，,、!！?？:：;；()（）\[\]【】]+")
+
+
+def normalize_version_server_error_text(text: str) -> str:
+    return _VERSION_SERVER_ERROR_STRIP_RE.sub("", str(text or ""))
 
 
 class PopupHandler(ModuleBase):
     # Login owns its startup loop. Other tasks must unwind when the game has
     # lost its session, even when an inner page handler initiated the retry.
     _owns_login_flow = False
+    VERSION_SERVER_ERROR_RETRY_INTERVAL_SECONDS = VERSION_SERVER_ERROR_RETRY_INTERVAL_SECONDS
 
     # def reward_appear(self) -> bool:
     #     for button in GET_REWARD.buttons:
@@ -303,6 +321,37 @@ class PopupHandler(ModuleBase):
         return False
 
     # E7
+    def _version_server_error_title(self) -> str:
+        image = getattr(self.device, "image", None)
+        if not isinstance(image, np.ndarray):
+            return ""
+        cached = getattr(self, "_version_server_error_cache", None)
+        if cached is not None and cached[0] is image:
+            return cached[1]
+        ocr = OcrWhiteLetterOnComplexBackground(
+            ClickButton(VERSION_SERVER_ERROR_OCR_AREA, name="VersionServerErrorTitle"),
+            lang=resolve_ocr_lang(self.config),
+            name="VersionServerErrorTitle",
+        )
+        text = ocr.ocr_single_line(image) or ""
+        self._version_server_error_cache = (image, text)
+        return text
+
+    def is_version_server_error(self) -> bool:
+        """
+        Detect the startup '无法连接至版本服务器' retry dialog.
+
+        Its retry chevron matches TOUCH_TO_CLOSE, so it must be handled as a
+        network failure instead of a generic touch-to-close popup.
+        """
+        image = getattr(self.device, "image", None)
+        if not isinstance(image, np.ndarray):
+            return False
+        if not self.appear(TOUCH_TO_CLOSE, interval=0):
+            return False
+        text = normalize_version_server_error_text(self._version_server_error_title())
+        return any(phrase in text for phrase in VERSION_SERVER_ERROR_TEXTS)
+
     def handle_touch_to_close(self, interval=2) -> bool:
         """
         Handle "Touch to close" popup in Epic Seven.
@@ -318,9 +367,11 @@ class PopupHandler(ModuleBase):
         Returns:
             If handled.
         """
-        if self.appear_then_click(TOUCH_TO_CLOSE, interval=interval):
-            return True
-        return False
+        # The version-server retry chevron shares this artwork but retries a
+        # network request, not closes a popup.
+        if self.is_version_server_error():
+            return False
+        return bool(self.appear_then_click(TOUCH_TO_CLOSE, interval=interval))
 
     def handle_network_error(self, interval=5) -> bool:
         """
@@ -338,6 +389,20 @@ class PopupHandler(ModuleBase):
         Returns:
             If handled.
         """
+        # Case 0: Startup version-server connection failure.
+        if self.is_version_server_error():
+            retry_interval = max(interval, self.VERSION_SERVER_ERROR_RETRY_INTERVAL_SECONDS)
+            if not self.interval_is_reached(TOUCH_TO_CLOSE, interval=retry_interval):
+                return False
+            logger.warning('Unable to connect to version server, clicking retry')
+            if not self.appear(TOUCH_TO_CLOSE):
+                TOUCH_TO_CLOSE.clear_offset()
+            self.interval_reset(TOUCH_TO_CLOSE, interval=retry_interval)
+            self.device.click(TOUCH_TO_CLOSE)
+            if not self._owns_login_flow:
+                raise SessionInterrupted('version server unreachable')
+            return True
+
         # Case 1: Server connection lost
         if self.appear(NETWORK_ERROR_DISCONNECT, interval=interval):
             logger.warning('Network disconnected, clicking retry')

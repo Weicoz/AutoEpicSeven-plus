@@ -14,6 +14,7 @@ from tasks.arena.unequipped_popup import (
     ARENA_UNEQUIPPED_POPUP_CONFIRM_DEFAULT,
     ARENA_UNEQUIPPED_POPUP_DONT_SHOW_DEFAULT,
     contains_forbidden_spending_text,
+    find_cancel_button_area,
     find_dont_show_button_area,
     find_popup_confirm_button_area,
     is_unequipped_hero_popup_text,
@@ -731,3 +732,94 @@ class ArenaUnequippedHeroPopupTests(unittest.TestCase):
         self.assertEqual(replay.clicks('POPUP_CONFIRM'), [4])
         self.assertEqual(replay.clicks('ARENA_UNEQUIPPED_POPUP_CONFIRM'), [])
         self.assertEqual(replay.clicks('POPUP_CANCEL'), [])
+
+    def test_find_cancel_button_area_uses_bottom_row_only(self):
+        boxes = [
+            self.ocr_box('购买旗帜', (576, 143, 704, 180)),
+            self.ocr_box('取消', (510, 537, 556, 564)),
+            self.ocr_box('购买', (724, 537, 770, 563)),
+        ]
+        self.assertEqual(find_cancel_button_area(boxes), (510, 537, 556, 564))
+        self.assertIsNone(find_cancel_button_area(boxes[:1] + boxes[2:]))
+        self.assertIsNone(find_cancel_button_area([
+            self.ocr_box('取消', (500, 360, 540, 390)),
+            self.ocr_box('提示：点击取消关闭', (390, 540, 460, 570)),
+        ]))
+
+    def test_purchase_flag_popup_uses_ocr_cancel_without_start_retry(self):
+        popup_boxes = [
+            self.ocr_box('购买旗帜', (576, 143, 704, 180)),
+            self.ocr_box('取消', (510, 537, 556, 564)),
+            self.ocr_box('购买', (724, 537, 770, 563)),
+        ]
+        prepare = scene('BATTLE_START', 'FAST_BATTLE_ON', flags=(1, 5), fresh_flags=(0, 5))
+        popup = scene(
+            'BATTLE_START', 'FAST_BATTLE_ON',
+            ocr_boxes=popup_boxes,
+            flags=(0, 5), fresh_flags=(0, 5),
+            seconds=1.2,
+        )
+        replay = self._wire_popup_replay(
+            [prepare, prepare, popup, popup], ignore_popup=True,
+        )
+        clicked_buttons = []
+        orig_click = replay.click
+
+        def capture_click(button):
+            clicked_buttons.append(button)
+            orig_click(button)
+
+        replay.click = capture_click
+        self.assertEqual(replay.task._npc_combat_once(True), 'exhausted')
+        self.assertEqual(replay.clicks('BATTLE_START'), [1])
+        self.assertEqual(replay.clicks('ARENA_POPUP_CANCEL_OCR'), [2])
+        self.assertEqual(replay.clicks('POPUP_CONFIRM'), [])
+        self.assertEqual(replay.clicks('POPUP_CANCEL'), [])
+        self.assertEqual(replay.clicks('ARENA_UNEQUIPPED_POPUP_CONFIRM'), [])
+        self.assertEqual(replay.clicks('ARENA_UNEQUIPPED_POPUP_DONT_SHOW'), [])
+        cancel_buttons = [b for b in clicked_buttons if b.name == 'ARENA_POPUP_CANCEL_OCR']
+        self.assertEqual(len(cancel_buttons), 1)
+        self.assertEqual(cancel_buttons[0].area, (510, 537, 556, 564))
+
+    def test_purchase_flag_popup_blocks_start_retry_when_probe_disabled(self):
+        popup_boxes = [
+            self.ocr_box('购买旗帜', (576, 143, 704, 180)),
+            self.ocr_box('取消', (510, 537, 556, 564)),
+            self.ocr_box('购买', (724, 537, 770, 563)),
+        ]
+        prepare = scene('BATTLE_START', 'FAST_BATTLE_ON', flags=(1, 5), fresh_flags=(0, 5))
+        popup = scene(
+            'BATTLE_START', 'FAST_BATTLE_ON',
+            ocr_boxes=popup_boxes,
+            flags=(0, 5), fresh_flags=(0, 5),
+            seconds=1.2,
+        )
+        replay = self._wire_popup_replay(
+            [prepare, prepare] + [popup] * 8, ignore_popup=False,
+        )
+        self.assertEqual(replay.task._npc_combat_once(True), 'exhausted')
+        self.assertEqual(replay.clicks('BATTLE_START'), [1])
+        self.assertEqual(len(replay.clicks('ARENA_POPUP_CANCEL_OCR')), 1)
+        self.assertEqual(replay.clicks('POPUP_CONFIRM'), [])
+        self.assertEqual(replay.clicks('POPUP_CANCEL'), [])
+
+    def test_spending_popup_without_safe_cancel_stops_without_clicking(self):
+        popup_boxes = [
+            self.ocr_box('购买旗帜', (576, 143, 704, 180)),
+            self.ocr_box('购买', (724, 537, 770, 563)),
+        ]
+        prepare = scene('BATTLE_START', 'FAST_BATTLE_ON', flags=(1, 5), fresh_flags=(0, 5))
+        popup = scene(
+            'BATTLE_START', 'FAST_BATTLE_ON',
+            ocr_boxes=popup_boxes,
+            flags=(0, 5), fresh_flags=(0, 5),
+            seconds=1.2,
+        )
+        replay = self._wire_popup_replay(
+            [prepare, prepare, popup, popup], ignore_popup=True,
+        )
+        self.assertEqual(replay.task._npc_combat_once(True), 'failed')
+        self.assertEqual(replay.clicks('BATTLE_START'), [1])
+        self.assertEqual(replay.clicks('ARENA_POPUP_CANCEL_OCR'), [])
+        self.assertEqual(replay.clicks('POPUP_CONFIRM'), [])
+        self.assertEqual(replay.clicks('ARENA_UNEQUIPPED_POPUP_CONFIRM'), [])
