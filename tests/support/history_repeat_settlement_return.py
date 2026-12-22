@@ -19,6 +19,7 @@ from tests.support.history_september_runtime_fixes import timers
 from tasks.base.page import (
     page_main, page_store,
 )
+from tasks.base.assets.assets_base_popup import TOUCH_TO_CLOSE as TOUCH_BUTTON
 from tasks.dungeon.repeat import CombatRepeatMixin
 
 OVER = "REPEAT_COMBAT_OVER"
@@ -85,6 +86,9 @@ class Watch(CombatRepeatMixin):
         self.click_times[button.name] = at
         self.actions.append((at, button.name))
         return True
+
+    def handle_touch_to_close(self, interval=2):
+        return self.appear_then_click(TOUCH_BUTTON, interval)
 
     def _is_repeat_result_window(self):
         return WINDOW in self.frame["assets"]

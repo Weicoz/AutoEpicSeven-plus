@@ -87,8 +87,42 @@ class Login(UI):
     单循环模式：从游戏启动到进入主界面一气呵成
     """
     LOGIN_DOMAIN_POPUP_TIMEOUT_SECONDS = 12
+    LOGIN_NETWORK_ERROR_LIMIT = 12
+    LOGIN_VERSION_SERVER_DEFER_LIMIT = 3
     _owns_login_flow = True
     _maintenance_backup = None
+
+    def _login_click_would_trip_guard(self, button) -> bool:
+        """Predict Device.click_record_check before issuing another retry click."""
+        record = getattr(self.device, "click_record", None)
+        if record is None:
+            return False
+        items = list(record)
+        maxlen = getattr(record, "maxlen", None)
+        items.append(str(button))
+        if maxlen is not None and len(items) > maxlen:
+            items = items[-maxlen:]
+        first15 = items[:15]
+        return first15.count(str(button)) >= self.LOGIN_NETWORK_ERROR_LIMIT
+
+    def _defer_login_network_error(self, version_error: bool) -> None:
+        if version_error:
+            logger.warning('Version server unreachable during login, fallback to retry delay')
+            maintenance_minutes = 30
+        else:
+            logger.warning('Too many network popups during login, fallback to maintenance delay')
+            maintenance_minutes = self._ocr_maintenance_minutes()
+            maintenance_minutes = max(maintenance_minutes, 30)
+        self._delay_tasks_during_maintenance(maintenance_minutes)
+        self.device.app_stop()
+        deferred = TaskDeferred(
+            f'{"Version server unreachable" if version_error else "Too many network popups"}, '
+            f'waiting {maintenance_minutes} minutes'
+        )
+        if version_error:
+            deferred.max_consecutive = self.LOGIN_VERSION_SERVER_DEFER_LIMIT
+        deferred.app_stopped = True
+        raise deferred
 
     def _handle_login_domain_popup(self, interval=2) -> bool:
         """
@@ -156,6 +190,7 @@ class Login(UI):
             "handled": popup layer was resolved and flow advanced.
             "restart": popup flow stalled and login should be restarted.
             "network_error_10001": a native login error interrupted the popup flow.
+            "network_error": version-server retry dialog belongs to the main loop.
         """
         if not self._is_login_domain_popup_present():
             return None
@@ -171,6 +206,10 @@ class Login(UI):
 
             if self._is_login_network_error_10001():
                 return 'network_error_10001'
+
+            if self.is_version_server_error():
+                logger.info('Login popup flow yielded to version server error handling')
+                return 'network_error'
 
             if self._handle_login_domain_popup(interval=1):
                 timeout.reset()
@@ -260,6 +299,7 @@ class Login(UI):
         network_error_window = Timer(120, count=0).start()
         network_error_count = 0
         disconnect_retries = 0
+        version_retry_grace = Timer(10)
 
         # 状态
         start_success = False
@@ -331,7 +371,14 @@ class Login(UI):
             # Count only consecutive retries on a visible disconnect. A
             # transient network error can use the same arrow, but is not
             # evidence that this dialog survived any previous retry.
-            if not retrying_network or network_login_error or login_error:
+            if network_login_error or login_error:
+                disconnect_retries = 0
+            # The version-server retry arrow can disappear for one frame while
+            # the client reconnects. Keep the streak during a short grace
+            # window instead of resetting it and losing the restart.
+            elif not retrying_network and (
+                not version_retry_grace.started() or version_retry_grace.reached()
+            ):
                 disconnect_retries = 0
             if not (network_login_error or login_error) and (
                 retrying_network or self.appear(NETWORK_ERROR_ABNORMAL)
@@ -348,29 +395,25 @@ class Login(UI):
                 stalled_disconnect = (retrying_network and not error_retried and disconnect_retries >= 3
                                       and self.interval_is_reached(retry_button))
                 if not stalled_disconnect:
+                    # Never issue a click that would trip the device's 12-click
+                    # guard before the bounded login deferral can run.
+                    if self._login_click_would_trip_guard(TOUCH_TO_CLOSE):
+                        logger.warning(
+                            f'Login retry click guard budget reached at '
+                            f'{network_error_count} retries; defer before clicking'
+                        )
+                        self._defer_login_network_error(version_error)
                     if not self.handle_network_error():
                         continue
                     if retrying_network:
                         disconnect_retries += 1
+                    if version_error:
+                        version_retry_grace.reset()
                     network_error_count += 1
                     logger.warning(f'Network popup count in current window: {network_error_count}')
 
-                    if network_error_count >= 12:
-                        if version_error:
-                            logger.warning(
-                                'Version server unreachable during login, fallback to retry delay'
-                            )
-                            maintenance_minutes = 30
-                        else:
-                            logger.warning('Too many network popups during login, fallback to maintenance delay')
-                            maintenance_minutes = self._ocr_maintenance_minutes()
-                            maintenance_minutes = max(maintenance_minutes, 30)
-                        self._delay_tasks_during_maintenance(maintenance_minutes)
-                        self.device.app_stop()
-                        raise TaskDeferred(
-                            f'{"Version server unreachable" if version_error else "Too many network popups"}, '
-                            f'waiting {maintenance_minutes} minutes'
-                        )
+                    if network_error_count >= self.LOGIN_NETWORK_ERROR_LIMIT:
+                        self._defer_login_network_error(version_error)
 
                     timeout.reset()
                     continue
@@ -379,6 +422,8 @@ class Login(UI):
             if not (network_login_error or login_error or stalled_disconnect):
                 popup_result = self._handle_login_domain_popup_flow(skip_first_screenshot=True)
                 network_login_error = popup_result == 'network_error_10001'
+            if popup_result == 'network_error':
+                continue
 
             if network_login_error or login_error:
                 reason = 'Login network error 10001' if network_login_error else 'Login error'
@@ -397,10 +442,10 @@ class Login(UI):
                 self.device.app_start()
                 start_success = False
                 login_success = False
+                self.device.click_record_clear()
                 if not stalled_disconnect:
                     network_error_count = 0
-                else:
-                    self.device.click_record_clear()
+                    disconnect_retries = 0
                 startup_timer.reset()
                 app_timer.reset()
                 timeout.reset()
@@ -409,6 +454,7 @@ class Login(UI):
                 continue
             if popup_result == 'handled':
                 network_error_count = 0
+                disconnect_retries = 0
                 timeout.reset()
                 main_confirm.reset()
                 continue
@@ -445,6 +491,7 @@ class Login(UI):
             if self.appear_then_click(PATCH_APPLY, interval=3):
                 logger.info('Patch start...')
                 network_error_count = 0
+                disconnect_retries = 0
                 timeout.reset()
                 continue
 
@@ -456,6 +503,7 @@ class Login(UI):
             # first actionable frame is handled immediately.
             if self.appear(PATCH_CHECKING) or self.appear(PATCH_DOWNLOADING):
                 network_error_count = 0
+                disconnect_retries = 0
                 timeout.reset()
                 self.device.stuck_record_clear()
                 continue
@@ -463,6 +511,7 @@ class Login(UI):
             if self.appear(PATCH_PERCENT_SIGN, interval=3):
                 logger.info('Patch downloading...')
                 network_error_count = 0
+                disconnect_retries = 0
                 timeout.reset()
                 continue
 
@@ -471,6 +520,7 @@ class Login(UI):
                     or self.appear(VERIFYING, interval=5):
                 logger.info('Game loading...')
                 network_error_count = 0
+                disconnect_retries = 0
                 self.device.stuck_record_clear()
                 continue
 
@@ -487,6 +537,7 @@ class Login(UI):
             ):
                 logger.info('Selecting CN login agreement')
                 network_error_count = 0
+                disconnect_retries = 0
                 main_confirm.reset()
                 continue
 
@@ -497,6 +548,7 @@ class Login(UI):
                 logger.info('Clicking to enter game')
                 login_success = True
                 network_error_count = 0
+                disconnect_retries = 0
                 self.device.stuck_record_clear()
                 timeout.reset()
                 main_confirm.reset()
@@ -509,6 +561,7 @@ class Login(UI):
 
             if self.ui_additional():
                 network_error_count = 0
+                disconnect_retries = 0
                 timeout.reset()
                 main_confirm.reset()
                 continue
@@ -516,6 +569,7 @@ class Login(UI):
             # popups
             if self.handle_login_popup():
                 network_error_count = 0
+                disconnect_retries = 0
                 timeout.reset()
                 main_confirm.reset()
                 continue
@@ -561,7 +615,11 @@ class Login(UI):
 
         self.device.app_stop()
 
-        raise TaskDeferred(f'Server under maintenance, waiting {maintenance_minutes} minutes')
+        deferred = TaskDeferred(
+            f'Server under maintenance, waiting {maintenance_minutes} minutes'
+        )
+        deferred.app_stopped = True
+        raise deferred
 
     def _ocr_maintenance_minutes(self) -> int:
         """

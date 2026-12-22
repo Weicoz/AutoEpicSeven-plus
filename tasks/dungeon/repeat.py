@@ -937,7 +937,7 @@ class CombatRepeatMixin:
                     return False
                 continue
             if self.appear(TOUCH_TO_CLOSE):
-                if self.appear_then_click(TOUCH_TO_CLOSE, interval=1):
+                if self.handle_touch_to_close(interval=1):
                     logger.warning(
                         "Combat: server repeat start rejected by dialog; "
                         "close popup and confirm next frame"
@@ -1126,7 +1126,7 @@ class CombatRepeatMixin:
                     continue
                 if self.appear(TOUCH_TO_CLOSE):
                     missing_check_confirm.clear()
-                    if self.appear_then_click(TOUCH_TO_CLOSE, interval=1):
+                    if self.handle_touch_to_close(interval=1):
                         timeout.reset()
                     continue
                 # Opening the detail can temporarily hide both the toolbar
@@ -1154,7 +1154,7 @@ class CombatRepeatMixin:
                 if self.appear(SETTLEMENT_PROCESSING):
                     timeout.reset()
                     continue
-                if self.appear_then_click(TOUCH_TO_CLOSE, interval=1):
+                if self.handle_touch_to_close(interval=1):
                     logger.info("Combat: close server repeat settlement summary")
                     timeout.reset()
                     continue
@@ -1177,7 +1177,7 @@ class CombatRepeatMixin:
                 # Any visible overlay also invalidates earlier clean frames.
                 if self.appear(TOUCH_TO_CLOSE):
                     finish_confirm.clear()
-                    if self.appear_then_click(TOUCH_TO_CLOSE, interval=1):
+                    if self.handle_touch_to_close(interval=1):
                         logger.info("Combat: close server repeat settlement summary")
                         timeout.reset()
                     continue

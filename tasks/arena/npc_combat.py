@@ -19,7 +19,7 @@ from module.base.timer import Timer
 from module.exception import SessionInterrupted
 from module.execution_progress import report_task_progress
 from module.logger import logger
-from module.ocr.ocr import DigitCounter, Ocr
+from module.ocr.ocr import DigitCounter
 from module.session import recover_session
 from tasks.arena.assets.assets_arena import (
     AUTO_BATTLE_RESULT_CONFIRM,
@@ -75,10 +75,8 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
     ARENA_NPC_FAST_TIMES_SIGNAL_LUMA = 140
     ARENA_NPC_FAST_TIMES_CACHE_RECHECK_FLOOR = 2
     ARENA_NPC_FAST_OFF_TOGGLE_MAX_ATTEMPTS = 3
-    # Captured 2026-12-22 05:26 (global_cn 1280x720): purchase-flag dialog title
-    # at (575,140)-(705,181) and button row at (509,535)-(772,565).
-    ARENA_START_POPUP_TEXT_AREA = (420, 120, 860, 215)
-    ARENA_START_POPUP_BUTTON_AREA = (400, 515, 830, 585)
+    ARENA_SPENDING_POPUP_CANCEL_CONFIRM_SECONDS = 0.6
+    ARENA_SPENDING_POPUP_CANCEL_ATTEMPTS = 2
 
     ARENA_NPC_STAGE_SEEK = "seek_npc_lane"
     ARENA_NPC_STAGE_SELECT = "select_opponent"
@@ -147,86 +145,85 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
             logger.info("Arena NPC: disable fast battle")
         return False
 
-    def _ocr_arena_start_popup_strip_lines(self) -> list[str] | None:
-        """Cheap single-line OCR of the modal title and action row.
+    def _arena_blocking_spending_popup_state(self) -> tuple[bool, list]:
+        """Read the full modal once and report whether spending/refill text remains."""
+        boxes = self._ocr_arena_popup_boxes()
+        texts = [str(getattr(item, "ocr_text", "") or "") for item in boxes]
+        return (bool(texts) and contains_forbidden_spending_text(texts)), boxes
 
-        Returns None for pixel-less replays so their full-popup OCR stub can
-        still drive the blocking-popup guard.
-        """
-        image = getattr(self.device, "image", None)
-        if not isinstance(image, np.ndarray):
-            return None
-        lang = self._ocr_lang()
-        lines = []
-        for area, name in (
-            (self.ARENA_START_POPUP_TEXT_AREA, "ArenaStartPopupTitle"),
-            (self.ARENA_START_POPUP_BUTTON_AREA, "ArenaStartPopupButtons"),
-        ):
-            text = Ocr(ClickButton(area, name=name), lang=lang, name=name).ocr_single_line(image)
-            if text:
-                lines.append(str(text))
-        return lines
-
-    def _ocr_arena_start_popup_strip_boxes(self) -> list:
-        image = getattr(self.device, "image", None)
-        if not isinstance(image, np.ndarray):
-            return []
-        lang = self._ocr_lang()
-        boxes = []
-        for area, name in (
-            (self.ARENA_START_POPUP_TEXT_AREA, "ArenaStartPopupTitle"),
-            (self.ARENA_START_POPUP_BUTTON_AREA, "ArenaStartPopupButtons"),
-        ):
-            boxes.extend(Ocr(ClickButton(area, name=name), lang=lang, name=name).detect_and_ocr(image))
-        return boxes
+    def _arena_finish_after_start_popup_cancel(self) -> str:
+        flag_status = self._ocr_arena_flag_status(skip_first_screenshot=False)
+        if flag_status is None:
+            flag_status = self._stored_arena_flag_status()
+        if flag_status is not None and flag_status[0] <= 0:
+            logger.info("Arena NPC: arena flags exhausted after spending popup cancel")
+            return "exhausted"
+        logger.warning(
+            "Arena NPC: spending popup cancelled but arena flag remains unknown/non-zero"
+        )
+        return "failed"
 
     def _finish_arena_blocking_spending_popup(self, boxes) -> str:
-        """Dismiss a refused spending/refill popup without confirming it."""
+        """Dismiss a refused spending/refill popup without confirming it.
+
+        Uses only the template cancel or the explicit OCR cancel box, then
+        confirms the modal disappeared on fresh frames. A single supplemental
+        cancel click is allowed; an unconfirmed close fails closed.
+        """
         logger.warning("Arena NPC: spending/refill popup blocks battle start, refuse purchase")
         if self.handle_popup_cancel(interval=1):
             logger.info("Arena NPC: popup cancel after battle start, recheck arena flags")
-            flag_status = self._ocr_arena_flag_status(skip_first_screenshot=False)
-            if flag_status is None:
-                flag_status = self._stored_arena_flag_status()
-            if flag_status is not None and flag_status[0] <= 0:
-                logger.info("Arena NPC: arena flags exhausted after spending popup cancel")
-                return "exhausted"
-            logger.warning(
-                "Arena NPC: spending popup cancelled but arena flag remains unknown/non-zero"
-            )
-            return "failed"
-
-        cancel_area = find_cancel_button_area(boxes)
-        if cancel_area is not None:
+        else:
+            cancel_area = find_cancel_button_area(boxes)
+            if cancel_area is None:
+                logger.warning(
+                    "Arena NPC: spending/refill popup has no safe cancel control, "
+                    "stop without clicking"
+                )
+                return "failed"
             logger.info("Arena NPC: click OCR cancel on spending/refill popup")
             # The cancel box comes from live OCR, never a guessed coordinate.
             self.device.click(ClickButton(cancel_area, name="ARENA_POPUP_CANCEL_OCR"))
-            return "exhausted"
 
-        logger.warning(
-            "Arena NPC: spending/refill popup has no safe cancel control, stop without clicking"
-        )
+        for attempt in range(self.ARENA_SPENDING_POPUP_CANCEL_ATTEMPTS):
+            self.device.sleep(self.ARENA_SPENDING_POPUP_CANCEL_CONFIRM_SECONDS)
+            self.device.screenshot()
+            still_blocked, boxes = self._arena_blocking_spending_popup_state()
+            if not still_blocked:
+                return self._arena_finish_after_start_popup_cancel()
+            if attempt == 0:
+                if self.handle_popup_cancel(interval=1):
+                    logger.warning(
+                        "Arena NPC: spending popup still visible, cancel once more"
+                    )
+                    continue
+                cancel_area = find_cancel_button_area(boxes)
+                if cancel_area is None:
+                    logger.warning(
+                        "Arena NPC: spending popup still visible without safe cancel, stop"
+                    )
+                    return "failed"
+                logger.warning(
+                    "Arena NPC: spending popup still visible, click OCR cancel once more"
+                )
+                self.device.click(ClickButton(cancel_area, name="ARENA_POPUP_CANCEL_OCR"))
+                continue
+            logger.warning(
+                "Arena NPC: spending/refill popup remained visible after cancel confirmation"
+            )
+            return "failed"
         return "failed"
 
     def _resolve_arena_blocking_spending_popup(self) -> str | None:
         """Return an end status when a spending/refill popup blocks the prepare page.
 
-        None means no blocked popup was recognized. The purchase control is
-        never clicked; only an explicit cancel action can be used.
+        Full-modal OCR covers title, body and button rows so consumption text
+        in the dialog body is never skipped. None means no such popup.
         """
-        lines = self._ocr_arena_start_popup_strip_lines()
-        if lines is None:
-            boxes = self._ocr_arena_popup_boxes()
-            texts = [str(getattr(item, "ocr_text", "") or "") for item in boxes]
-            if not texts or not contains_forbidden_spending_text(texts):
-                return None
-            return self._finish_arena_blocking_spending_popup(boxes)
-
-        if not lines or not contains_forbidden_spending_text(lines):
+        still_blocked, boxes = self._arena_blocking_spending_popup_state()
+        if not still_blocked:
             return None
-        return self._finish_arena_blocking_spending_popup(
-            self._ocr_arena_start_popup_strip_boxes()
-        )
+        return self._finish_arena_blocking_spending_popup(boxes)
 
     def _is_battle_prepare_page(self) -> bool:
         """Battle-prepare page can be identified by its stable controls."""
@@ -354,6 +351,7 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
         auto_fight_clicks = 0
         auto_fight_checked = False
         self._arena_round_state = "preparing"
+        self._arena_blocked_popup_boxes = None
         unequipped_popup_clicks = 0
         unequipped_probe_timer = Timer(
             self.ARENA_UNEQUIPPED_POPUP_PROBE_INTERVAL_SECONDS, count=0
@@ -653,10 +651,9 @@ class ArenaNpcCombatMixin(ArenaUnequippedPopupMixin):
                     if unequipped_action == "aborted":
                         return "failed"
                     if unequipped_action == "blocked":
-                        popup_status = self._resolve_arena_blocking_spending_popup()
-                        if popup_status is not None:
-                            return popup_status
-                        continue
+                        blocked_boxes = getattr(self, "_arena_blocked_popup_boxes", None) or []
+                        self._arena_blocked_popup_boxes = None
+                        return self._finish_arena_blocking_spending_popup(blocked_boxes)
 
                 if self.handle_popup_cancel(interval=1):
                     logger.info(

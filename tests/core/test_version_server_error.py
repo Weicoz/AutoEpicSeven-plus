@@ -5,13 +5,16 @@ network failure with bounded retries, never as a generic popup.
 """
 
 import unittest
+from datetime import datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from module.config import server
 
 server.set_lang("global_cn")
 
-from module.config.config import TaskEnd
+from module.alas import AzurLaneAutoScript
+from module.config.config import TaskDeferred, TaskEnd
 from module.exception import SessionInterrupted
 from tasks.base.popup import PopupHandler
 from tasks.base.ui import UI
@@ -83,7 +86,9 @@ class VersionServerErrorTests(unittest.TestCase):
         replay.task._delay_tasks_during_maintenance = Mock()
         with self.version_ocr() as ocr:
             ocr.return_value.ocr_single_line.return_value = VERSION_ERROR_TEXT
-            with self.assertRaisesRegex(TaskEnd, "Version server unreachable, waiting 30 minutes"):
+            with self.assertRaisesRegex(
+                TaskEnd, "Version server unreachable, waiting 30 minutes"
+            ) as caught:
                 replay.task._handle_app_login()
         self.assertEqual(len(replay.clicks("TOUCH_TO_CLOSE")), 12)
         replay.assert_retried(self, "TOUCH_TO_CLOSE", 5)
@@ -92,6 +97,8 @@ class VersionServerErrorTests(unittest.TestCase):
             [(19, "app_stop"), (19, "app_start"), (73, "app_stop")],
         )
         replay.task._delay_tasks_during_maintenance.assert_called_once_with(30)
+        self.assertEqual(caught.exception.max_consecutive, 3)
+        self.assertTrue(caught.exception.app_stopped)
         self.reward_type.return_value.run_login_daily_reward.assert_not_called()
 
     def test_version_server_retry_stops_once_title_clears(self):
@@ -106,6 +113,140 @@ class VersionServerErrorTests(unittest.TestCase):
         self.assertEqual(replay.clicks("TOUCH_TO_CLOSE"), [1])
         self.assertEqual(replay.lifecycle, [])
         self.assertEqual(replay.frame["page"], "main")
+
+    def test_version_retry_survives_single_frame_flicker_and_restarts_once_then_defers(self):
+        version = scene("TOUCH_TO_CLOSE", seconds=1)
+        flicker = scene(seconds=1)
+        frames = []
+        for index in range(90):
+            # A one-frame gap while the client reconnects must not reset the
+            # retry streak or lose the single restart allowance.
+            frames.append(flicker if index in (4, 25, 44, 66) else version)
+        replay = self.login(frames)
+        replay.task._delay_tasks_during_maintenance = Mock()
+        with self.version_ocr() as ocr:
+            ocr.return_value.ocr_single_line.return_value = VERSION_ERROR_TEXT
+            with self.assertRaisesRegex(
+                TaskEnd, "Version server unreachable, waiting 30 minutes"
+            ):
+                replay.task._handle_app_login()
+        self.assertEqual(len(replay.lifecycle), 3)
+        self.assertEqual(replay.lifecycle[0][1], "app_stop")
+        self.assertEqual(replay.lifecycle[1][1], "app_start")
+        self.assertEqual(replay.lifecycle[0][0], replay.lifecycle[1][0])
+        self.assertEqual(replay.lifecycle[-1][1], "app_stop")
+        replay.task._delay_tasks_during_maintenance.assert_called_once_with(30)
+
+    def test_version_retry_defers_before_click_guard_after_restart_budget_consumed(self):
+        error = scene("LOGIN_ERROR", seconds=0.5)
+        version = scene("TOUCH_TO_CLOSE", seconds=1)
+        replay = self.login([error, *[version] * 80])
+        replay.task._delay_tasks_during_maintenance = Mock()
+        with self.version_ocr() as ocr:
+            ocr.return_value.ocr_single_line.return_value = VERSION_ERROR_TEXT
+            with self.assertRaisesRegex(
+                TaskEnd, "Version server unreachable, waiting 30 minutes"
+            ):
+                replay.task._handle_app_login()
+        self.assertEqual(len(replay.clicks("TOUCH_TO_CLOSE")), 11)
+        self.assertEqual(
+            replay.lifecycle[:2],
+            [(1, "app_stop"), (1, "app_start")],
+        )
+        self.assertEqual(replay.lifecycle[-1][1], "app_stop")
+        replay.task._delay_tasks_during_maintenance.assert_called_once_with(30)
+
+    def test_version_retry_window_rollover_cannot_hit_click_guard(self):
+        error = scene("LOGIN_ERROR", seconds=0.5)
+        slow_version = scene("TOUCH_TO_CLOSE", seconds=61)
+        replay = self.login([error, *[slow_version] * 12])
+        replay.task._delay_tasks_during_maintenance = Mock()
+        with self.version_ocr() as ocr:
+            ocr.return_value.ocr_single_line.return_value = VERSION_ERROR_TEXT
+            with self.assertRaisesRegex(
+                TaskEnd, "Version server unreachable, waiting 30 minutes"
+            ):
+                replay.task._handle_app_login()
+        self.assertEqual(len(replay.clicks("TOUCH_TO_CLOSE")), 11)
+        replay.task._delay_tasks_during_maintenance.assert_called_once_with(30)
+
+    def test_announcement_popup_flow_yields_version_server_error(self):
+        frame = scene("ANNOUNCEMENT_CLOSE", "TOUCH_TO_CLOSE", seconds=1)
+        replay = LoginUpdateReplay(Login, [frame, frame], self.clock)
+        with self.version_ocr() as ocr:
+            ocr.return_value.ocr_single_line.return_value = VERSION_ERROR_TEXT
+            result = replay.task._handle_login_domain_popup_flow(skip_first_screenshot=True)
+        self.assertEqual(result, "network_error")
+        self.assertEqual(replay.actions, [])
+
+    def test_deferred_app_stop_skips_goto_main_during_wait(self):
+        runner = object.__new__(AzurLaneAutoScript)
+        future = datetime.now() + timedelta(minutes=30)
+        task = SimpleNamespace(command="Mail", next_run=future, helper=None)
+        runner.config = SimpleNamespace(
+            Optimization_WhenTaskQueueEmpty="goto_main",
+            bind=Mock(),
+            get_next=Mock(return_value=task),
+            pending_task=[],
+            task_call=Mock(),
+            task_delay=Mock(),
+            is_task_enabled=Mock(return_value=False),
+        )
+        runner.execution_progress = SimpleNamespace(
+            idle_tasks={}, update_pending=Mock(), waiting=Mock()
+        )
+        runner.device = SimpleNamespace(release_during_wait=Mock())
+        runner.is_first_task = True
+        runner._deferred_app_stopped = True
+        runner.run = Mock()
+        runner._wait_for_task = Mock(return_value=True)
+        with patch("module.base.resource.release_resources"), patch(
+            "tasks.dungeon.runtime.background_repeat_combat_requires_game_client",
+            return_value=False,
+        ):
+            result = runner.get_next_task()
+        self.assertEqual(result, "Mail")
+        runner.run.assert_not_called()
+        runner._wait_for_task.assert_called_once_with(task)
+        self.assertFalse(runner._deferred_app_stopped)
+
+    def test_run_records_deferred_app_stopped_flag(self):
+        runner = object.__new__(AzurLaneAutoScript)
+        runner.config_name = "offline-test"
+        runner.config = SimpleNamespace(
+            Error_OnePushConfig=None,
+            Error_SystemNotification=False,
+            task_call=Mock(),
+            task_delay=Mock(),
+            cross_get=Mock(return_value=None),
+        )
+        runner.device = SimpleNamespace(
+            screenshot=Mock(),
+            screenshot_tracking=[],
+            sleep=Mock(),
+            stuck_record_clear=Mock(),
+            click_record_clear=Mock(),
+        )
+        runner.checker = SimpleNamespace(
+            check_now=Mock(), is_available=Mock(return_value=True), wait_until_available=Mock()
+        )
+        runner.execution_progress = None
+        runner._scheduler_active = False
+        runner.idle_window = None
+        runner.save_error_log = Mock()
+        runner.error_postprocess = Mock()
+
+        def deferred():
+            error = TaskDeferred("Version server unreachable, waiting 30 minutes")
+            error.app_stopped = True
+            raise error
+
+        runner.sample_defer = deferred
+        with patch("module.alas.logger"), patch(
+            "module.alas.record_alas_task_run"
+        ), patch("module.alas.record_fault"):
+            self.assertIsNone(runner.run("sample_defer"))
+        self.assertTrue(runner._deferred_app_stopped)
 
 
 if __name__ == "__main__":

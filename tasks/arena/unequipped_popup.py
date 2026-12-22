@@ -454,6 +454,9 @@ class ArenaUnequippedPopupMixin:
             logger.info(
                 "Arena NPC: popup matches spending/refill exclusion, refuse auto-confirm"
             )
+            # Preserve the already-read full-popup boxes so the caller can
+            # cancel/verify without a second unreliable strip OCR pass.
+            self._arena_blocked_popup_boxes = boxes
             return "blocked"
         if not is_unequipped_hero_popup_text(texts):
             return "none"

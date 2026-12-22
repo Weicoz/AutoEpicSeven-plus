@@ -25,7 +25,11 @@ import numpy as np
 from module.base.button import ClickButton
 from module.base.timer import Timer
 from module.base.utils import point_in_area
-from module.config.utils import get_server_next_monday_update, get_server_next_month_update, get_server_next_update
+from module.config.utils import (
+    get_server_next_monday_update,
+    get_server_next_month_update,
+    get_server_next_update,
+)
 from module.logger import logger
 from module.ocr.ocr import Duration, OcrWhiteLetterOnComplexBackground
 from tasks.base.page import page_sanctuary
@@ -104,7 +108,9 @@ class Sanctuary(SanctuaryMonthlyMixin, UI):
     DAILY_FOREST_DELAY_BUFFER_SECONDS = 10
     DAILY_FOREST_MAX_SECONDS = 168 * 60 * 60 + 59 * 60 + 59
     DAILY_FOREST_ZERO_SKIP_TIMERS = {"Care"}
-    DAILY_FOREST_CARE_MAX_CLICKS = 3
+    # Allow a few dropped clicks during network-popup interruptions while
+    # staying well below the device 12-click guard.
+    DAILY_FOREST_CARE_MAX_CLICKS = 6
     DAILY_FOREST_REWARD_ROWS = (
         ("Penguin", OCR_PENGUIN_TIME),
         ("Flower", OCR_FLOWER_TIME),

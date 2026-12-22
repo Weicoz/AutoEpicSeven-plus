@@ -45,9 +45,11 @@ class CareClaimReplay:
     click_record_check = Device.click_record_check
     handle_control_check = Device.handle_control_check
 
-    def __init__(self, clock, initial_charges):
+    def __init__(self, clock, initial_charges, *, missed_clicks=0, sticky=False):
         self.clock = clock
         self.initial_charges = initial_charges
+        self.missed_clicks = missed_clicks
+        self.sticky = sticky
         self.image = care_image()
         self.detect_record = set()
         self.click_record = deque(maxlen=30)
@@ -73,7 +75,10 @@ class CareClaimReplay:
         self.task._ocr_daily_care_count = self.care_count
 
     def care_count(self):
-        current = max(0, self.initial_charges - self.care_clicks)
+        if self.sticky:
+            return 1, self.initial_charges - 1, self.initial_charges
+        consumed = max(0, self.care_clicks - self.missed_clicks)
+        current = max(0, self.initial_charges - consumed)
         return current, self.initial_charges - current, self.initial_charges
 
     def screenshot(self):
@@ -151,6 +156,23 @@ class CareClaimLoopTests(unittest.TestCase):
             self.assertFalse(replay.task._daily_claim_rewards())
         self.assertEqual(replay.actions, [])
         self.assertEqual(replay.care_clicks, 0)
+
+    def test_care_claim_tolerates_one_dropped_click(self):
+        replay = CareClaimReplay(self.clock, initial_charges=3, missed_clicks=1)
+        with patch.object(CLAIM_REWARDS, "match_multi_template", return_value=[]):
+            self.assertTrue(replay.task._daily_claim_rewards())
+        self.assertEqual(replay.actions, ["CARE"] * 4)
+        self.assertEqual(replay.care_clicks, 4)
+
+    def test_care_claim_stops_at_click_budget_when_counter_never_drops(self):
+        replay = CareClaimReplay(self.clock, initial_charges=3, sticky=True)
+        with patch.object(CLAIM_REWARDS, "match_multi_template", return_value=[]):
+            self.assertTrue(replay.task._daily_claim_rewards())
+        limit = replay.task.DAILY_FOREST_CARE_MAX_CLICKS
+        self.assertGreaterEqual(limit, 5)
+        self.assertLess(limit, 12)
+        self.assertEqual(replay.actions, ["CARE"] * limit)
+        self.assertEqual(replay.care_clicks, limit)
 
 
 if __name__ == "__main__":

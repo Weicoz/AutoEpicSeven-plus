@@ -92,6 +92,7 @@ class AzurLaneAutoScript:
         progress = getattr(self, 'execution_progress', None)
         standalone = progress is not None and not getattr(self, '_scheduler_active', False)
         task = inflection.camelize(command)
+        self._deferred_app_stopped = False
         started_at = time.monotonic()
         success = False
         deferred = False
@@ -135,6 +136,7 @@ class AzurLaneAutoScript:
             logger.info(f'{task}: {error}')
             run_error = error
             deferred = True
+            self._deferred_app_stopped = bool(getattr(error, 'app_stopped', False))
             limit = getattr(error, 'max_consecutive', None)
             if limit is not None:
                 streaks = getattr(self, '_defer_streaks', None)
@@ -510,17 +512,28 @@ class AzurLaneAutoScript:
                         del_cached_property(self, 'config')
                         continue
                 elif method == 'goto_main':
-                    logger.info('Goto main page during wait')
-                    self.run('goto_main')
-                    # Returning to the lobby can expose a new full-storage badge.
-                    if not combat_requires_game and self.run_idle_task():
-                        del_cached_property(self, 'config')
-                        continue
-                    release_resources()
-                    self.device.release_during_wait()
-                    if not self._wait_for_task(task):
-                        del_cached_property(self, 'config')
-                        continue
+                    if getattr(self, '_deferred_app_stopped', False):
+                        self._deferred_app_stopped = False
+                        logger.info(
+                            'Skip goto main during wait: previous task deferred with app stopped'
+                        )
+                        release_resources()
+                        self.device.release_during_wait()
+                        if not self._wait_for_task(task):
+                            del_cached_property(self, 'config')
+                            continue
+                    else:
+                        logger.info('Goto main page during wait')
+                        self.run('goto_main')
+                        # Returning to the lobby can expose a new full-storage badge.
+                        if not combat_requires_game and self.run_idle_task():
+                            del_cached_property(self, 'config')
+                            continue
+                        release_resources()
+                        self.device.release_during_wait()
+                        if not self._wait_for_task(task):
+                            del_cached_property(self, 'config')
+                            continue
                 elif method == 'stay_there':
                     logger.info('Stay there during wait')
                     release_resources()

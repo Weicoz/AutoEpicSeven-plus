@@ -5,6 +5,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import numpy as np
+
 from module.config import server
 from module.device.device import Device
 from tests.support.interaction import InteractionReplay
@@ -50,6 +52,9 @@ class ArenaReplay(InteractionReplay):
                 self.images[fixture] = fixture_image(MANIFEST, fixture)
             self.image = self.images[fixture].copy()
             record_frame(fixture)
+        elif isinstance(self.frame.get('image'), np.ndarray):
+            self.image = self.frame['image']
+            record_frame('interaction-synthetic-ndarray')
 
     def click(self, button):
         super().click(button)

@@ -66,6 +66,11 @@
     - SanctuaryDaily `CARE` 计数门禁：`tasks/sanctuary/sanctuary.py` 新增 `OcrCareCount` 解析 `照料(N/3)`/`Care(N/3)`，`_care_ready()` 在图标 luma+color 命中后必须再读到 `total > 0` 且 `0 < current <= total` 才允许点击；`照料(0/3)`（点击仅弹「请稍后再试。」）不再触发点击，并加 `DAILY_FOREST_CARE_MAX_CLICKS = 3` 有界保护，避免图标常驻导致点击守卫耗尽。
     - 启动「无法连接至版本服务器」弹窗误按 `TOUCH_TO_CLOSE`：`tasks/base/popup.py` 新增 `is_version_server_error()`（仅当 `TOUCH_TO_CLOSE` 模板命中时对标题区 OCR 校验，按截图证据识别中文标题），`handle_touch_to_close()` 在该页拒绝误点；`handle_network_error()` 按 5s 节流点击重试，非登录任务点击后抛 `SessionInterrupted` 交会话恢复，登录流程计数并沿用 3 次重试后重启一次、12 次（120s 窗口）后延期 30 分钟并 `app_stop`；`tasks/base/ui.py:_is_login_startup_state()` 同步纳入该状态。故障单 13:42 SecretShop 恢复失败、13:43 GotoMain、14:12 SecretShop、14:13–14:15 三次 Restart 均由该页触发，修复后不再落入通用弹窗点击守卫。
     - 边界：版本服务器标题 OCR 仅覆盖已有中文实机截图证实的文案（`无法连接至版本服务器`/繁体变体）；其他语言客户端标题文案、以及真实对手存活时消费弹窗取消后的资源条回读仍需实机验证。
+20. 第 2 轮独立红队返修（P0-1 / P1-1 / P1-2 / P2）：
+    - 登录版本服务器重试先于点击守卫延期：`tasks/login/login.py` 新增 `_login_click_would_trip_guard()`，在每次网络重试点击前按 `Device.click_record_check` 同口径预判 12 次同按钮守卫；可能触顶时直接 `_defer_login_network_error()` 执行 30 分钟延期并 `app_stop`，不再发出注定超限的点击；每次应用重启统一清理 `click_record`；`version_error` 增加 10s 重试余温，弹窗瞬断 1 帧不清零 3 次重试重启计数，正向加载/登录进展分支同步清零重试计数，`error_retried` 已消耗或 120s 窗口翻转场景均先延期后守卫；版本服务器延期设置 `max_consecutive=3` 防止无限静默延期，所有 `app_stop` 后 TaskDeferred 标记 `app_stopped`。
+    - Arena 消费弹窗全模态识别与关闭核验：移除会漏检正文且双按钮条带单行 OCR 乱码的 strip 启发式；`_handle_unequipped_hero_popup()` 命中消费词时缓存全弹窗 OCR boxes 并直接交给 blocked 分支处理，禁止丢弃后重扫；`BATTLE_START` 待定重试前统一使用全弹窗 `ARENA_UNEQUIPPED_POPUP_AREA` OCR 检测标题/正文/按钮；取消后（模板或实时 OCR 取消框）短延时截新图确认弹窗消失，最多补点 1 次取消，仍未关闭 Fail-Closed 返回 `failed`；确认关闭后回读实时 `ArenaFlag` 并刷新本地资源条状态，仅旗帜确认为 0 才返回 `exhausted`，非零或未知返回 `failed`。
+    - 延期等待与公告流边界：`module/alas.py` 记录 `TaskDeferred.app_stopped` 标记，在下一次等待周期 `Optimization_WhenTaskQueueEmpty='goto_main'` 时跳过重新拉起已停止的游戏，避免白跑一轮重试；`Login._handle_login_domain_popup_flow()` 遇版本服务器错误立即返回 `network_error` 交由主登录循环统一计数与节流，消除子循环无界点击泄漏。
+    - 回归与安全门禁：`Sanctuary.DAILY_FOREST_CARE_MAX_CLICKS` 调整为 6（容忍网络弹窗吞点，仍远低于 12 次守卫）；`tasks/dungeon/repeat.py` 4 处 `TOUCH_TO_CLOSE` 直点统一改走 `handle_touch_to_close()`；补齐 ndarray 实图路径、取消确认/旗帜回读/补点上限、CARE 丢点与恒定正数预算、单帧瞬断/已消耗重启/窗口翻转、公告流让出、延期后跳过 goto_main 等离线回归测试。待实机验证项：CARE `(N>0)` 实时计数 OCR、Arena 实机取消后弹窗关闭与顶部旗帜刷新、英文客户端版本服务器标题文案与连续重试恢复。
 
 ## 相关文档
 
