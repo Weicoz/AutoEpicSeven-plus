@@ -231,11 +231,6 @@ def detect_swap_target_areas(image, *, similarity: float = 0.85, threshold: int 
     return ready
 
 
-def detect_swap_target_slots(image, *, similarity: float = 0.85, threshold: int = 30) -> list[int]:
-    """Return sorted indices of team slots displaying the blue-yellow swap circle."""
-    return sorted(detect_swap_target_areas(image, similarity=similarity, threshold=threshold).keys())
-
-
 def pick_next_dead_slot(dead_slots: Iterable[int]) -> int | None:
     """Choose the next fallen slot using SWAP_SLOT_PRIORITY (slot 2 strictly before slot 1)."""
     dead_set = set(dead_slots)

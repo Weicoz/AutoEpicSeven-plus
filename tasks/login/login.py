@@ -37,6 +37,7 @@ if __name__ == "__main__":
              "在维护页读取剩余分钟，可能关闭遮挡的公告；识别超时沿用登录流程的 60 分钟估值，不改排期。")
     raise SystemExit(0)
 
+import collections
 from datetime import datetime, timedelta
 
 import module.config.server as server_
@@ -89,6 +90,7 @@ class Login(UI):
     LOGIN_DOMAIN_POPUP_TIMEOUT_SECONDS = 12
     LOGIN_NETWORK_ERROR_LIMIT = 12
     LOGIN_VERSION_SERVER_DEFER_LIMIT = 3
+    LOGIN_NETWORK_RETRY_INTERVAL_SECONDS = 5
     _owns_login_flow = True
     _maintenance_backup = None
 
@@ -103,7 +105,22 @@ class Login(UI):
         if maxlen is not None and len(items) > maxlen:
             items = items[-maxlen:]
         first15 = items[:15]
-        return first15.count(str(button)) >= self.LOGIN_NETWORK_ERROR_LIMIT
+        count = collections.Counter(first15).most_common(2)
+        if count[0][1] >= self.LOGIN_NETWORK_ERROR_LIMIT:
+            if "CHOOSE_OPTION_CONFIRM" in items and "BLESSING_CONFIRM" in items:
+                full_count = collections.Counter(items).most_common(2)
+                if full_count[0][0] == "BLESSING_CONFIRM" and full_count[0][1] < 25:
+                    return False
+            return True
+        return len(count) >= 2 and count[0][1] >= 6 and count[1][1] >= 6
+
+    def _should_defer_login_retry(self, retry_button) -> bool:
+        """Only pre-empt a retry click after its throttle interval has elapsed."""
+        if not self.interval_is_reached(
+            retry_button, interval=self.LOGIN_NETWORK_RETRY_INTERVAL_SECONDS
+        ):
+            return False
+        return self._login_click_would_trip_guard(TOUCH_TO_CLOSE)
 
     def _defer_login_network_error(self, version_error: bool) -> None:
         if version_error:
@@ -371,13 +388,15 @@ class Login(UI):
             # Count only consecutive retries on a visible disconnect. A
             # transient network error can use the same arrow, but is not
             # evidence that this dialog survived any previous retry.
-            if network_login_error or login_error:
-                disconnect_retries = 0
             # The version-server retry arrow can disappear for one frame while
             # the client reconnects. Keep the streak during a short grace
             # window instead of resetting it and losing the restart.
-            elif not retrying_network and (
-                not version_retry_grace.started() or version_retry_grace.reached()
+            if network_login_error or login_error or (
+                not retrying_network
+                and (
+                    not version_retry_grace.started()
+                    or version_retry_grace.reached()
+                )
             ):
                 disconnect_retries = 0
             if not (network_login_error or login_error) and (
@@ -397,7 +416,7 @@ class Login(UI):
                 if not stalled_disconnect:
                     # Never issue a click that would trip the device's 12-click
                     # guard before the bounded login deferral can run.
-                    if self._login_click_would_trip_guard(TOUCH_TO_CLOSE):
+                    if self._should_defer_login_retry(retry_button):
                         logger.warning(
                             f'Login retry click guard budget reached at '
                             f'{network_error_count} retries; defer before clicking'

@@ -16,7 +16,23 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parents[1]
 VENV_DIR = ROOT_DIR / ".venv" / "Scripts"
 TY_TARGETS = ("module/local_api", "scripts/sync_upstream.py", "scripts/verify.py", "aesctl.py", "aes_mcp.py")
-RUFF_TARGETS = (*TY_TARGETS, "tests/webui/test_local_api.py", "tests/webui/test_sync_upstream.py")
+RUFF_TARGETS = (
+    *TY_TARGETS,
+    "scripts/verify_invariants.py",
+    "tests/test_local_properties.py",
+    "tests/webui/test_local_api.py",
+    "tests/webui/test_sync_upstream.py",
+    "tests/core/test_server_region.py",
+    "tests/core/test_daily_speed_optimizations.py",
+    "tests/core/test_stamina_reserve.py",
+    "tests/core/test_run_journal.py",
+    "tests/core/test_fault_journal.py",
+    "tests/core/test_version_server_error.py",
+    "tasks/login/login.py",
+    "tasks/base/stamina_reserve.py",
+    "tasks/base/season_countdown.py",
+    "tasks/automaton_tower/dead_hero_swap.py",
+)
 SENSITIVE_PATHS = ("config/deploy.yaml", "config/backup/local_api.token", "config/e7_global.json")
 SCORING_FILES = ("AGENTS.md", "CLAUDE.md", "scripts/verify.py")
 STAMP_CANDIDATES = (
@@ -176,9 +192,6 @@ def main(argv: list[str] | None = None) -> int:
     _check_deploy_autoupdate(fails, missing)
 
     ruff_targets = list(RUFF_TARGETS)
-    for extra in ("tests/test_local_properties.py", "scripts/verify_invariants.py"):
-        if (ROOT_DIR / extra).is_file():
-            ruff_targets.append(extra)
     for label, tool, targets in (("ty类型检查", "ty", TY_TARGETS), ("ruff静态检查", "ruff", tuple(ruff_targets))):
         if cmd := _tool_path(tool):
             _run_cmd(label, [cmd, "check", *targets], env=env, timeout=60, fails=fails)
@@ -187,14 +200,25 @@ def main(argv: list[str] | None = None) -> int:
             missing.append(tool)
 
     quick_tests = ["tests.webui.test_local_api", "tests.webui.test_sync_upstream"]
-    if (ROOT_DIR / "tests" / "test_local_properties.py").is_file():
-        quick_tests.append("tests.test_local_properties")
+    for module_name in (
+        "tests.test_local_properties",
+        "tests.core.test_server_region",
+        "tests.core.test_stamina_reserve",
+        "tests.core.test_run_journal",
+        "tests.core.test_fault_journal",
+        "tests.core.test_version_server_error",
+        "tests.sanctuary.test_care_counter",
+        "tests.store.test_conquest_store_entry",
+    ):
+        if (ROOT_DIR / f"{module_name.replace('.', '/')}.py").is_file():
+            quick_tests.append(module_name)
     _run_cmd("控制面与同步单测", [py_cmd, "-m", "unittest", *quick_tests], env=env, timeout=120, fails=fails)
     if (ROOT_DIR / "scripts" / "verify_invariants.py").is_file():
         _run_cmd("不变量形式化验证", [py_cmd, str(ROOT_DIR / "scripts" / "verify_invariants.py"), "--strict"], env=env, timeout=60, fails=fails)
 
     if args.tier == "full":
         for label, mod, timeout in (
+            ("日常提速回归单测", "tests.core.test_daily_speed_optimizations", 120),
             ("支线推图单测", "tests.combat.test_story_push", 180),
             ("主线推图单测", "tests.combat.test_episode", 180),
             ("艾莲西亚手册单测", "tests.activity.test_alencia_handbook", 120),

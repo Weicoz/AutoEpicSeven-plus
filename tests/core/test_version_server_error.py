@@ -249,5 +249,32 @@ class VersionServerErrorTests(unittest.TestCase):
         self.assertTrue(runner._deferred_app_stopped)
 
 
+class AuditR1LoginClickGuardRegressionTests(unittest.TestCase):
+    def test_double_key_budget_and_interval_gating_prediction(self) -> None:
+        from collections import deque
+
+        from tasks.base.assets.assets_base_popup import TOUCH_TO_CLOSE
+
+        login = object.__new__(Login)
+        login.device = SimpleNamespace(
+            click_record=deque(
+                ("LOGIN_CONFIRM",) * 6 + ("TOUCH_TO_CLOSE",) * 5, maxlen=30
+            )
+        )
+        self.assertTrue(Login._login_click_would_trip_guard(login, TOUCH_TO_CLOSE))
+
+        login.device = SimpleNamespace(
+            click_record=deque(("TOUCH_TO_CLOSE",) * 11, maxlen=30)
+        )
+        calls: list[tuple[object, object]] = []
+        login.interval_is_reached = lambda button, interval=5: (
+            calls.append((button, interval)) or False
+        )
+        self.assertFalse(Login._should_defer_login_retry(login, TOUCH_TO_CLOSE))
+        self.assertEqual(calls[-1][1], 5)
+        login.interval_is_reached = lambda button, interval=5: True
+        self.assertTrue(Login._should_defer_login_retry(login, TOUCH_TO_CLOSE))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -32,8 +32,11 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections import deque
 from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -1273,6 +1276,436 @@ def verify_open_a2(_rng: random.Random) -> str:
     return "strict boolean flag validation passed"
 
 
+def verify_inv1_redaction_closure(rng: random.Random) -> str:
+    """INV-1: log/fault redaction closure across auth schemes, mixed-slash paths, camel keys, int phone."""
+    from module.local_api import run_journal as rj
+
+    redact_text = next(
+        getattr(rj, name)
+        for name in dir(rj)
+        if name.startswith("redact_") and name.endswith("_text")
+    )
+
+    def check_text(raw: str, secrets: tuple[str, ...]) -> None:
+        out = redact_text(raw)
+        for secret in secrets:
+            if secret and secret in out:
+                raise InvariantFailure(
+                    f"INV-1 counterexample: secret {secret!r} survived redaction of {raw!r}"
+                )
+        if redact_text(out) != out:
+            raise InvariantFailure(
+                f"INV-1 idempotence counterexample: raw={raw!r} out={out!r}"
+            )
+
+    fixed_texts = (
+        ("Authorization: CustomScheme SyntheticAuthValue987654", ("SyntheticAuthValue987654",)),
+        ('"Authorization": "CustomScheme SyntheticQuotedValue123"', ("SyntheticQuotedValue123",)),
+        (r"X:\Users\sample_u\AppData\Local\secret.json", ("sample_u", "secret.json")),
+        ("cookies: session=camel_cookie_1; Path=/", ("camel_cookie_1",)),
+        ("accessToken=SyntheticAccessValue111 playerUid=uid_val_2", ("SyntheticAccessValue111", "uid_val_2")),
+    )
+    for raw, secrets in fixed_texts:
+        check_text(raw, secrets)
+
+    schemes = ("Token", "ApiKey", "CustomScheme", "AWS4-HMAC-SHA256", "OAuth")
+    for index in range(150):
+        token = f"randtoken{rng.randrange(10**9):09d}"
+        scheme = rng.choice(schemes)
+        user = f"usr{rng.randrange(10**7):07d}"
+        fname = f"doc{rng.randrange(10**7):07d}"
+        sep1 = rng.choice(("\\", "/"))
+        sep2 = rng.choice(("\\", "/"))
+        raw = "\n".join(
+            (
+                f"Authorization: {scheme} {token}",
+                f"cookies: sid={token}; Path=/",
+                f"D:{sep1}Users{sep2}{user}{sep2}AppData{sep2}{fname}.json",
+                f"accessToken={token}",
+            )
+        )
+        check_text(raw, (token, user, fname))
+
+    for key, secret in (
+        ("accessToken", "synth_fault_222"),
+        ("playerUid", "uid_camel_2"),
+        ("cookies", "cookie_camel_3"),
+        ("filePath", r"D:\Users\camel_u\file.json"),
+        ("phoneNumber", "phone_camel_4"),
+        ("homeDir", r"D:\Users\camel_u"),
+    ):
+        out = rj._sanitize_fault_value({"nested": {key: secret}})
+        serialized = json.dumps(out, ensure_ascii=False)
+        if secret in serialized or "camel_u" in serialized:
+            raise InvariantFailure(
+                f"INV-1 fault key counterexample: key={key!r} leaked {secret!r} -> {serialized}"
+            )
+    phone = 13812345678
+    sanitized = rj._sanitize_fault_value(
+        {"ocr_number": phone, "gold": 13812345679, "token": "SyntheticFaultValue333"}
+    )
+    if sanitized["ocr_number"] != rj._PHONE_REDACTED:
+        raise InvariantFailure(
+            f"INV-1 integer phone counterexample: ocr_number stayed {sanitized['ocr_number']!r}"
+        )
+    if sanitized["gold"] != 13812345679 or sanitized["token"] == "SyntheticFaultValue333":
+        raise InvariantFailure(f"INV-1 numeric whitelist/key boundary failed: {sanitized!r}")
+    if rj._sanitize_fault_value(sanitized) != sanitized:
+        raise InvariantFailure("INV-1 fault sanitizer is not idempotent")
+
+    adversarial = "\n".join(
+        f"Authorization: CustomScheme token{index:08d} tail" for index in range(1500)
+    )
+    started = time.perf_counter()
+    out = redact_text(adversarial)
+    elapsed = time.perf_counter() - started
+    if "token00000001" in out or elapsed > 1.5:
+        raise InvariantFailure(
+            f"INV-1 linear-time violation: elapsed={elapsed:.3f}s leak={'token00000001' in out}"
+        )
+    return (
+        "checked 5 fixed + 150 random redaction combos, 6 camel/plural fault keys, "
+        "int phone boundary, idempotence, and 1500-line linear timing"
+    )
+
+
+def verify_inv2_fault_reopen(_rng: random.Random) -> str:
+    """INV-2: resolved fault recurrence must reopen to status=open with archived resolution fields."""
+    from module.local_api import run_journal as rj
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        fault_path = Path(tmpdir) / "faults.jsonl"
+        completed_cycles = 0
+        for cycle in range(4):
+            record = rj.record_fault(
+                task="Arena",
+                error_code="GameTooManyClickError",
+                summary="retry guard tripped",
+                log_path=fault_path,
+            )
+            if record is None or record.get("status") != "open":
+                raise InvariantFailure(f"INV-2 new/recurring record did not stay open: {record!r}")
+            expected_occurrences = cycle * 2 + 1
+            if record["occurrences"] != expected_occurrences:
+                raise InvariantFailure(
+                    f"INV-2 non-monotonic occurrences: {record['occurrences']} != {expected_occurrences}"
+                )
+            rows = [
+                json.loads(line)
+                for line in fault_path.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            rows[0].update(
+                {
+                    "status": "resolved",
+                    "resolved_at": "2026-12-23T05:14:31+08:00",
+                    "resolution_commit": "4520c602",
+                    "resolution_summary": "resolved cycle",
+                }
+            )
+            fault_path.write_text(
+                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+                encoding="utf-8",
+            )
+            reopened = rj.record_fault(
+                task="Arena",
+                error_code="GameTooManyClickError",
+                summary="retry guard tripped",
+                log_path=fault_path,
+            )
+            if reopened is None:
+                raise InvariantFailure("INV-2 recurrence returned None")
+            if reopened["status"] == "resolved":
+                raise InvariantFailure(f"INV-2 recurrence stayed resolved: {reopened!r}")
+            if any(
+                key in reopened
+                for key in ("resolved_at", "resolution_commit", "resolution_summary")
+            ):
+                raise InvariantFailure(
+                    f"INV-2 stale resolution fields retained: {sorted(reopened.keys())}"
+                )
+            if reopened["occurrences"] != expected_occurrences + 1:
+                raise InvariantFailure(
+                    f"INV-2 occurrences broke monotonicity: {reopened['occurrences']}"
+                )
+            if not reopened.get("reopened_at"):
+                raise InvariantFailure("INV-2 reopened_at missing")
+            history = reopened.get("resolution_history")
+            if not isinstance(history, list) or len(history) != cycle + 1:
+                raise InvariantFailure(f"INV-2 resolution history lost: {history!r}")
+            completed_cycles += 1
+    return f"checked {completed_cycles} resolve->recurrence cycles with archived history and monotonic occurrences"
+
+
+def verify_inv3_stamina_type_tz(rng: random.Random) -> str:
+    """INV-3: stamina reserve rejects float/inf/bool safely and naive inputs return naive targets."""
+    from tasks.base import stamina_reserve as sr
+
+    now_naive = datetime(2026, 12, 22, 20, 20, 0)
+    now_aware = now_naive.replace(tzinfo=timezone(timedelta(hours=8)))
+    caps = (360, 100, 20.9, float("inf"), True, 0)
+    currents = (300, 300.9, float("inf"), None, True, -1, 360)
+    costs = (20, 20.9, float("inf"), True, -1, None)
+    extras = (0, 20.9, float("inf"), True, -1)
+    checked = 0
+    for cap in caps:
+        cfg = SimpleNamespace(
+            modified={
+                sr.STAMINA_RESERVE_ENABLE_PATH: True,
+                sr.STAMINA_CAP_PATH: cap,
+            }
+        )
+        for current in currents:
+            for cost in costs:
+                for extra in extras:
+                    try:
+                        decision = sr.evaluate_stamina_spend(
+                            current, cost, cfg, now_naive, extra_reserve=extra
+                        )
+                    except (OverflowError, TypeError, ValueError) as exc:
+                        raise InvariantFailure(
+                            f"INV-3 counterexample raised {type(exc).__name__}: "
+                            f"cap={cap!r} current={current!r} cost={cost!r} extra={extra!r}"
+                        ) from exc
+                    parsed_current = sr._nonnegative_int(current)
+                    parsed_cost = sr._nonnegative_int(cost)
+                    parsed_extra = sr._nonnegative_int(0 if extra is None else extra)
+                    if any(
+                        v is None for v in (parsed_current, parsed_cost, parsed_extra)
+                    ) and decision.allowed:
+                        raise InvariantFailure(
+                            f"INV-3 fail-closed violation: cap={cap!r} current={current!r} "
+                            f"cost={cost!r} extra={extra!r} allowed"
+                        )
+                    if decision.allowed:
+                        if decision.current - decision.cost < decision.required:
+                            raise InvariantFailure(
+                                f"INV-3 allowed breached required: {decision!r}"
+                            )
+                        if decision.remaining != decision.current - decision.cost:
+                            raise InvariantFailure(f"INV-3 remaining mismatch: {decision!r}")
+                    checked += 1
+
+    # Float 20.9 must never truncate to 20 and pass.
+    if sr.evaluate_stamina_spend(300, 20.9, None, now_naive).allowed:
+        raise InvariantFailure("INV-3 counterexample: cost=20.9 truncated and allowed")
+    if sr._normalize_cap(float("inf")) != sr.DEFAULT_STAMINA_CAP:
+        raise InvariantFailure("INV-3 counterexample: cap=inf did not fall back safely")
+
+    # Naive observed_at with now=None must return a naive datetime for scheduler comparison.
+    target = sr.next_stamina_spendable_time(
+        360,
+        20,
+        None,
+        now=None,
+        observed_at=datetime(2026, 12, 22, 20, 0, 0),
+        capacity=360,
+    )
+    if target is None or target.tzinfo is not None:
+        raise InvariantFailure(
+            f"INV-3 counterexample: now=None + naive observed_at returned {target!r}"
+        )
+    if not sr.evaluate_stamina_spend(360, 20, None, target).allowed:
+        raise InvariantFailure("INV-3 deferred target is not actually spendable")
+
+    for _ in range(40):
+        now = rng.choice((None, now_naive, now_aware))
+        observed = rng.choice((None, now_naive, now_aware))
+        current = rng.choice((280, 300, 360))
+        cost = rng.choice((20, 40))
+        moment = sr.next_stamina_spendable_time(
+            current,
+            cost,
+            None,
+            now=now,
+            observed_at=observed,
+            capacity=360,
+            horizon_hours=8,
+        )
+        if moment is not None:
+            expected_naive = (now is None or now.tzinfo is None) and (
+                observed is None or observed.tzinfo is None
+            )
+            if (moment.tzinfo is None) != expected_naive:
+                raise InvariantFailure(
+                    f"INV-3 timezone mismatch: now={now!r} observed={observed!r} -> {moment!r}"
+                )
+            checked += 1
+    return f"checked {checked} bounded stamina reserve type/tz cases (no OverflowError/TypeError)"
+
+
+def verify_inv4_login_guard_equivalence(rng: random.Random) -> str:
+    """INV-4: login click-guard prediction equals Device.click_record_check and waits for interval."""
+    import module.device.device as device_mod
+    from module.exception import GameTooManyClickError
+    from tasks.base.assets.assets_base_popup import TOUCH_TO_CLOSE
+    from tasks.login.login import Login
+
+    labels = (
+        "TOUCH_TO_CLOSE",
+        "LOGIN_CONFIRM",
+        "NETWORK_ERROR_DISCONNECT",
+        "NETWORK_ERROR_ABNORMAL",
+        "CHOOSE_OPTION_CONFIRM",
+        "BLESSING_CONFIRM",
+        "BACK",
+    )
+
+    def predict(sequence: tuple[str, ...], button: str) -> bool:
+        login = object.__new__(Login)
+        login.device = SimpleNamespace(click_record=deque(sequence, maxlen=30))
+        return bool(Login._login_click_would_trip_guard(login, button))
+
+    def actual(sequence: tuple[str, ...], button: str) -> bool:
+        device = object.__new__(device_mod.Device)
+        device.click_record = deque(sequence, maxlen=30)
+        device_mod.Device.click_record_add(device, button)
+        try:
+            device_mod.Device.click_record_check(device)
+            return False
+        except GameTooManyClickError:
+            return True
+
+    cases: list[tuple[tuple[str, ...], str]] = [
+        ((), TOUCH_TO_CLOSE),
+        (("TOUCH_TO_CLOSE",) * 10, "TOUCH_TO_CLOSE"),
+        (("TOUCH_TO_CLOSE",) * 11, "TOUCH_TO_CLOSE"),
+        (("LOGIN_CONFIRM",) * 6 + ("TOUCH_TO_CLOSE",) * 5, "TOUCH_TO_CLOSE"),
+        (("LOGIN_CONFIRM",) * 6 + ("TOUCH_TO_CLOSE",) * 6, "BACK"),
+        (("CHOOSE_OPTION_CONFIRM",) + ("BLESSING_CONFIRM",) * 12, "BLESSING_CONFIRM"),
+    ]
+    for _ in range(150):
+        length = rng.randint(0, 30)
+        mode = rng.randrange(3)
+        if mode == 0:
+            sequence = (rng.choice(labels),) * length
+        elif mode == 1:
+            first, second = rng.sample(labels, 2)
+            sequence = tuple(first if idx % 2 == 0 else second for idx in range(length))
+        else:
+            sequence = tuple(rng.choice(labels) for _ in range(length))
+        cases.append((sequence, rng.choice(labels)))
+
+    with (
+        patch.object(device_mod, "show_function_call", lambda: None),
+        patch.object(device_mod, "logger", SimpleNamespace(warning=lambda *a, **k: None)),
+    ):
+        for sequence, button in cases:
+            predicted = predict(sequence, button)
+            observed = actual(sequence, button)
+            if predicted != observed:
+                raise InvariantFailure(
+                    f"INV-4 counterexample: seq={sequence!r} button={button!r} "
+                    f"predict={predicted} actual={observed}"
+                )
+
+    login = object.__new__(Login)
+    login.device = SimpleNamespace(
+        click_record=deque(("TOUCH_TO_CLOSE",) * 11, maxlen=30)
+    )
+    login.interval_is_reached = lambda button, interval=5: False
+    if Login._should_defer_login_retry(login, TOUCH_TO_CLOSE):
+        raise InvariantFailure(
+            "INV-4 counterexample: pre-deferred before retry interval elapsed"
+        )
+    login.interval_is_reached = lambda button, interval=5: True
+    if not Login._should_defer_login_retry(login, TOUCH_TO_CLOSE):
+        raise InvariantFailure(
+            "INV-4 counterexample: failed to pre-defer when 12th click was due"
+        )
+    return (
+        f"checked {len(cases)} click-record sequences (single/double-key alternation) "
+        "for exact predictor equivalence + interval gating"
+    )
+
+
+def verify_inv5_season_fail_closed(rng: random.Random) -> str:
+    """INV-5: season countdown rejects negatives/dates and malformed server_update never raises."""
+    from tasks.base import season_countdown as season
+
+    base = datetime(2026, 12, 23, 10, 0, 0)
+    bad_updates: tuple[Any, ...] = (
+        None,
+        "",
+        "invalid_time",
+        "25:00",
+        "12:60",
+        "02:00,bad",
+        "02:00:00",
+        123,
+    )
+    good_updates = ("02:00", "18:00", "11:00", "02:00,18:00", "03:00")
+
+    for text in (
+        "-5天",
+        "剩余-5天",
+        "−3小时",
+        "2026年12月23日",
+        "2026-12-23",
+        "12月23日",
+        "剩余0天",
+        "剩余61天",
+        "剩余999天",
+    ):
+        if season.parse_season_remaining(text) is not None:
+            raise InvariantFailure(
+                f"INV-5 counterexample: parse_season_remaining({text!r}) returned non-None"
+            )
+
+    checked = 0
+    for _ in range(120):
+        now = base + timedelta(seconds=rng.randint(-86400 * 30, 86400 * 30))
+        if rng.random() < 0.25:
+            now = now.replace(tzinfo=timezone.utc)
+        if rng.random() < 0.25:
+            now = now.replace(tzinfo=timezone(timedelta(hours=8)))
+        update = rng.choice(good_updates + bad_updates)
+        try:
+            boundary = season._next_server_boundary_after(now, update)
+            if not (now < boundary <= now + timedelta(days=1)):
+                raise InvariantFailure(
+                    f"INV-5 boundary out of (now, now+1d]: now={now!r} update={update!r} -> {boundary!r}"
+                )
+            if boundary.tzinfo != now.tzinfo:
+                raise InvariantFailure(
+                    f"INV-5 tz mismatch: now={now!r} update={update!r} -> {boundary!r}"
+                )
+            mode = rng.randrange(4)
+            if mode == 0:
+                days = rng.randint(1, 60)
+                text = f"剩余{days}天"
+            elif mode == 1:
+                hours = rng.randint(1, 20)
+                text = f"剩余{hours}小时"
+            elif mode == 2:
+                text = f"剩余{rng.randint(1, 59)}分钟"
+            else:
+                text = f"-{rng.randint(1, 30)}天"
+            parsed = season.parse_season_remaining(text)
+            if text.startswith("-") and parsed is not None:
+                raise InvariantFailure(f"INV-5 negative text accepted: {text!r}")
+            reset = season.compute_next_season_reset(
+                parsed, update, now=now, buffer_minutes=10
+            )
+            if not (now < reset <= now + timedelta(days=61)):
+                raise InvariantFailure(
+                    f"INV-5 reset out of (now, now+61d]: text={text!r} update={update!r} "
+                    f"now={now!r} -> {reset!r}"
+                )
+        except InvariantFailure:
+            raise
+        except Exception as exc:
+            raise InvariantFailure(
+                f"INV-5 counterexample raised {type(exc).__name__}: {exc} "
+                f"(update={update!r}, now={now!r})"
+            ) from exc
+        checked += 1
+    return (
+        f"checked 9 invalid-countdown texts + {checked} random countdown/update pairs "
+        "(fail-closed, no exception, reset within (now, now+61d])"
+    )
+
+
 CHECKS: list[tuple[str, Callable[[random.Random], str]]] = [
     ("I-R1", verify_i_r1),
     ("I-R2", verify_i_r2),
@@ -1290,6 +1723,11 @@ CHECKS: list[tuple[str, Callable[[random.Random], str]]] = [
     ("I-A6", verify_i_a6),
     ("I-M1", verify_i_m1),
     ("I-M2", verify_i_m2),
+    ("INV-1", verify_inv1_redaction_closure),
+    ("INV-2", verify_inv2_fault_reopen),
+    ("INV-3", verify_inv3_stamina_type_tz),
+    ("INV-4", verify_inv4_login_guard_equivalence),
+    ("INV-5", verify_inv5_season_fail_closed),
 ]
 
 STRICT_ADVISORY_CHECKS: list[tuple[str, Callable[[random.Random], str]]] = [

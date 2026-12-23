@@ -29,6 +29,7 @@ REQUIRED_FAULT_KEYS = frozenset(
         "first_seen",
         "last_seen",
         "occurrences",
+        "status",
         "task",
         "error_code",
         "summary",
@@ -332,3 +333,65 @@ class AlasFaultHookTests(unittest.TestCase):
         self.assertEqual(runs[1]["error_code"], "TaskDeferred")
         self.assertEqual(len(faults), 1)
         self.assertEqual(faults[0]["error_code"], "TaskDeferred")
+
+
+class AuditR1FaultReopenTests(unittest.TestCase):
+    def test_resolved_fault_reopens_as_open_and_archives_resolution_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fault_path = Path(tmpdir) / "faults.jsonl"
+            first = record_fault(
+                task="Arena",
+                error_code="GameTooManyClickError",
+                summary="entry retry guard tripped",
+                log_path=fault_path,
+            )
+            self.assertIsNotNone(first)
+            assert first is not None
+            self.assertEqual(first["status"], "open")
+
+            rows = [
+                json.loads(line)
+                for line in fault_path.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            rows[0].update(
+                {
+                    "status": "resolved",
+                    "resolved_at": "2026-12-23T05:14:31+08:00",
+                    "resolution_commit": "4520c602",
+                    "resolution_summary": "fixed retry guard",
+                }
+            )
+            fault_path.write_text(
+                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+                encoding="utf-8",
+            )
+
+            reopened = record_fault(
+                task="Arena",
+                error_code="GameTooManyClickError",
+                summary="entry retry guard tripped",
+                log_path=fault_path,
+            )
+            self.assertIsNotNone(reopened)
+            assert reopened is not None
+            self.assertEqual(reopened["occurrences"], 2)
+            self.assertEqual(reopened["status"], "open")
+            self.assertEqual(reopened.get("reopened_at"), reopened["last_seen"])
+            self.assertNotIn("resolved_at", reopened)
+            self.assertNotIn("resolution_commit", reopened)
+            self.assertNotIn("resolution_summary", reopened)
+            self.assertEqual(
+                reopened["resolution_history"][-1]["resolution_commit"], "4520c602"
+            )
+
+            again = record_fault(
+                task="Arena",
+                error_code="GameTooManyClickError",
+                summary="entry retry guard tripped",
+                log_path=fault_path,
+            )
+            self.assertIsNotNone(again)
+            assert again is not None
+            self.assertEqual(again["occurrences"], 3)
+            self.assertEqual(again["status"], "open")

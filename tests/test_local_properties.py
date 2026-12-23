@@ -24,12 +24,14 @@ import tempfile
 import threading
 import time
 import unittest
+from collections import deque
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, TypeVar
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from deploy.Windows import atomic as atomic_mod
 from module.local_api.client import LocalApiClient, LocalApiError
@@ -1756,6 +1758,681 @@ class LocalApiSecurityAndMcpPropertyTests(unittest.TestCase):
         self.assertEqual(len(replies), 2)
         self.assertEqual(replies[0]["error"]["code"], -32700)
         self.assertEqual(replies[1], {"jsonrpc": "2.0", "id": 9, "result": {}})
+
+
+class AuditR1ContractPropertyTests(unittest.TestCase):
+    """Seeded >=200-trial properties for the AES-01..AES-06 audit fixes."""
+
+    def test_aes01_fault_reopen_sequence_property_and_minimal_regression(self) -> None:
+        from module.local_api import run_journal
+
+        def gen(rng: random.Random) -> tuple[str, str, str, tuple[str, ...]]:
+            task = rng.choice(("Arena", "Combat", "DataUpdate", "SanctuaryDaily"))
+            error_code = rng.choice(("TaskFailed", "GameStuckError", "ScriptError"))
+            summary = rng.choice(("entry failed", "timeout", "resource observation incomplete"))
+            events = tuple(rng.choice(("recur", "resolve")) for _ in range(rng.randint(1, 6)))
+            return task, error_code, summary, events
+
+        def prop(sample: tuple[str, str, str, tuple[str, ...]]) -> None:
+            task, error_code, summary, events = sample
+            fault_path.unlink(missing_ok=True)
+            expected_occurrences = 0
+            resolved = False
+            for event in events:
+                if event == "resolve" and fault_path.is_file():
+                    rows = [
+                        json.loads(line)
+                        for line in fault_path.read_text(encoding="utf-8").splitlines()
+                        if line.strip()
+                    ]
+                    if rows:
+                        rows[0].update(
+                            {
+                                "status": "resolved",
+                                "resolved_at": "2026-12-23T05:14:31+08:00",
+                                "resolution_commit": "abc1234",
+                                "resolution_summary": "fixed",
+                            }
+                        )
+                        fault_path.write_text(
+                            "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+                            encoding="utf-8",
+                        )
+                        resolved = True
+                    continue
+                record = run_journal.record_fault(
+                    task=task,
+                    error_code=error_code,
+                    summary=summary,
+                    log_path=fault_path,
+                )
+                self.assertIsNotNone(record)
+                assert record is not None
+                expected_occurrences += 1
+                self.assertEqual(record["occurrences"], expected_occurrences)
+                self.assertEqual(record["status"], "open")
+                if resolved:
+                    self.assertEqual(record.get("reopened_at"), record["last_seen"])
+                    self.assertNotIn("resolved_at", record)
+                    self.assertNotIn("resolution_commit", record)
+                    self.assertNotIn("resolution_summary", record)
+                    history = record.get("resolution_history")
+                    self.assertTrue(history)
+                    self.assertEqual(history[-1]["resolution_commit"], "abc1234")
+                    resolved = False
+
+        edge = (
+            ("Arena", "TaskFailed", "entry failed", ("recur",)),
+            ("Arena", "TaskFailed", "entry failed", ("recur", "resolve", "recur")),
+            (
+                "Arena",
+                "TaskFailed",
+                "entry failed",
+                ("recur", "resolve", "recur", "resolve", "recur"),
+            ),
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fault_path = Path(tmpdir) / "faults.jsonl"
+            for_all(gen, prop, trials=200, seed=20261231, edge_cases=edge, name="aes01-fault-reopen")
+
+    def test_aes02_redaction_closure_property_and_linear_time(self) -> None:
+        from module.local_api import run_journal
+
+        redact_text = next(
+            getattr(run_journal, name)
+            for name in dir(run_journal)
+            if name.startswith("redact_") and name.endswith("_text")
+        )
+
+        def gen(rng: random.Random) -> tuple[str, tuple[str, ...], dict[str, Any], tuple[str, ...], int]:
+            token = f"tok{rng.randrange(10**9):09d}"
+            scheme = rng.choice(
+                ("Token", "ApiKey", "CustomScheme", "AWS4-HMAC-SHA256", "OAuth")
+            )
+            user = f"user{rng.randrange(10**7):07d}"
+            fname = f"secret{rng.randrange(10**7):07d}"
+            sep1 = rng.choice(("\\", "/", "\\\\/", "\\/"))
+            sep2 = rng.choice(("\\", "/", "\\/", "/\\"))
+            sep3 = rng.choice(("\\", "/"))
+            drive = rng.choice("CDEFX")
+            path = f"{drive}:{sep1}Users{sep2}{user}{sep3}AppData{sep3}Local{sep3}{fname}.json"
+            text_key = rng.choice(("accessToken", "refreshToken", "clientSecret", "password", "api_key"))
+            payload_key = rng.choice(
+                (
+                    "accessToken",
+                    "playerUid",
+                    "cookies",
+                    "filePath",
+                    "phoneNumber",
+                    "homeDir",
+                    "refreshToken",
+                )
+            )
+            camel_secret = f"val{rng.randrange(10**8):08d}"
+            phone = rng.randint(13_000_000_000, 19_999_999_999)
+            safe_phone = rng.choice((13_000_000_000, 19_999_999_999))
+            pieces = [
+                f"Authorization: {scheme} {token}",
+                f'{{"Authorization": "{scheme} {token}"}}',
+                f"path={path}",
+                f"{text_key}={camel_secret}",
+                f"cookies: session={camel_secret}; Path=/",
+            ]
+            chosen = [rng.choice(pieces) for _ in range(rng.randint(1, 5))]
+            text = "\n".join(chosen)
+            secrets = tuple(
+                secret for secret in (token, user, fname, camel_secret) if secret in text
+            )
+            payload: dict[str, Any] = {
+                payload_key: camel_secret,
+                "ocr_number": phone,
+                "gold": safe_phone,
+                "nested": {"accessToken": token},
+            }
+            return text, secrets, payload, (camel_secret, token), phone
+
+        def prop(sample: tuple[str, tuple[str, ...], dict[str, Any], tuple[str, ...], int]) -> None:
+            text, secrets, payload, payload_secrets, phone = sample
+            redacted = redact_text(text)
+            for secret in secrets:
+                self.assertNotIn(secret, redacted)
+            self.assertEqual(redact_text(redacted), redacted)
+            sanitized = run_journal._sanitize_fault_value(payload)
+            serialized = json.dumps(sanitized, ensure_ascii=False)
+            for secret in payload_secrets:
+                self.assertNotIn(secret, serialized)
+            self.assertNotIn(str(phone), serialized)
+            self.assertEqual(sanitized["ocr_number"], run_journal._PHONE_REDACTED)
+            self.assertEqual(sanitized["gold"], payload["gold"])
+            self.assertEqual(run_journal._sanitize_fault_value(sanitized), sanitized)
+
+        edge = (
+            (
+                "Authorization: " + "SyntheticAuthToken789",
+                ("SyntheticAuthToken789",),
+                {"accessToken": "SyntheticCamelToken789", "ocr_number": 13812345678, "gold": 13812345679},
+                ("SyntheticCamelToken789",),
+                13812345678,
+            ),
+            (
+                "C:\\Users/sample_u/AppData/Local/secret.json",
+                ("sample_u", "secret"),
+                {"filePath": "D:/Users/sample_u/x", "ocr_number": 13812345678, "gold": 1},
+                ("sample_u",),
+                13812345678,
+            ),
+            (
+                "cookies=abc123",
+                ("abc123",),
+                {"playerUid": "uid12345", "cookies": "abc123", "ocr_number": 13812345678, "gold": 2},
+                ("uid12345", "abc123"),
+                13812345678,
+            ),
+        )
+        for_all(
+            gen,
+            prop,
+            trials=200,
+            seed=20261232,
+            edge_cases=edge,
+            shrinker=lambda _x: iter(()),
+            name="aes02-redaction-closure",
+        )
+
+        # Linear-time hygiene on repeated auth headers (no catastrophic backtracking).
+        adversarial = "\n".join(
+            f"Authorization: CustomScheme token{i:08d} trailing words" for i in range(2000)
+        )
+        started = time.perf_counter()
+        output = redact_text(adversarial)
+        elapsed = time.perf_counter() - started
+        self.assertNotIn("token00000001", output)
+        self.assertLess(elapsed, 1.5, f"redaction took {elapsed:.3f}s")
+
+    def test_aes03_login_click_guard_predictor_equivalence_property(self) -> None:
+        import module.device.device as device_mod
+        from module.exception import GameTooManyClickError
+        from tasks.login.login import Login
+
+        labels = (
+            "TOUCH_TO_CLOSE",
+            "LOGIN_CONFIRM",
+            "NETWORK_ERROR_DISCONNECT",
+            "NETWORK_ERROR_ABNORMAL",
+            "CHOOSE_OPTION_CONFIRM",
+            "BLESSING_CONFIRM",
+            "BACK",
+        )
+
+        def gen(rng: random.Random) -> tuple[tuple[str, ...], str]:
+            mode = rng.randrange(3)
+            length = rng.randint(0, 30)
+            if mode == 0:
+                sequence = tuple(rng.choice(labels) for _ in range(1)) * length
+            elif mode == 1:
+                first, second = rng.sample(labels, 2)
+                sequence = tuple(first if index % 2 == 0 else second for index in range(length))
+            else:
+                sequence = tuple(rng.choice(labels) for _ in range(length))
+            return sequence, rng.choice(labels)
+
+        def predict(sequence: tuple[str, ...], button: str) -> bool:
+            login = object.__new__(Login)
+            login.device = SimpleNamespace(click_record=deque(sequence, maxlen=30))
+            return bool(Login._login_click_would_trip_guard(login, button))
+
+        def actual(sequence: tuple[str, ...], button: str) -> bool:
+            device = object.__new__(device_mod.Device)
+            device.click_record = deque(sequence, maxlen=30)
+            device_mod.Device.click_record_add(device, button)
+            try:
+                device_mod.Device.click_record_check(device)
+                return False
+            except GameTooManyClickError:
+                return True
+
+        def prop(sample: tuple[tuple[str, ...], str]) -> None:
+            sequence, button = sample
+            self.assertEqual(predict(sequence, button), actual(sequence, button), msg=repr(sample))
+
+        edge = (
+            ((), "TOUCH_TO_CLOSE"),
+            (("TOUCH_TO_CLOSE",) * 10, "TOUCH_TO_CLOSE"),
+            (("TOUCH_TO_CLOSE",) * 11, "TOUCH_TO_CLOSE"),
+            (("LOGIN_CONFIRM",) * 6 + ("TOUCH_TO_CLOSE",) * 5, "TOUCH_TO_CLOSE"),
+            (("LOGIN_CONFIRM",) * 6 + ("TOUCH_TO_CLOSE",) * 5, "LOGIN_CONFIRM"),
+            (("LOGIN_CONFIRM",) * 6 + ("TOUCH_TO_CLOSE",) * 6, "BACK"),
+            (("CHOOSE_OPTION_CONFIRM",) + ("BLESSING_CONFIRM",) * 12, "BLESSING_CONFIRM"),
+        )
+        with (
+            patch.object(device_mod, "show_function_call", lambda: None),
+            patch.object(device_mod, "logger", Mock()),
+        ):
+            for_all(
+                gen,
+                prop,
+                trials=200,
+                seed=20261233,
+                edge_cases=edge,
+                shrinker=lambda _x: iter(()),
+                name="aes03-login-click-guard-equivalence",
+            )
+
+    def test_aes03_login_retry_interval_gating_regression(self) -> None:
+        from tasks.base.assets.assets_base_popup import TOUCH_TO_CLOSE
+        from tasks.login.login import Login
+
+        login = object.__new__(Login)
+        login.device = SimpleNamespace(
+            click_record=deque(["TOUCH_TO_CLOSE"] * 11, maxlen=30)
+        )
+        calls: list[tuple[Any, Any]] = []
+        login.interval_is_reached = lambda button, interval=5: (
+            calls.append((button, interval)) or False
+        )
+        self.assertFalse(Login._should_defer_login_retry(login, TOUCH_TO_CLOSE))
+        self.assertEqual(calls[-1][1], 5)
+        login.interval_is_reached = lambda button, interval=5: True
+        self.assertTrue(Login._should_defer_login_retry(login, TOUCH_TO_CLOSE))
+
+    def test_aes04_stamina_reserve_type_tz_property_and_minimal_regression(self) -> None:
+        import tasks.base.stamina_reserve as stamina
+
+        base = datetime(2026, 12, 22, 20, 20, 0)
+        cap_choices: tuple[Any, ...] = (
+            360,
+            100,
+            400,
+            0,
+            -1,
+            True,
+            False,
+            20.9,
+            360.0,
+            float("inf"),
+            float("-inf"),
+            float("nan"),
+            "360",
+            "360.0",
+            "bad",
+            None,
+        )
+        current_choices: tuple[Any, ...] = (
+            0,
+            1,
+            50,
+            92,
+            280,
+            300,
+            360,
+            400,
+            300.9,
+            float("inf"),
+            float("nan"),
+            True,
+            False,
+            -1,
+            None,
+            "300",
+            "bad",
+        )
+        cost_choices: tuple[Any, ...] = (
+            0,
+            1,
+            20,
+            20.9,
+            0.0,
+            float("inf"),
+            float("nan"),
+            True,
+            False,
+            -1,
+            None,
+            "20",
+            "bad",
+        )
+        extra_choices: tuple[Any, ...] = (
+            0,
+            3,
+            20,
+            20.9,
+            float("inf"),
+            True,
+            False,
+            -1,
+            None,
+            "20",
+        )
+
+        def build(kind: int, offset_seconds: int) -> datetime | None:
+            if kind == 0:
+                return None
+            value = base + timedelta(seconds=offset_seconds)
+            if kind == 2:
+                return value.replace(tzinfo=timezone(timedelta(hours=8)))
+            if kind == 3:
+                return value.replace(tzinfo=timezone.utc)
+            return value
+
+        def gen(rng: random.Random) -> tuple[int, int, Any, Any, Any, Any, int, int]:
+            now_kind = rng.choice((1, 1, 0, 2, 3))
+            obs_kind = rng.choice((1, 1, 0, 2, 3))
+            return (
+                now_kind,
+                rng.randint(-172800, 172800),
+                rng.choice(cap_choices),
+                rng.choice(current_choices),
+                rng.choice(cost_choices),
+                rng.choice(extra_choices),
+                obs_kind,
+                rng.randint(-172800, 172800),
+            )
+
+        def prop(sample: tuple[int, int, Any, Any, Any, Any, int, int]) -> None:
+            now_kind, now_offset, cap, current, cost, extra, obs_kind, obs_offset = sample
+            now = build(now_kind, now_offset)
+            observed_at = build(obs_kind, obs_offset)
+            cfg = SimpleNamespace(
+                modified={
+                    stamina.STAMINA_RESERVE_ENABLE_PATH: True,
+                    stamina.STAMINA_CAP_PATH: cap,
+                }
+            )
+            try:
+                floor = stamina.compute_stamina_reserve_floor(now, cap=cap, enabled=True)
+                self.assertGreaterEqual(floor, 0)
+                self.assertLessEqual(floor, stamina._normalize_cap(cap))
+                decision = stamina.evaluate_stamina_spend(
+                    current, cost, cfg, now, extra_reserve=extra
+                )
+                target = stamina.next_stamina_spendable_time(
+                    current,
+                    cost,
+                    cfg,
+                    now=now,
+                    extra_reserve=extra,
+                    observed_at=observed_at,
+                    capacity=cap,
+                    horizon_hours=8,
+                )
+            except (OverflowError, TypeError, ValueError) as exc:
+                self.fail(f"stamina reserve raised {type(exc).__name__}: {exc} on {sample!r}")
+            parsed_current = stamina._nonnegative_int(current)
+            parsed_cost = stamina._nonnegative_int(cost)
+            parsed_extra = stamina._nonnegative_int(0 if extra is None else extra)
+            if (
+                parsed_current is None
+                or parsed_cost is None
+                or parsed_extra is None
+            ):
+                self.assertFalse(decision.allowed, msg=f"invalid input allowed: {sample!r}")
+            self.assertEqual(decision.floor, floor)
+            if decision.allowed:
+                self.assertEqual(decision.remaining, decision.current - decision.cost)
+                self.assertGreaterEqual(decision.current - decision.cost, decision.required)
+                self.assertGreaterEqual(decision.required, decision.floor)
+                self.assertGreaterEqual(decision.required, parsed_extra)
+                assert parsed_current is not None and parsed_cost is not None
+                more = stamina.evaluate_stamina_spend(
+                    parsed_current + 1, cost, cfg, now, extra_reserve=extra
+                )
+                self.assertTrue(more.allowed, msg=f"non-monotonic current on {sample!r}")
+                if parsed_cost > 0:
+                    less = stamina.evaluate_stamina_spend(
+                        current, parsed_cost - 1, cfg, now, extra_reserve=extra
+                    )
+                    self.assertTrue(less.allowed, msg=f"non-monotonic cost on {sample!r}")
+            if target is not None:
+                self.assertIsInstance(target, datetime)
+                input_naive = (now is None or now.tzinfo is None) and (
+                    observed_at is None or observed_at.tzinfo is None
+                )
+                self.assertEqual(target.tzinfo is None, input_naive, msg=repr(sample))
+                if (
+                    now is not None
+                    and parsed_current is not None
+                    and parsed_cost is not None
+                    and parsed_extra is not None
+                ):
+                    moment = stamina._to_shanghai(target)
+                    base_now = stamina._to_shanghai(now)
+                    self.assertGreaterEqual(moment, base_now)
+                    anchor = (
+                        stamina._to_shanghai(observed_at)
+                        if observed_at is not None
+                        else base_now
+                    )
+                    elapsed = max(0.0, (moment - anchor).total_seconds())
+                    _, cfg_cap = stamina.stamina_reserve_settings(cfg)
+                    capacity_parsed = stamina._nonnegative_int(cap)
+                    predict_cap = stamina._normalize_cap(
+                        capacity_parsed if capacity_parsed else cfg_cap
+                    )
+                    predicted = stamina._predict_stamina(
+                        parsed_current,
+                        predict_cap,
+                        stamina.STAMINA_REGEN_MINUTES,
+                        elapsed,
+                    )
+                    at_target = stamina.evaluate_stamina_spend(
+                        predicted,
+                        parsed_cost,
+                        cfg,
+                        moment,
+                        extra_reserve=parsed_extra,
+                    )
+                    self.assertTrue(at_target.allowed, msg=f"target not allowed on {sample!r}")
+
+        edge = (
+            (1, 0, 360, 300, 20.9, 0, 0, 0),
+            (1, 0, float("inf"), 300, 20, 0, 0, 0),
+            (1, 0, 360, 300, float("inf"), 0, 0, 0),
+            (1, 0, 360, True, 20, 0, 0, 0),
+            (0, 0, 360, 360, 20, 0, 1, 0),
+            (0, 0, 360, 280, 20, 0, 1, 0),
+            (2, 0, 360, 280, 20, 0, 1, 0),
+        )
+        for_all(
+            gen,
+            prop,
+            trials=200,
+            seed=20261234,
+            edge_cases=edge,
+            shrinker=lambda _x: iter(()),
+            name="aes04-stamina-reserve-type-tz",
+        )
+
+    def test_aes05_season_countdown_fail_closed_property(self) -> None:
+        import tasks.base.season_countdown as season
+
+        base = datetime(2026, 12, 23, 10, 0, 0)
+        valid_updates = ("02:00", "18:00", "11:00", "02:00,18:00", "03:00")
+        invalid_updates: tuple[Any, ...] = (
+            None,
+            "",
+            " ",
+            "invalid_time",
+            "25:00",
+            "12:60",
+            "02:00,bad",
+            "99:99",
+            "02:00:00",
+            123,
+        )
+
+        def gen(rng: random.Random) -> tuple[str, str, str, int, int, Any]:
+            category = rng.choice(("valid", "neg", "date", "zero_large", "noise"))
+            if category == "valid":
+                days = rng.randint(0, 60)
+                hours = rng.randint(0, 23) if days < 60 else 0
+                minutes = rng.randint(0, 59)
+                if days == 0 and hours == 0 and minutes == 0:
+                    minutes = 5
+                if days > 0:
+                    text = f"剩余{days}天" if rng.random() < 0.5 else f"剩余{days}天{hours}小时"
+                elif hours > 0:
+                    text = f"剩余{hours}小时" if rng.random() < 0.5 else f"剩余{hours}小时{minutes}分钟"
+                else:
+                    text = f"剩余{minutes}分钟"
+            elif category == "neg":
+                amount = rng.randint(1, 20)
+                text = rng.choice(
+                    (f"-{amount}天", f"剩余-{amount}天", f"−{amount}小时", f"剩余－{amount}分钟")
+                )
+            elif category == "date":
+                month = rng.randint(1, 12)
+                day = rng.randint(1, 28)
+                text = rng.choice(
+                    (
+                        f"2026年{month}月{day}日",
+                        f"2026-{month:02d}-{day:02d}",
+                        f"{month}月{day}日",
+                        "2026年",
+                    )
+                )
+            elif category == "zero_large":
+                text = rng.choice(("剩余0天", "剩余0小时", "剩余61天", "剩余999天", "abc"))
+            else:
+                text = rng.choice(("没有排名", "章节 12", "剩余", "No season data"))
+            now_offset = rng.randint(-86400 * 30, 86400 * 30)
+            now_kind = rng.choice((1, 1, 2, 3))
+            update = (
+                rng.choice(valid_updates)
+                if rng.random() < 0.5
+                else rng.choice(invalid_updates)
+            )
+            return category, text, update, now_kind, now_offset, update
+
+        def prop(sample: tuple[str, str, str, int, int, Any]) -> None:
+            category, text, _update_label, now_kind, now_offset, update = sample
+            now = base + timedelta(seconds=now_offset)
+            if now_kind == 2:
+                now = now.replace(tzinfo=timezone(timedelta(hours=8)))
+            elif now_kind == 3:
+                now = now.replace(tzinfo=timezone.utc)
+            parsed = season.parse_season_remaining(text)
+            if category == "valid":
+                self.assertIsNotNone(parsed, msg=f"valid text rejected: {text!r}")
+                assert parsed is not None
+                self.assertGreater(parsed.delta, timedelta(0))
+                self.assertLessEqual(parsed.delta, timedelta(days=60))
+            else:
+                self.assertIsNone(parsed, msg=f"{category} text accepted: {text!r}")
+            try:
+                boundary = season._next_server_boundary_after(now, update)
+                self.assertGreater(boundary, now)
+                self.assertLessEqual(boundary, now + timedelta(days=1))
+                self.assertEqual(boundary.tzinfo, now.tzinfo)
+                reset = season.compute_next_season_reset(
+                    parsed, update, now=now, buffer_minutes=10
+                )
+                self.assertGreater(reset, now)
+                self.assertLessEqual(reset, now + timedelta(days=61))
+            except Exception as exc:  # noqa: BLE001
+                self.fail(
+                    f"season countdown raised {type(exc).__name__}: {exc} on {sample!r}"
+                )
+
+        edge = (
+            ("valid", "剩余16天", "18:00", 1, 0, "18:00"),
+            ("valid", "剩余10小时", "02:00", 1, 0, "02:00"),
+            ("neg", "-5天", "02:00", 1, 0, "02:00"),
+            ("date", "2026年12月23日", "02:00", 1, 0, "02:00"),
+            ("valid", "剩余16天", "invalid_time", 1, 0, "invalid_time"),
+            ("valid", "剩余1天", "bad", 2, 0, "bad"),
+        )
+        for_all(
+            gen,
+            prop,
+            trials=200,
+            seed=20261235,
+            edge_cases=edge,
+            shrinker=lambda _x: iter(()),
+            name="aes05-season-countdown-fail-closed",
+        )
+
+    def test_aes06_local_api_port_fallback_property(self) -> None:
+        import module.local_api.server as server_mod
+
+        default_port = server_mod.DEFAULT_PORT
+
+        def expected(raw: str) -> int:
+            try:
+                value = int(raw.strip(), 10)
+            except (TypeError, ValueError, OverflowError):
+                return default_port
+            return value if 1 <= value <= 65535 else default_port
+
+        def gen(rng: random.Random) -> str:
+            mode = rng.randrange(4)
+            if mode == 0:
+                return str(rng.randint(1, 65535))
+            if mode == 1:
+                return rng.choice(
+                    (
+                        "",
+                        " ",
+                        "not_a_port",
+                        "-1",
+                        "0",
+                        "65536",
+                        "999999999999999999999999999999",
+                        "1.5",
+                        "0x10",
+                        "abc123",
+                        "+-5",
+                    )
+                )
+            if mode == 2:
+                return f" {rng.choice(('1', '22670', '65535', '0', '70000', 'bad'))} "
+            return "".join(rng.choice(string.printable) for _ in range(rng.randint(1, 12)))
+
+        def prop(raw: str) -> None:
+            port = server_mod._resolve_local_api_port(raw)
+            self.assertIsInstance(port, int)
+            self.assertTrue(1 <= port <= 65535)
+            self.assertEqual(port, expected(raw))
+
+        class _FakeServer:
+            def __init__(self, host: str, port: int) -> None:
+                self.host = host
+                self.port = port
+
+            def start(self) -> None:
+                return None
+
+        def prop_startup(raw: str) -> None:
+            with (
+                patch.dict(
+                    os.environ,
+                    {
+                        "AES_LOCAL_API_PORT": raw,
+                        "AES_LOCAL_API_DISABLE": "",
+                        "AES_LOCAL_API_HOST": "127.0.0.1",
+                    },
+                ),
+                patch.object(server_mod, "LocalApiServer", _FakeServer),
+                patch.object(server_mod, "_ACTIVE_SERVER", None),
+            ):
+                server = server_mod.start_local_api()
+                self.assertIsNotNone(server)
+                assert server is not None
+                self.assertEqual(server.port, expected(raw))
+
+        edge = ("", "not_a_port", "-1", "0", "65536", "999999999999999999999999", "22670", " 22671 ")
+        with patch.object(server_mod.logger, "warning", Mock()):
+            for_all(
+                gen,
+                prop,
+                trials=200,
+                seed=20261236,
+                edge_cases=edge,
+                shrinker=lambda _x: iter(()),
+                name="aes06-port-resolution",
+            )
+            for raw in edge:
+                with self.subTest(raw=raw):
+                    prop_startup(raw)
 
 
 if __name__ == "__main__":

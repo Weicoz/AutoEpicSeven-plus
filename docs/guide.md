@@ -17,12 +17,13 @@ Set-Location <repo-root>
   启用后通过 `http://<你的Tailscale-IP>:22669` 永久固定访问。
 - 本机控制 API：`http://127.0.0.1:22670`（仅本机回环，Bearer Token 存于 `config/backup/local_api.token`）
 - 结构化执行台账：`log/runs.jsonl`（自动脱敏且超 5 MiB 轮转至 `log/runs.jsonl.1`，可通过环境变量 `AES_RUNS_LOG` 指定输出路径；错误日志导出经 `handle_sensitive_logs()` 自动脱敏）
-- 结构化故障台账：`log/faults.jsonl`（同指纹去重聚合 `occurrences`，含 `fault_id`/`error_code`/页面与任务状态摘要/截图或日志目录/复现命令，严格脱敏 UID/手机号/邮箱/宿主机路径/凭据；`runs.jsonl` 的失败记录通过 `fault_id` 反查；可用 `AES_FAULTS_LOG` 覆盖路径；结单时在既有记录追加 `status`/`resolved_at`/`resolution_commit`/`resolution_summary`，改写前须在同目录保留 `faults.jsonl.bak-<时间戳>` 副本）
+- 结构化故障台账：`log/faults.jsonl`（同指纹去重聚合 `occurrences`，含 `fault_id`/`error_code`/页面与任务状态摘要/截图或日志目录/复现命令，严格脱敏 UID/手机号/邮箱/宿主机路径/凭据与驼峰/复数敏感键（`accessToken`/`playerUid`/`cookies`/`filePath`/`phoneNumber`/`homeDir` 等，非白名单 11 位整型手机号落盘为 `[PHONE_REDACTED]` 形式）；新记录默认 `status="open"`；`runs.jsonl` 的失败记录通过 `fault_id` 反查；可用 `AES_FAULTS_LOG` 覆盖路径；结单时在既有记录追加 `status="resolved"`/`resolved_at`/`resolution_commit`/`resolution_summary`，同指纹复发时自动重开为 `status="open"` 并记录 `reopened_at`、旧结单字段归档至 `resolution_history`，改写前须在同目录保留 `faults.jsonl.bak-<时间戳>` 副本）
 - Arena 周结算窗口按 `Scheduler.ServerUpdate`（`Alas.Emulator.ServerRegion`）推导，为每周一服务器重置前 6 小时：`Asia/Korea/Japan` 为周一 02:00 前、`Global` 为周一 12:00–18:00、`Europe` 为周一 05:00–11:00（UTC+8）；结算期入口不可用时优雅延期至下一服务器重置，不计 `TaskFailed`/`CRITICAL`。
 - **次日 03:00 体力预留（默认开启）**：`Combat.Combat.StaminaReserveNext0300`（默认 `true`）控制全自动体力消耗门禁，`Combat.Combat.StaminaCap`（默认 `360`，实机 UI；关闭预留时隐藏）为账号体力上限；按 `Asia/Shanghai` 下次 `03:00` 与 `5 分钟/点` 计算 `floor=clamp(cap-ceil(距下次03:00分钟/5),0,cap)`，仅当当前体力 `> floor` 且单次消耗后仍 `>= floor` 时才允许快速/普通/重复/Burnout/Daily/Farm/UrgentTasks、Episode 主线与支线、World Boss 与月塔战斗提交，触底时安全等待下一个可消耗时刻并写入 `StaminaReserve[<label>]`（含 floor/current/allowed）脱敏审计日志；严禁天空石买体力。可通过 `aesctl.py config set Combat.Combat.StaminaReserveNext0300=false` 关闭或 `Combat.Combat.StaminaCap=...` 覆盖上限。
 - 门禁 Fail-Closed 边界：普通战斗未知消耗、快速战斗无有效批量消耗、月塔单层消耗 OCR 不可读（开启预留时）均拒绝开战并写 `reason=cost_unknown` 审计日志；Dimensional Hunt 消耗次元核心/生命之叶而非自然体力，按 `non_stamina_resource` 明确豁免体力底线。月塔缺体力或叶子补充后仍无法满足底线时不点击充值框/不买叶子与天空石，统一延期到下一个可消耗时刻。
 - 异常页安全边界：启动页「无法连接至版本服务器」的重试箭头与 `TOUCH_TO_CLOSE` 共用模板，现按网络错误节流重试并在持续不可达时延期，不再误按通用弹窗；Arena 购买旗帜/补充弹窗只允许按实时 OCR 识别到的「取消」关闭并以 `exhausted` 安全收尾，绝不点购买/确认；Sanctuary 精灵之森 `照料(N/3)` 仅在 OCR 读到正数余量时点击，`0/3` 不再重复点击触发 `GameTooManyClickError`。
-  - 登录网络重试在可能触发 12 次点击守卫前先执行 30 分钟延期（`max_consecutive=3` 后升级失败），延期 `app_stop` 后等待周期不再由 `goto_main` 重新拉起游戏；Arena 弹窗取消需确认消失并回读实时 `ArenaFlag`（0 才 `exhausted`，否则 `failed`）；CARE 每日照料预算 6 次容忍网络抖动丢点，`N>0` 实时计数、Arena 实机取消/旗帜刷新与英文版本服务器文案仍为待实机验证项。
+  - 登录网络重试在可能触发 12 次点击守卫前先执行 30 分钟延期（`max_consecutive=3` 后升级失败；预判与 `Device.click_record_check()` 同口径，单键 `>=12` 或双键各 `>=6`，且仅在 5s 重试节流到期、即将发出下一次点击时才预判，避免节流窗内提前强杀第 11 次在途重试），延期 `app_stop` 后等待周期不再由 `goto_main` 重新拉起游戏；Arena 弹窗取消需确认消失并回读实时 `ArenaFlag`（0 才 `exhausted`，否则 `failed`）；CARE 每日照料预算 6 次容忍网络抖动丢点，`N>0` 实时计数、Arena 实机取消/旗帜刷新与英文版本服务器文案仍为待实机验证项。
+- 体力预留与赛季倒计时类型约定：`evaluate_stamina_spend()` 严格拒绝 `float`/`bool`/负数/`inf`/`nan`（`cost=20.9` 不截断放行，`cap=inf` 回退默认上限），`next_stamina_spendable_time()` 对 naive 输入（含 `now=None` 且 `observed_at` 为 naive）返回 naive `datetime` 以匹配调度器时钟；`parse_season_remaining()` 拒绝负号数值与日期文案，非法/缺失 `server_update` 回退 `02:00` 且不抛异常；`AES_LOCAL_API_PORT` 非法或超出 `1..65535` 告警并回退默认端口。
 
 ## 2. CLI（`aesctl.py`）常用命令
 
@@ -77,10 +78,10 @@ args:    ["<repo-root>\\aes_mcp.py"]
 3. 在 `aes.py` 的 `AutoEpicSeven` 类增加对应小写下划线方法（API/CLI/MCP 自动发现，无需改控制面代码）；
 4. 运行统一验证（遵循 `AGENTS.md` 中的 `weicoz-verify` 验证约定）：
    ```powershell
-   # 快检（敏感文件 + AutoUpdate + ty + ruff + 控制面/同步/属性单测 + 18 项严格不变量验证）
+   # 快检（敏感文件 + AutoUpdate + ty + ruff + 控制面/同步/core 自有回归/属性单测 + 23 项严格不变量验证）
    .\.venv\Scripts\python.exe scripts\verify.py --tier quick
 
-   # 全检（含支线/主线/手册/讨伐托管回归；可加 --live 探测运行中控制面，加 --all-offline 跑上游全量离线套件）
+   # 全检（含日常提速、支线/主线/手册/讨伐托管回归；可加 --live 探测运行中控制面，加 --all-offline 跑上游全量离线套件）
    .\.venv\Scripts\python.exe scripts\verify.py --tier full
 
    # 单独运行随机属性测试、日常提速回归与形式化不变量验证

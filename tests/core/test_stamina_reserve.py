@@ -773,5 +773,43 @@ class AutomatonTowerReserveIntegrationTests(unittest.TestCase):
             )
 
 
+class AuditR1StaminaTypeTzRegressionTests(unittest.TestCase):
+    def test_float_cost_inf_cap_and_naive_observed_at_fail_closed(self) -> None:
+        from tasks.base import stamina_reserve as reserve
+
+        now = datetime(2026, 12, 22, 20, 20, 0)  # floor=280
+        self.assertFalse(evaluate_stamina_spend(300, 20.9, config(), now).allowed)
+        self.assertEqual(
+            evaluate_stamina_spend(300, 20.9, config(), now).reason, "cost_invalid"
+        )
+        self.assertTrue(evaluate_stamina_spend(300, 20, config(), now).allowed)
+        self.assertFalse(evaluate_stamina_spend(300, float("inf"), config(), now).allowed)
+        self.assertFalse(evaluate_stamina_spend(float("inf"), 20, config(), now).allowed)
+        self.assertEqual(reserve._normalize_cap(float("inf")), DEFAULT_STAMINA_CAP)
+        self.assertEqual(
+            compute_stamina_reserve_floor(now, cap=float("inf")),
+            compute_stamina_reserve_floor(now, cap=DEFAULT_STAMINA_CAP),
+        )
+
+        target = next_stamina_spendable_time(
+            360,
+            20,
+            config(),
+            now=None,
+            observed_at=datetime(2026, 12, 22, 20, 0, 0),
+            capacity=360,
+        )
+        self.assertIsNotNone(target)
+        assert target is not None
+        self.assertIsNone(target.tzinfo)
+        self.assertTrue(evaluate_stamina_spend(360, 20, config(), target).allowed)
+
+        for dead_name in (
+            "stamina_reserve_required",
+            "stamina_spendable",
+        ):
+            self.assertFalse(hasattr(reserve, dead_name))
+
+
 if __name__ == "__main__":
     unittest.main()

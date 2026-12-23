@@ -623,5 +623,52 @@ class AlasAndLocalApiJournalHookTests(unittest.TestCase):
             self.assertIn("suppressed=5", rows[2]["summary"])
 
 
+class AuditR1RedactionRegressionTests(unittest.TestCase):
+    def test_authorization_scheme_mixed_slash_path_camel_keys_and_int_phone(self) -> None:
+        from module.local_api.run_journal import _PHONE_REDACTED, _sanitize_fault_value
+
+        auth_secret = "secret_tok_987654321"
+        auth = "Authorization: CustomScheme " + auth_secret
+        got_auth = redact_sensitive_text(auth)
+        self.assertNotIn(auth_secret, got_auth)
+        self.assertEqual(redact_sensitive_text(got_auth), got_auth)
+        self.assertNotIn(
+            auth_secret,
+            redact_sensitive_text('"Authorization": "CustomScheme ' + auth_secret + '"'),
+        )
+
+        mixed_path = r"X:\Users/sample_u/AppData/Local/secret.json"
+        got_path = redact_sensitive_text(mixed_path)
+        self.assertEqual(got_path, "<USER_PATH>")
+        self.assertNotIn("sample_u", got_path)
+        self.assertNotIn("secret.json", got_path)
+        self.assertEqual(redact_sensitive_text(got_path), got_path)
+
+        sanitized = _sanitize_fault_value(
+            {
+                "accessToken": "tok_camel_1",
+                "playerUid": "uid_camel_2",
+                "cookies": "session=camel_3",
+                "filePath": r"D:\Users\camel_u\file.json",
+                "phoneNumber": "camel_4",
+                "homeDir": r"D:\Users\camel_u",
+                "ocr_number": 13812345678,
+                "gold": 13812345679,
+            }
+        )
+        serialized = json.dumps(sanitized, ensure_ascii=False)
+        for leaked in (
+            "tok_camel_1",
+            "uid_camel_2",
+            "camel_3",
+            "camel_u",
+            "camel_4",
+        ):
+            self.assertNotIn(leaked, serialized)
+        self.assertEqual(sanitized["ocr_number"], _PHONE_REDACTED)
+        self.assertEqual(sanitized["gold"], 13812345679)
+        self.assertNotIn("13812345678", serialized)
+
+
 if __name__ == "__main__":
     unittest.main()

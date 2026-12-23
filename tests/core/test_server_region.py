@@ -86,7 +86,7 @@ class ServerRegionSchemaAndConfigOverrideTests(unittest.TestCase):
         def read_config(*args, **kwargs):
             return ConfigUpdater().config_update(json.loads(saved[0]))
 
-        def write_config(name, data):
+        def write_config(name, data, mod_name=None):
             saved[0] = json.dumps(data, default=str)
 
         with patch.object(config, "read_file", side_effect=read_config), \

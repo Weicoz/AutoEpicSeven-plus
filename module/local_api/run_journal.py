@@ -69,7 +69,7 @@ _UID_KV_RE = re.compile(
     r"(?i)"
     r"((?:[\"']?)"
     r"(?:(?:玩家|角色|账号|账户|用户|游戏)(?:U[I1l|]D|ID|编号)"
-    r"|(?<![A-Za-z0-9_])(?:U[I1l|]D|user[_-]?id|account[_-]?id|player[_-]?id|role[_-]?id)(?![A-Za-z0-9_]))"
+    r"|(?<![A-Za-z0-9_])(?:U[I1l|]D|(?:user|account|player|role)[_-]?(?:id|uid))(?![A-Za-z0-9_]))"
     r"(?:[\"']?)[ \t]*[:=：#][ \t]*)"
     r"(?![\"']?(?:\[UID_REDACTED\]|\[REDACTED|<REDACTED|(?:null|none|true|false)(?![A-Za-z0-9_.-])))"
     r"(\"(?:\\.|[^\"\\]){2,128}\"|'(?:\\.|[^'\\]){2,128}'|[A-Za-z0-9][A-Za-z0-9_.-]{3,63})"
@@ -102,9 +102,9 @@ _PATH_CHAR = r"[^\s\"'<>|(),;\]}，。；：！？、“”‘’（）【】]"
 _WIN_USER_CHAR = r"[^\s:\\/\"'<>|(),;\]}，。；：！？、“”‘’（）【】]"
 _POSIX_USER_CHAR = r"[^\s:/\"'<>|(),;\]}，。；：！？、“”‘’（）【】]"
 _WIN_USER_PATH_RE = re.compile(
-    rf"[A-Za-z]:(?P<wsep>[\\/]+)Users(?P=wsep)"
+    rf"[A-Za-z]:(?:[\\/]+)Users(?:[\\/]+)"
     rf"(?!(?:<|example(?=[\\/]|$|\s)|placeholder(?=[\\/]|$|\s)))"
-    rf"(?:{_WIN_USER_CHAR}+(?:[ ]{_WIN_USER_CHAR}+){{1,2}}(?=(?P=wsep))|{_WIN_USER_CHAR}+)"
+    rf"(?:{_WIN_USER_CHAR}+(?:[ ]{_WIN_USER_CHAR}+){{1,2}}(?=[\\/])|{_WIN_USER_CHAR}+)"
     rf"(?:[\\/]{_PATH_CHAR}+)*",
     re.IGNORECASE,
 )
@@ -127,6 +127,17 @@ _BASIC_AUTH_RE = re.compile(
 _DIGEST_AUTH_RE = re.compile(
     r"(?i)(\bAuthorization[\"']?[ \t]*[:=：][ \t]*Digest[ \t]+)(?!\[REDACTED(?:_TOKEN)?\])[^\s}\]][^\r\n}\]]*"
 )
+_AUTHORIZATION_HEADER_RE = re.compile(
+    r"(?i)"
+    r"((?:[\"']?)(?<![A-Za-z0-9_-])authorization(?:[\"']?)[ \t]*[:=：][ \t]*)"
+    r"(?![ \t]*[\"']?[ \t]*(?:"
+    r"\[REDACTED(?:_TOKEN|_SECRET)?\]"
+    r"|(?:Bearer|Basic|Digest)[ \t]+\[REDACTED(?:_TOKEN)?\]"
+    r"|\[REDACTED]"
+    r"|(?:null|none|true|false)(?![A-Za-z0-9_.-])"
+    r"))"
+    r"(\"[^\"\r\n]*\"|'[^'\r\n]*'|[^\r\n]+)"
+)
 _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b")
 _API_SECRET_RE = re.compile(
     r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{12,}|"
@@ -137,7 +148,7 @@ _API_SECRET_RE = re.compile(
 )
 _COOKIE_KV_RE = re.compile(
     r"(?i)"
-    r"((?:[\"']?)(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]*cookie(?:[_-]?header)?|set[_-]?cookie)(?![A-Za-z0-9_])(?:[\"']?)[ \t]*[:=：][ \t]*)"
+    r"((?:[\"']?)(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]*cookies?(?:[_-]?headers?)?|set[_-]?cookies?)(?![A-Za-z0-9_])(?:[\"']?)[ \t]*[:=：][ \t]*)"
     r"(?![\"']?(?:\[REDACTED|<REDACTED|(?:null|none|true|false)(?![A-Za-z0-9_.-])))"
     r"(\"(?:\\.|[^\"\\])+\"|'(?:\\.|[^'\\])+'|[^\s}\]][^\r\n}\]]*)"
 )
@@ -283,6 +294,9 @@ def _redact_non_pem_text(text: str, *, runtime_secrets: Sequence[str] = ()) -> s
     s = _BEARER_TOKEN_RE.sub(r"\1[REDACTED_TOKEN]", s)
     s = _BASIC_AUTH_RE.sub(r"\1[REDACTED_TOKEN]", s)
     s = _DIGEST_AUTH_RE.sub(r"\1[REDACTED_TOKEN]", s)
+    s = _AUTHORIZATION_HEADER_RE.sub(
+        lambda m: _replace_kv_value(m, "[REDACTED_TOKEN]"), s
+    )
     s = _JWT_RE.sub("[REDACTED_TOKEN]", s)
     s = _API_SECRET_RE.sub("[REDACTED_SECRET]", s)
     s = _COOKIE_KV_RE.sub(lambda m: _replace_kv_value(m, "[REDACTED]"), s)
@@ -609,14 +623,33 @@ def record_alas_task_run(
 
 
 _FAULT_SENSITIVE_KEY_RE = re.compile(
-    r"(?i)(?:^|[^a-z0-9])("
-    r"uid|user[_-]?id|account[_-]?id|player[_-]?id|role[_-]?id|"
-    r"phone|mobile|tel|email|mail|path|file|dir|token|secret|password|passwd|"
-    r"credential|cookie|authorization|session|api[_-]?key|open[_-]?id|stove[_-]?id|"
-    r"玩家uid|角色uid|账号id|账户id|用户id|游戏id|用户名|密码|口令|密钥|秘钥|令牌|"
-    r"凭据|凭证|账号|账户|手机号|电话号码|邮箱"
-    r")(?:$|[^a-z0-9])"
+    r"(?i)(?:^|_)(?:"
+    r"uids?|user[_-]?ids?|account[_-]?ids?|player[_-]?ids?|role[_-]?ids?|"
+    r"phones?|mobiles?|tel|emails?|mails?|paths?|files?|dirs?|tokens?|secrets?|passwords?|passwd|"
+    r"credentials?|cookies?|authorization|sessions?|api[_-]?keys?|open[_-]?ids?|stove[_-]?ids?|"
+    r"user[_-]?names?|usernames?"
+    r")(?=_|$)"
 )
+_FAULT_SENSITIVE_CJK_TOKENS = (
+    "玩家uid", "角色uid", "账号id", "账户id", "用户id", "游戏id", "用户名",
+    "密码", "口令", "密钥", "秘钥", "令牌", "凭据", "凭证", "账号", "账户",
+    "手机号", "电话号码", "邮箱",
+)
+_FAULT_SENSITIVE_COMPACT_ROOTS = (
+    "uid", "userid", "accountid", "playerid", "roleid", "phone", "mobile",
+    "tel", "email", "mail", "path", "file", "dir", "token", "secret",
+    "password", "passwd", "credential", "cookie", "authorization", "session",
+    "apikey", "openid", "stoveid", "username",
+)
+_SAFE_NUMERIC_KEY_RE = re.compile(
+    r"(?i)^(?:gold|coins?|silver|damage|dmg|hp|cp|exp|score|power|skystone|"
+    r"stamina|leif|bookmark|mystic|covenant|conquest_points|stigma|powder|"
+    r"ts|ms|timestamp|duration_ms|elapsed_ms|bytes|size|offset|count|total|"
+    r"clicks?|stages?|level)$"
+)
+_CN_INT_PHONE_MIN = 13_000_000_000
+_CN_INT_PHONE_MAX = 19_999_999_999
+_PHONE_REDACTED = "[PHONE_REDACTED]"
 _FAULT_ABS_HOST_PATH_RE = re.compile(
     r"(?i)(?<![A-Za-z0-9+.:_-])"
     r"(?:[A-Za-z]:[\\/][^\s\"'<>|(),;\]}]+"
@@ -630,8 +663,31 @@ def _sanitize_fault_text(value: Any, *, max_len: int = 300) -> str:
     return _FAULT_ABS_HOST_PATH_RE.sub("<HOST_PATH>", cleaned)
 
 
+def _normalize_fault_key(key: Any) -> str:
+    text = str(key or "")
+    text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", text)
+    text = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", "_", text)
+    return re.sub(r"[^A-Za-z0-9\u4e00-\u9fff]+", "_", text).strip("_").lower()
+
+
+def _is_fault_sensitive_key(key: Any) -> bool:
+    normalized = _normalize_fault_key(key)
+    if not normalized:
+        return False
+    lowered = str(key or "").lower()
+    if any(token in lowered for token in _FAULT_SENSITIVE_CJK_TOKENS):
+        return True
+    if any(root in normalized.replace("_", "") for root in _FAULT_SENSITIVE_COMPACT_ROOTS):
+        return True
+    return bool(_FAULT_SENSITIVE_KEY_RE.search(normalized))
+
+
+def _is_safe_numeric_key(key: Any) -> bool:
+    return bool(_SAFE_NUMERIC_KEY_RE.fullmatch(_normalize_fault_key(key)))
+
+
 def _sanitize_fault_value(value: Any, *, depth: int = 0, key: str = "") -> Any:
-    if key and _FAULT_SENSITIVE_KEY_RE.search(key):
+    if key and _is_fault_sensitive_key(key):
         if value is None:
             return None
         return "[REDACTED]"
@@ -640,6 +696,13 @@ def _sanitize_fault_value(value: Any, *, depth: int = 0, key: str = "") -> Any:
     if isinstance(value, (int, float)):
         if isinstance(value, float) and not math.isfinite(value):
             return None
+        if (
+            isinstance(value, int)
+            and not isinstance(value, bool)
+            and not _is_safe_numeric_key(key)
+            and _CN_INT_PHONE_MIN <= value <= _CN_INT_PHONE_MAX
+        ):
+            return _PHONE_REDACTED
         return value
     if depth >= 4:
         return _sanitize_fault_text(value, max_len=120)
@@ -777,6 +840,7 @@ def record_fault(
                     "schema_version": FAULT_SCHEMA_VERSION,
                     "fault_id": fault_id,
                     "fingerprint": fingerprint,
+                    "status": "open",
                     "ts": now,
                     "first_seen": now,
                     "last_seen": now,
@@ -802,12 +866,32 @@ def record_fault(
                 record = records[existing]
                 try:
                     count = int(record.get("occurrences", 1))
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     count = 1
-                record["occurrences"] = count + 1
+                record["occurrences"] = max(1, count) + 1
                 record["last_seen"] = now
                 record["ts"] = now
                 record["summary"] = safe_summary
+                status = str(record.get("status", "") or "").strip().lower()
+                if status == "resolved":
+                    resolved_fields = {}
+                    for field in (
+                        "resolved_at",
+                        "resolution_commit",
+                        "resolution_summary",
+                    ):
+                        if field in record:
+                            resolved_fields[field] = record.pop(field)
+                    if resolved_fields:
+                        history = record.get("resolution_history")
+                        if not isinstance(history, list):
+                            history = []
+                        history.append(resolved_fields)
+                        record["resolution_history"] = history[-10:]
+                    record["status"] = "open"
+                    record["reopened_at"] = now
+                else:
+                    record.setdefault("status", "open")
                 if safe_page_state:
                     record["page_state"] = safe_page_state
                 if safe_task_state:

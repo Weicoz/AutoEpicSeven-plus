@@ -846,6 +846,19 @@ class LocalApiServer:
             self._thread = None
 
 
+def _resolve_local_api_port(raw: str | None = None) -> int:
+    value = os.environ.get("AES_LOCAL_API_PORT", str(DEFAULT_PORT)) if raw is None else raw
+    try:
+        port = int(str(value).strip(), 10)
+    except (TypeError, ValueError, OverflowError):
+        logger.warning("[LocalAPI] invalid AES_LOCAL_API_PORT, falling back to default port")
+        return DEFAULT_PORT
+    if not (1 <= port <= 65535):
+        logger.warning("[LocalAPI] out-of-range AES_LOCAL_API_PORT, falling back to default port")
+        return DEFAULT_PORT
+    return port
+
+
 def start_local_api() -> LocalApiServer | None:
     if os.environ.get("AES_LOCAL_API_DISABLE", "").strip().lower() in ("1", "true", "yes"):
         logger.info("[LocalAPI] disabled via AES_LOCAL_API_DISABLE")
@@ -855,7 +868,7 @@ def start_local_api() -> LocalApiServer | None:
         if _ACTIVE_SERVER is not None:
             return _ACTIVE_SERVER
         host = os.environ.get("AES_LOCAL_API_HOST", DEFAULT_HOST).strip() or DEFAULT_HOST
-        port = int(os.environ.get("AES_LOCAL_API_PORT", str(DEFAULT_PORT)))
+        port = _resolve_local_api_port()
         server = LocalApiServer(host=host, port=port)
         try:
             server.start()

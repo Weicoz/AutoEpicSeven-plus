@@ -9,13 +9,16 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from module.config.utils import get_server_next_update
-
 MAX_SEASON_REMAINING_DAYS = 60
+DEFAULT_SERVER_UPDATE = "02:00"
 
-_DAY_RE = re.compile(r"(\d{1,3})\s*(?:天|日|d\b)", re.IGNORECASE)
-_HOUR_RE = re.compile(r"(\d{1,3})\s*(?:小[时時]|[时時]|h(?:ours?)?\b)", re.IGNORECASE)
-_MIN_RE = re.compile(r"(\d{1,3})\s*(?:分[钟鐘]?|m(?:in(?:utes?)?)?\b)", re.IGNORECASE)
+_DAY_RE = re.compile(r"(?<![\d.])(\d{1,3})\s*(?:天|日|d\b)", re.IGNORECASE)
+_HOUR_RE = re.compile(r"(?<![\d.])(\d{1,3})\s*(?:小[时時]|[时時]|h(?:ours?)?\b)", re.IGNORECASE)
+_MIN_RE = re.compile(r"(?<![\d.])(\d{1,3})\s*(?:分[钟鐘]?|m(?:in(?:utes?)?)?\b)", re.IGNORECASE)
+_NEGATIVE_NUMBER_RE = re.compile(r"[-−﹣－]\s*\d")
+_DATE_LIKE_RE = re.compile(
+    r"\d{4}\s*年|\d{1,2}\s*月\s*\d{1,2}\s*[日号]|\d{4}[-/]\d{1,2}[-/]\d{1,2}"
+)
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,8 @@ def parse_season_remaining(text: str | None) -> SeasonRemaining | None:
     cleaned = text.strip()
     if not cleaned:
         return None
+    if _NEGATIVE_NUMBER_RE.search(cleaned) or _DATE_LIKE_RE.search(cleaned):
+        return None
 
     day_m = _DAY_RE.search(cleaned)
     hour_m = _HOUR_RE.search(cleaned)
@@ -67,14 +72,16 @@ def parse_season_remaining(text: str | None) -> SeasonRemaining | None:
 
 def _next_server_boundary_after(probe: datetime, server_update: str) -> datetime:
     """Return the first daily ``server_update`` timestamp strictly after ``probe``."""
-    raw = (server_update or "02:00").strip()
+    raw = server_update.strip() if isinstance(server_update, str) else ""
+    if not raw:
+        raw = DEFAULT_SERVER_UPDATE
     parts = [p.strip() for p in raw.split(",") if p.strip()]
     candidates: list[datetime] = []
     for part in parts:
         try:
             hour_s, minute_s = part.split(":", 1)
             hour, minute = int(hour_s), int(minute_s)
-        except ValueError:
+        except (ValueError, TypeError, OverflowError):
             continue
         if not (0 <= hour <= 23 and 0 <= minute <= 59):
             continue
@@ -83,7 +90,12 @@ def _next_server_boundary_after(probe: datetime, server_update: str) -> datetime
             dt += timedelta(days=1)
         candidates.append(dt)
     if not candidates:
-        fallback = get_server_next_update(server_update or "02:00")
+        fallback_hour, fallback_minute = (
+            int(part) for part in DEFAULT_SERVER_UPDATE.split(":", 1)
+        )
+        fallback = probe.replace(
+            hour=fallback_hour, minute=fallback_minute, second=0, microsecond=0
+        )
         while fallback <= probe:
             fallback += timedelta(days=1)
         return fallback
@@ -109,9 +121,10 @@ def compute_next_season_reset(
     buffer = timedelta(minutes=max(0, int(buffer_minutes)))
     if remaining is None:
         return (current + timedelta(hours=max(1, int(fallback_hours)))).replace(microsecond=0)
+    max_target = current + timedelta(days=MAX_SEASON_REMAINING_DAYS + 1)
     if remaining.is_day_only:
         boundary = _next_server_boundary_after(current + timedelta(days=remaining.days), server_update)
-        return (boundary + buffer).replace(microsecond=0)
+        return min(boundary + buffer, max_target).replace(microsecond=0)
     if remaining.is_hour_only:
         # Whole-hour countdowns (e.g. "剩余10小时") truncate minutes (10h00m..10h59m).
         # Align to the server reset boundary if it falls inside that 1-hour window;
@@ -120,8 +133,8 @@ def compute_next_season_reset(
         ceiling = probe + timedelta(hours=1)
         boundary = _next_server_boundary_after(probe, server_update)
         anchor = min(boundary, ceiling)
-        return (anchor + buffer).replace(microsecond=0)
-    return (current + remaining.delta + buffer).replace(microsecond=0)
+        return min(anchor + buffer, max_target).replace(microsecond=0)
+    return min(current + remaining.delta + buffer, max_target).replace(microsecond=0)
 
 
 def compute_stamina_recovery_delay_minutes(

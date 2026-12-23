@@ -14,6 +14,7 @@ The rule is enabled by default through ``Combat.Combat.StaminaReserveNext0300``.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -63,16 +64,9 @@ def seconds_until_next_reset(now: datetime | None = None) -> float:
 
 
 def _normalize_cap(cap) -> int:
-    if isinstance(cap, bool):
+    value = _nonnegative_int(cap)
+    if value is None or value <= 0:
         logger.warning(f"Stamina reserve: invalid cap={cap!r}, fallback to {DEFAULT_STAMINA_CAP}")
-        return DEFAULT_STAMINA_CAP
-    try:
-        value = int(cap)
-    except (TypeError, ValueError):
-        logger.warning(f"Stamina reserve: invalid cap={cap!r}, fallback to {DEFAULT_STAMINA_CAP}")
-        return DEFAULT_STAMINA_CAP
-    if value <= 0:
-        logger.warning(f"Stamina reserve: cap={value} <= 0, fallback to {DEFAULT_STAMINA_CAP}")
         return DEFAULT_STAMINA_CAP
     return value
 
@@ -80,9 +74,16 @@ def _normalize_cap(cap) -> int:
 def _nonnegative_int(value) -> int | None:
     if value is None or isinstance(value, bool):
         return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not re.fullmatch(r"[0-9]+", text):
+        return None
     try:
-        number = int(value)
-    except (TypeError, ValueError):
+        number = int(text, 10)
+    except (TypeError, ValueError, OverflowError):
         return None
     return number if number >= 0 else None
 
@@ -100,7 +101,7 @@ def compute_stamina_reserve_floor(
     cap = _normalize_cap(cap)
     try:
         regen = int(regen_minutes)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         regen = STAMINA_REGEN_MINUTES
     regen = max(1, regen)
     seconds = seconds_until_next_reset(now)
@@ -145,22 +146,6 @@ def stamina_reserve_floor(config, now: datetime | None = None) -> int:
     """Return the configured next-03:00 reserve floor for ``now``."""
     enabled, cap = stamina_reserve_settings(config)
     return compute_stamina_reserve_floor(now, cap=cap, enabled=enabled)
-
-
-def stamina_reserve_required(
-    config, now: datetime | None = None, *, extra_reserve: int = 0
-) -> tuple[int, int]:
-    """Combine the 03:00 floor with an existing protected reserve.
-
-    Returns ``(required, floor)`` where ``required`` is the stricter lower
-    bound.
-    """
-    floor = stamina_reserve_floor(config, now)
-    try:
-        extra = max(0, int(extra_reserve or 0))
-    except (TypeError, ValueError):
-        extra = 0
-    return max(floor, extra), floor
 
 
 @dataclass(frozen=True)
@@ -331,22 +316,6 @@ def stamina_cost_unknown_decision(
     )
 
 
-def stamina_spendable(
-    current: int | None,
-    config=None,
-    now: datetime | None = None,
-    *,
-    extra_reserve: int = 0,
-) -> int | None:
-    """Return Energy spendable above the active reserve floor."""
-    if current is None:
-        return None
-    decision = evaluate_stamina_spend(
-        current, 0, config, now, extra_reserve=extra_reserve
-    )
-    return decision.spendable
-
-
 def _predict_stamina(
     current: int,
     cap: int,
@@ -422,9 +391,9 @@ def next_stamina_spendable_time(
             candidates.append(moment)
     for moment in sorted(set(candidates)):
         if decision_at(moment).allowed:
-            if now is not None and now.tzinfo is None:
-                return moment.replace(tzinfo=None)
-            if now is None and observed_at is None:
+            if (now is None or now.tzinfo is None) and (
+                observed_at is None or observed_at.tzinfo is None
+            ):
                 return moment.replace(tzinfo=None)
             return moment
     return None

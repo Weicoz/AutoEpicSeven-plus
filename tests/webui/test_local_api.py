@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -804,6 +805,43 @@ class LocalApiTests(unittest.TestCase):
         self.assertIn("has_updates", res)
         self.assertIn("activity_script_updates", res)
         self.assertIn("conflict_risk", res)
+
+    def test_start_local_api_invalid_port_env_falls_back_safely(self) -> None:
+        import module.local_api.server as server_mod
+
+        captured: list[int] = []
+
+        class _FakeServer:
+            def __init__(self, host: str, port: int) -> None:
+                captured.append(port)
+
+            def start(self) -> None:
+                return None
+
+        for raw in (
+            "not_a_port",
+            "",
+            "0",
+            "65536",
+            "999999999999999999999999",
+        ):
+            with (
+                self.subTest(raw=raw),
+                patch.dict(
+                    os.environ,
+                    {
+                        "AES_LOCAL_API_PORT": raw,
+                        "AES_LOCAL_API_DISABLE": "",
+                        "AES_LOCAL_API_HOST": "127.0.0.1",
+                    },
+                ),
+                patch.object(server_mod, "LocalApiServer", _FakeServer),
+                patch.object(server_mod, "_ACTIVE_SERVER", None),
+                patch.object(server_mod.logger, "warning", lambda *_a, **_k: None),
+            ):
+                server = server_mod.start_local_api()
+                self.assertIsNotNone(server)
+                self.assertEqual(captured[-1], server_mod.DEFAULT_PORT)
 
 
 if __name__ == "__main__":

@@ -792,9 +792,16 @@ class DailyHotPathOptimizationTests(unittest.TestCase):
 
         gacha = object.__new__(Gacha)
         gacha.device = _Device()
+        gacha.config = SimpleNamespace(
+            GachaResult_SaveScreenshot=False,
+            GachaResult_OcrResult=False,
+            Emulator_PackageName="OVERSEA-Play",
+            Emulator_GameLanguage="cn",
+            Emulator_ServerRegion="Asia",
+        )
         gacha._draw_count = 1
         gacha._save_result = lambda tag: None
-        gacha._read_next_free_summon_count = lambda _img: 1
+        gacha._read_remaining_free_summons = lambda _img: 1
         gacha.appear = lambda button: (
             (cur[0] == "continue" and button in (SUMMON_RESULT_BACK, SUMMON_FREE_CONTINUE))
             or (cur[0] == "final" and button is SUMMON_RESULT_BACK)
