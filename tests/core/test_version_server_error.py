@@ -276,5 +276,58 @@ class AuditR1LoginClickGuardRegressionTests(unittest.TestCase):
         self.assertTrue(Login._should_defer_login_retry(login, TOUCH_TO_CLOSE))
 
 
+class AuditR2LoginRetryButtonTests(unittest.TestCase):
+    def setUp(self):
+        server.set_lang("global_cn")
+        self.clock = ControlledClock()
+        self.clock.__enter__()
+        self.addCleanup(self.clock.__exit__, None, None, None)
+        reward = patch("tasks.activity.entry.SpecialActivityEntry")
+        self.reward_type = reward.start()
+        self.addCleanup(reward.stop)
+        self.reward_type.return_value.run_login_daily_reward.return_value = True
+
+    def test_p2_abnormal_only_selects_network_error_abnormal(self):
+        from tasks.base.assets.assets_base_popup import (
+            NETWORK_ERROR_ABNORMAL,
+            NETWORK_ERROR_DISCONNECT,
+            TOUCH_TO_CLOSE,
+        )
+
+        self.assertIs(
+            Login._select_login_retry_button(True, False), NETWORK_ERROR_DISCONNECT
+        )
+        self.assertIs(
+            Login._select_login_retry_button(True, True), NETWORK_ERROR_DISCONNECT
+        )
+        self.assertIs(Login._select_login_retry_button(False, True), TOUCH_TO_CLOSE)
+        self.assertIs(
+            Login._select_login_retry_button(False, False), NETWORK_ERROR_ABNORMAL
+        )
+
+        replay = LoginUpdateReplay(
+            Login,
+            [scene(), *[scene("NETWORK_ERROR_ABNORMAL", seconds=1)] * 30],
+            self.clock,
+        )
+        replay.task.is_in_main = lambda **kwargs: replay.frame["page"] == "main"
+        replay.task._delay_tasks_during_maintenance = Mock()
+        replay.click_record.extend(["TOUCH_TO_CLOSE"] * 11)
+        replay.task.interval_reset(TOUCH_TO_CLOSE, interval=5)
+        with (
+            patch("tasks.login.login.OcrWhiteLetterOnComplexBackground") as ocr,
+            patch("tasks.login.login.Duration") as duration,
+        ):
+            ocr.return_value.ocr_single_line.return_value = ""
+            duration.return_value.format_result.return_value = timedelta(0)
+            with self.assertRaisesRegex(
+                TaskDeferred, "Too many network popups, waiting 60 minutes"
+            ):
+                replay.task._handle_app_login()
+        self.assertEqual(replay.actions, [])
+        self.assertEqual(replay.lifecycle[-1][1], "app_stop")
+        replay.task._delay_tasks_during_maintenance.assert_called_once_with(60)
+
+
 if __name__ == "__main__":
     unittest.main()

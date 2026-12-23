@@ -118,25 +118,33 @@ _POSIX_USER_PATH_RE = re.compile(
 )
 
 # Auth tokens, JWTs, known API key prefixes, Cookie headers, and sensitive KV pairs.
+_HSPACE = r"[^\S\r\n]"
 _BEARER_TOKEN_RE = re.compile(
-    r"(?i)\b(Bearer[ \t]+)(?!\[REDACTED(?:_TOKEN)?\])[A-Za-z0-9._~+/=-]{6,}"
+    r"(?i)\b(Bearer" + _HSPACE + r"+)(?!\[REDACTED(?:_TOKEN)?\])[A-Za-z0-9._~+/=-]{6,}"
 )
 _BASIC_AUTH_RE = re.compile(
-    r"(?i)\b(Basic[ \t]+)(?!\[REDACTED(?:_TOKEN)?\])[A-Za-z0-9+/=]{8,}"
+    r"(?i)\b(Basic" + _HSPACE + r"+)(?!\[REDACTED(?:_TOKEN)?\])[A-Za-z0-9+/=]{8,}"
 )
 _DIGEST_AUTH_RE = re.compile(
-    r"(?i)(\bAuthorization[\"']?[ \t]*[:=：][ \t]*Digest[ \t]+)(?!\[REDACTED(?:_TOKEN)?\])[^\s}\]][^\r\n}\]]*"
+    r"(?i)(\bAuthorization[\"']?" + _HSPACE + r"*[:=：]" + _HSPACE + r"*Digest" + _HSPACE
+    + r"+)(?!\[REDACTED(?:_TOKEN)?\])[^\s}\]][^\r\n}\]]*"
 )
+_AUTH_QUOTED_VALUE = r"\"(?:\\.|[^\"\\\r\n])*\"|'(?:\\.|[^'\\\r\n])*'"
+_AUTH_OBJECT_ATOM = r"(?:[^{}\"'\r\n]|" + _AUTH_QUOTED_VALUE + r")"
+_AUTH_OBJECT_L1 = _AUTH_OBJECT_ATOM + r"*"
+_AUTH_OBJECT_L2 = r"(?:" + _AUTH_OBJECT_ATOM + r"|\{" + _AUTH_OBJECT_L1 + r"\})*"
+_AUTH_OBJECT_L3 = r"(?:" + _AUTH_OBJECT_ATOM + r"|\{" + _AUTH_OBJECT_L2 + r"\})*"
+_AUTH_OBJECT_VALUE = r"\{" + _AUTH_OBJECT_L3 + r"\}"
 _AUTHORIZATION_HEADER_RE = re.compile(
     r"(?i)"
-    r"((?:[\"']?)(?<![A-Za-z0-9_-])authorization(?:[\"']?)[ \t]*[:=：][ \t]*)"
-    r"(?![ \t]*[\"']?[ \t]*(?:"
+    r"((?:[\"']?)(?<![A-Za-z0-9_-])authorization(?:[\"']?)"
+    + _HSPACE + r"*[:=：]" + _HSPACE + r"*)"
+    r"(?!" + _HSPACE + r"*[\"']?" + _HSPACE + r"*(?:"
     r"\[REDACTED(?:_TOKEN|_SECRET)?\]"
-    r"|(?:Bearer|Basic|Digest)[ \t]+\[REDACTED(?:_TOKEN)?\]"
-    r"|\[REDACTED]"
+    r"|(?:Bearer|Basic|Digest)" + _HSPACE + r"+\[REDACTED(?:_TOKEN)?\]"
     r"|(?:null|none|true|false)(?![A-Za-z0-9_.-])"
-    r"))"
-    r"(\"[^\"\r\n]*\"|'[^'\r\n]*'|[^\r\n]+)"
+    r")" + _HSPACE + r"*(?:$|[\r\n\"',;}\]]))"
+    r"(" + _AUTH_QUOTED_VALUE + r"|" + _AUTH_OBJECT_VALUE + r"|[^\r\n}]+)"
 )
 _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b")
 _API_SECRET_RE = re.compile(
@@ -187,6 +195,14 @@ def _replace_kv_value(match: re.Match[str], placeholder: str) -> str:
     if val.startswith("'") and val.endswith("'"):
         return f"{prefix}'{placeholder}'"
     return f"{prefix}{placeholder}"
+
+
+def _redact_authorization_header(match: re.Match[str]) -> str:
+    """Redact an Authorization value while preserving valid JSON object shape."""
+    prefix, val = match.group(1), match.group(2)
+    if prefix.lstrip()[:1] in ('"', "'") and not val.startswith(('"', "'")):
+        return f'{prefix}"[REDACTED_TOKEN]"'
+    return _replace_kv_value(match, "[REDACTED_TOKEN]")
 
 
 def _redact_cn_phone(match: re.Match[str]) -> str:
@@ -294,9 +310,7 @@ def _redact_non_pem_text(text: str, *, runtime_secrets: Sequence[str] = ()) -> s
     s = _BEARER_TOKEN_RE.sub(r"\1[REDACTED_TOKEN]", s)
     s = _BASIC_AUTH_RE.sub(r"\1[REDACTED_TOKEN]", s)
     s = _DIGEST_AUTH_RE.sub(r"\1[REDACTED_TOKEN]", s)
-    s = _AUTHORIZATION_HEADER_RE.sub(
-        lambda m: _replace_kv_value(m, "[REDACTED_TOKEN]"), s
-    )
+    s = _AUTHORIZATION_HEADER_RE.sub(_redact_authorization_header, s)
     s = _JWT_RE.sub("[REDACTED_TOKEN]", s)
     s = _API_SECRET_RE.sub("[REDACTED_SECRET]", s)
     s = _COOKIE_KV_RE.sub(lambda m: _replace_kv_value(m, "[REDACTED]"), s)
@@ -636,10 +650,12 @@ _FAULT_SENSITIVE_CJK_TOKENS = (
     "手机号", "电话号码", "邮箱",
 )
 _FAULT_SENSITIVE_COMPACT_ROOTS = (
-    "uid", "userid", "accountid", "playerid", "roleid", "phone", "mobile",
-    "tel", "email", "mail", "path", "file", "dir", "token", "secret",
-    "password", "passwd", "credential", "cookie", "authorization", "session",
+    "userid", "accountid", "playerid", "roleid", "emailaddress",
+    "useremail", "mobilephone",
+    "password", "passwd", "credential", "authorization",
     "apikey", "openid", "stoveid", "username",
+    "accesstoken", "refreshtoken", "phonenumber", "filepath", "homedir",
+    "sessionid", "setcookies", "cookieheader", "cookiesheader",
 )
 _SAFE_NUMERIC_KEY_RE = re.compile(
     r"(?i)^(?:gold|coins?|silver|damage|dmg|hp|cp|exp|score|power|skystone|"
@@ -890,8 +906,8 @@ def record_fault(
                         record["resolution_history"] = history[-10:]
                     record["status"] = "open"
                     record["reopened_at"] = now
-                else:
-                    record.setdefault("status", "open")
+                elif not status:
+                    record["status"] = "open"
                 if safe_page_state:
                     record["page_state"] = safe_page_state
                 if safe_task_state:

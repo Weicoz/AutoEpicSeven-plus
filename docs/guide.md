@@ -24,6 +24,8 @@ Set-Location <repo-root>
 - 异常页安全边界：启动页「无法连接至版本服务器」的重试箭头与 `TOUCH_TO_CLOSE` 共用模板，现按网络错误节流重试并在持续不可达时延期，不再误按通用弹窗；Arena 购买旗帜/补充弹窗只允许按实时 OCR 识别到的「取消」关闭并以 `exhausted` 安全收尾，绝不点购买/确认；Sanctuary 精灵之森 `照料(N/3)` 仅在 OCR 读到正数余量时点击，`0/3` 不再重复点击触发 `GameTooManyClickError`。
   - 登录网络重试在可能触发 12 次点击守卫前先执行 30 分钟延期（`max_consecutive=3` 后升级失败；预判与 `Device.click_record_check()` 同口径，单键 `>=12` 或双键各 `>=6`，且仅在 5s 重试节流到期、即将发出下一次点击时才预判，避免节流窗内提前强杀第 11 次在途重试），延期 `app_stop` 后等待周期不再由 `goto_main` 重新拉起游戏；Arena 弹窗取消需确认消失并回读实时 `ArenaFlag`（0 才 `exhausted`，否则 `failed`）；CARE 每日照料预算 6 次容忍网络抖动丢点，`N>0` 实时计数、Arena 实机取消/旗帜刷新与英文版本服务器文案仍为待实机验证项。
 - 体力预留与赛季倒计时类型约定：`evaluate_stamina_spend()` 严格拒绝 `float`/`bool`/负数/`inf`/`nan`（`cost=20.9` 不截断放行，`cap=inf` 回退默认上限），`next_stamina_spendable_time()` 对 naive 输入（含 `now=None` 且 `observed_at` 为 naive）返回 naive `datetime` 以匹配调度器时钟；`parse_season_remaining()` 拒绝负号数值与日期文案，非法/缺失 `server_update` 回退 `02:00` 且不抛异常；`AES_LOCAL_API_PORT` 非法或超出 `1..65535` 告警并回退默认端口。
+- 脱敏与故障台账 r2 约定：`Authorization` 值支持 JSON 转义引号并整值脱敏、嵌套对象值保持合法 JSON 且不丢同行字段；已脱敏标记仅在行尾/引号/JSON 分隔符前幂等跳过（后随残余凭据仍整值脱敏）；`Authorization` 键后与 `Bearer`/`Basic`/`Digest` 分隔兼容 Unicode 空白（如 `\u00a0`）。故障台账键脱敏仅保留无歧义复合/长词根，正常英文键（`direction`/`swipe_direction`/`redirect_count`/`direct_click`/`profile`/`telemetry_ms`/`guide_step`/`fluid_mode`）保持原值，`accessToken`/`playerUid`/`cookies`/`filePath`/`phoneNumber`/`homeDir` 继续全量脱敏；`status` 为空或缺失时自动补 `open`。
+- 登录与赛季倒计时 r2 约定：仅命中 `NETWORK_ERROR_ABNORMAL` 时登录重试节流键选 `NETWORK_ERROR_ABNORMAL`（断连 `NETWORK_ERROR_DISCONNECT`，版本服务器错误 `TOUCH_TO_CLOSE`）；`server_update` 每段以 `[0-9]{1,2}:[0-9]{2}` 严格校验后解析，拒绝 `02_0:00`/`-0:00`/`2:5`/`+2:+0`/阿拉伯数字并回退 `02:00`。
 
 ## 2. CLI（`aesctl.py`）常用命令
 

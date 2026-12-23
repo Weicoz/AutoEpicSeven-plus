@@ -1843,15 +1843,25 @@ class AuditR1ContractPropertyTests(unittest.TestCase):
             for name in dir(run_journal)
             if name.startswith("redact_") and name.endswith("_text")
         )
+        normal_values = {
+            "direction": "left",
+            "swipe_direction": "right",
+            "redirect_count": 3,
+            "direct_click": True,
+            "profile": "global_cn",
+            "telemetry_ms": 120,
+            "guide_step": 4,
+            "fluid_mode": True,
+        }
 
-        def gen(rng: random.Random) -> tuple[str, tuple[str, ...], dict[str, Any], tuple[str, ...], int]:
+        def gen(rng: random.Random) -> tuple[Any, ...]:
             token = f"tok{rng.randrange(10**9):09d}"
             scheme = rng.choice(
                 ("Token", "ApiKey", "CustomScheme", "AWS4-HMAC-SHA256", "OAuth")
             )
             user = f"user{rng.randrange(10**7):07d}"
             fname = f"secret{rng.randrange(10**7):07d}"
-            sep1 = rng.choice(("\\", "/", "\\\\/", "\\/"))
+            sep1 = rng.choice(("\\", "/", "\\\\", "\\/"))
             sep2 = rng.choice(("\\", "/", "\\/", "/\\"))
             sep3 = rng.choice(("\\", "/"))
             drive = rng.choice("CDEFX")
@@ -1871,15 +1881,53 @@ class AuditR1ContractPropertyTests(unittest.TestCase):
             camel_secret = f"val{rng.randrange(10**8):08d}"
             phone = rng.randint(13_000_000_000, 19_999_999_999)
             safe_phone = rng.choice((13_000_000_000, 19_999_999_999))
-            pieces = [
-                f"Authorization: {scheme} {token}",
-                f'{{"Authorization": "{scheme} {token}"}}',
-                f"path={path}",
-                f"{text_key}={camel_secret}",
-                f"cookies: session={camel_secret}; Path=/",
-            ]
-            chosen = [rng.choice(pieces) for _ in range(rng.randint(1, 5))]
-            text = "\n".join(chosen)
+
+            lines: list[str] = []
+            plain_expected: list[str] = []
+            for key, value in normal_values.items():
+                if rng.random() < 0.5:
+                    pair = f"{key}={value}"
+                    lines.append(pair)
+                    plain_expected.append(pair)
+            json_normal = {
+                key: value for key, value in normal_values.items() if rng.random() < 0.5
+            }
+            variant = rng.randrange(5)
+            if variant == 0:
+                auth_json = {
+                    "Authorization": f'CustomScheme "quoted" {token}',
+                    "status": 200,
+                    **json_normal,
+                }
+                lines.append(json.dumps(auth_json, ensure_ascii=False))
+            elif variant == 1:
+                auth_json = {
+                    "Authorization": {"scheme": "Token", "secret": token},
+                    "status": 200,
+                    **json_normal,
+                }
+                lines.append(json.dumps(auth_json, ensure_ascii=False))
+            elif variant == 2:
+                auth_json = {
+                    "Authorization": f"Bearer {token}",
+                    "status": 200,
+                    **json_normal,
+                }
+                lines.append(json.dumps(auth_json, ensure_ascii=False))
+            elif variant == 3:
+                lines.append(f"Authorization: {scheme} {token}")
+            else:
+                lines.append(f"Authorization\u00a0: {scheme} {token}")
+            if rng.random() < 0.7:
+                lines.append(f"path={path}")
+            if rng.random() < 0.7:
+                lines.append(f"{text_key}={camel_secret}")
+            if rng.random() < 0.7:
+                lines.append(f"cookies: session={camel_secret}; Path=/")
+            if rng.random() < 0.5:
+                lines.append(f"Authorization: Bearer [REDACTED_TOKEN] {token}")
+            rng.shuffle(lines)
+            text = "\n".join(lines)
             secrets = tuple(
                 secret for secret in (token, user, fname, camel_secret) if secret in text
             )
@@ -1888,15 +1936,53 @@ class AuditR1ContractPropertyTests(unittest.TestCase):
                 "ocr_number": phone,
                 "gold": safe_phone,
                 "nested": {"accessToken": token},
+                **normal_values,
             }
-            return text, secrets, payload, (camel_secret, token), phone
+            return (
+                text,
+                secrets,
+                payload,
+                (camel_secret, token),
+                phone,
+                tuple(plain_expected),
+                tuple(json_normal.items()),
+                tuple(normal_values.items()),
+            )
 
-        def prop(sample: tuple[str, tuple[str, ...], dict[str, Any], tuple[str, ...], int]) -> None:
-            text, secrets, payload, payload_secrets, phone = sample
+        def prop(sample: tuple[Any, ...]) -> None:
+            (
+                text,
+                secrets,
+                payload,
+                payload_secrets,
+                phone,
+                plain_expected,
+                json_expected,
+                normal_payload_expected,
+            ) = sample
             redacted = redact_text(text)
             for secret in secrets:
                 self.assertNotIn(secret, redacted)
             self.assertEqual(redact_text(redacted), redacted)
+            for pair in plain_expected:
+                self.assertIn(pair, redacted, msg=f"normal pair {pair!r} was redacted")
+            input_lines = text.splitlines()
+            output_lines = redacted.splitlines()
+            self.assertEqual(len(output_lines), len(input_lines))
+            for raw_line, out_line in zip(input_lines, output_lines):
+                try:
+                    parsed_input = json.loads(raw_line)
+                except (TypeError, ValueError):
+                    continue
+                parsed_output = json.loads(out_line)
+                self.assertIsInstance(parsed_output, dict)
+                self.assertEqual(parsed_output.get("status"), parsed_input.get("status"))
+                self.assertIn(
+                    parsed_output.get("Authorization"),
+                    ("[REDACTED_TOKEN]", "Bearer [REDACTED_TOKEN]"),
+                )
+                for key, value in json_expected:
+                    self.assertEqual(parsed_output.get(key), value)
             sanitized = run_journal._sanitize_fault_value(payload)
             serialized = json.dumps(sanitized, ensure_ascii=False)
             for secret in payload_secrets:
@@ -1904,29 +1990,60 @@ class AuditR1ContractPropertyTests(unittest.TestCase):
             self.assertNotIn(str(phone), serialized)
             self.assertEqual(sanitized["ocr_number"], run_journal._PHONE_REDACTED)
             self.assertEqual(sanitized["gold"], payload["gold"])
+            for key, value in normal_payload_expected:
+                self.assertEqual(sanitized[key], value, msg=f"normal key {key!r} was redacted")
             self.assertEqual(run_journal._sanitize_fault_value(sanitized), sanitized)
 
         edge = (
             (
-                "Authorization: " + "SyntheticAuthToken789",
-                ("SyntheticAuthToken789",),
-                {"accessToken": "SyntheticCamelToken789", "ocr_number": 13812345678, "gold": 13812345679},
-                ("SyntheticCamelToken789",),
+                json.dumps(
+                    {"Authorization": 'CustomScheme "quoted" tok_999', "status": 200},
+                    ensure_ascii=False,
+                ),
+                ("tok_999",),
+                {"accessToken": "edge_secret_1", "ocr_number": 13812345678, "gold": 13812345679},
+                ("edge_secret_1",),
                 13812345678,
+                (),
+                (("status", 200),),
+                (),
             ),
             (
-                "C:\\Users/sample_u/AppData/Local/secret.json",
-                ("sample_u", "secret"),
-                {"filePath": "D:/Users/sample_u/x", "ocr_number": 13812345678, "gold": 1},
-                ("sample_u",),
+                json.dumps(
+                    {
+                        "Authorization": {"scheme": "Token", "secret": "tok_888"},
+                        "direction": "left",
+                        "status": 200,
+                    },
+                    ensure_ascii=False,
+                ),
+                ("tok_888",),
+                {"playerUid": "edge_secret_2", "ocr_number": 13812345678, "gold": 2},
+                ("edge_secret_2",),
                 13812345678,
+                (),
+                (("direction", "left"), ("status", 200)),
+                (),
             ),
             (
-                "cookies=abc123",
-                ("abc123",),
-                {"playerUid": "uid12345", "cookies": "abc123", "ocr_number": 13812345678, "gold": 2},
-                ("uid12345", "abc123"),
+                "direction=left\nswipe_direction=right\nAuthorization: Bearer [REDACTED_TOKEN] tok_777",
+                ("tok_777",),
+                {"filePath": "edge_secret_3", "ocr_number": 13812345678, "gold": 3},
+                ("edge_secret_3",),
                 13812345678,
+                ("direction=left", "swipe_direction=right"),
+                (),
+                (),
+            ),
+            (
+                "Authorization\u00a0: Token secret_666",
+                ("secret_666",),
+                {"cookies": "edge_secret_4", "ocr_number": 13812345678, "gold": 4},
+                ("edge_secret_4",),
+                13812345678,
+                (),
+                (),
+                (),
             ),
         )
         for_all(
@@ -2434,6 +2551,149 @@ class AuditR1ContractPropertyTests(unittest.TestCase):
                 with self.subTest(raw=raw):
                     prop_startup(raw)
 
+
+    def test_p2_login_retry_button_selection_property(self) -> None:
+        from tasks.base.assets.assets_base_popup import (
+            NETWORK_ERROR_ABNORMAL,
+            NETWORK_ERROR_DISCONNECT,
+            TOUCH_TO_CLOSE,
+        )
+        from tasks.login.login import Login
+
+        labels = (
+            "NETWORK_ERROR_DISCONNECT",
+            "TOUCH_TO_CLOSE",
+            "NETWORK_ERROR_ABNORMAL",
+            "LOGIN_ERROR",
+            "BACK",
+        )
+
+        def gen(rng: random.Random) -> tuple[tuple[str, ...], bool, bool]:
+            present = tuple(label for label in labels if rng.random() < 0.5)
+            disconnected = "NETWORK_ERROR_DISCONNECT" in present
+            version_error = "TOUCH_TO_CLOSE" in present and rng.random() < 0.5
+            return present, disconnected, version_error
+
+        def prop(sample: tuple[tuple[str, ...], bool, bool]) -> None:
+            _present, disconnected, version_error = sample
+            if disconnected:
+                expected = NETWORK_ERROR_DISCONNECT
+            elif version_error:
+                expected = TOUCH_TO_CLOSE
+            else:
+                expected = NETWORK_ERROR_ABNORMAL
+            got = Login._select_login_retry_button(disconnected, version_error)
+            self.assertIs(got, expected, msg=repr(sample))
+            if not disconnected and not version_error:
+                self.assertIs(got, NETWORK_ERROR_ABNORMAL)
+                self.assertIsNot(got, TOUCH_TO_CLOSE)
+
+        edge = (
+            (("NETWORK_ERROR_ABNORMAL",), False, False),
+            (("NETWORK_ERROR_DISCONNECT",), True, False),
+            (("TOUCH_TO_CLOSE",), False, True),
+            (("NETWORK_ERROR_DISCONNECT", "TOUCH_TO_CLOSE"), True, True),
+            ((), False, False),
+        )
+        for_all(
+            gen,
+            prop,
+            trials=200,
+            seed=20261237,
+            edge_cases=edge,
+            shrinker=lambda _x: iter(()),
+            name="p2-login-retry-button",
+        )
+
+    def test_p2_season_server_update_strict_time_property_and_regression(self) -> None:
+        import re
+
+        import tasks.base.season_countdown as season
+
+        base = datetime(2026, 12, 23, 10, 0, 0)
+        update_parts = (
+            "02:00", "2:00", "18:00", "23:59", "00:00", "9:05", "03:00",
+            "02_0:00", "-0:00", "2:5", "+2:+0", "\u0662:\u0660\u0660", "24:00",
+            "02:60", "02:0", "02:00:00", "12\uff1a00", "invalid",
+        )
+
+        def expected(probe: datetime, update: str) -> datetime:
+            raw = update.strip() if isinstance(update, str) else ""
+            if not raw:
+                raw = season.DEFAULT_SERVER_UPDATE
+            parts = [p.strip() for p in raw.split(",") if p.strip()]
+            candidates: list[datetime] = []
+            for part in parts:
+                if not re.fullmatch(r"[0-9]{1,2}:[0-9]{2}", part):
+                    continue
+                hour_s, minute_s = part.split(":", 1)
+                hour, minute = int(hour_s, 10), int(minute_s, 10)
+                if not (0 <= hour <= 23 and 0 <= minute <= 59):
+                    continue
+                dt = probe.replace(hour=hour, minute=minute, second=0, microsecond=0)
+                if dt <= probe:
+                    dt += timedelta(days=1)
+                candidates.append(dt)
+            if candidates:
+                return min(candidates)
+            fallback = probe.replace(hour=2, minute=0, second=0, microsecond=0)
+            while fallback <= probe:
+                fallback += timedelta(days=1)
+            return fallback
+
+        def gen(rng: random.Random) -> tuple[datetime, str]:
+            count = rng.randint(1, 3)
+            update = ",".join(rng.choice(update_parts) for _ in range(count))
+            if rng.random() < 0.25:
+                update = " " + update + " "
+            probe = base + timedelta(seconds=rng.randint(-86400 * 30, 86400 * 30))
+            if rng.random() < 0.3:
+                probe = probe.replace(tzinfo=timezone(timedelta(hours=8)))
+            elif rng.random() < 0.3:
+                probe = probe.replace(tzinfo=timezone.utc)
+            return probe, update
+
+        def prop(sample: tuple[datetime, str]) -> None:
+            probe, update = sample
+            got = season._next_server_boundary_after(probe, update)
+            want = expected(probe, update)
+            self.assertEqual(got, want, msg=f"probe={probe!r} update={update!r}")
+            self.assertGreater(got, probe)
+            self.assertLessEqual(got, probe + timedelta(days=1))
+            self.assertEqual(got.tzinfo, probe.tzinfo)
+
+        edge = tuple(
+            (base, update)
+            for update in (
+                "02_0:00",
+                "-0:00",
+                "2:5",
+                "+2:+0",
+                "\u0662:\u0660\u0660",
+                "02:00,18:00",
+                "",
+                "02:00,bad",
+            )
+        )
+        for_all(
+            gen,
+            prop,
+            trials=200,
+            seed=20261238,
+            edge_cases=edge,
+            shrinker=lambda _x: iter(()),
+            name="p2-season-strict-update",
+        )
+
+        for weird in ("02_0:00", "-0:00", "2:5", "+2:+0", "\u0662:\u0660\u0660"):
+            self.assertEqual(
+                season._next_server_boundary_after(base, weird),
+                season._next_server_boundary_after(base, "02:00"),
+            )
+            self.assertEqual(
+                season._next_server_boundary_after(base, weird),
+                base.replace(day=24, hour=2, minute=0),
+            )
 
 if __name__ == "__main__":
     unittest.main()

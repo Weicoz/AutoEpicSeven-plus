@@ -1286,7 +1286,7 @@ def verify_inv1_redaction_closure(rng: random.Random) -> str:
         if name.startswith("redact_") and name.endswith("_text")
     )
 
-    def check_text(raw: str, secrets: tuple[str, ...]) -> None:
+    def check_text(raw: str, secrets: tuple[str, ...]) -> str:
         out = redact_text(raw)
         for secret in secrets:
             if secret and secret in out:
@@ -1297,19 +1297,69 @@ def verify_inv1_redaction_closure(rng: random.Random) -> str:
             raise InvariantFailure(
                 f"INV-1 idempotence counterexample: raw={raw!r} out={out!r}"
             )
+        return out
 
     fixed_texts = (
-        ("Authorization: CustomScheme SyntheticAuthValue987654", ("SyntheticAuthValue987654",)),
-        ('"Authorization": "CustomScheme SyntheticQuotedValue123"', ("SyntheticQuotedValue123",)),
+        ("Authorization: Token SyntheticFixedToken123", ("SyntheticFixedToken123",)),
+        ('"Authorization": "SyntheticQuotedValue123"', ("SyntheticQuotedValue123",)),
         (r"X:\Users\sample_u\AppData\Local\secret.json", ("sample_u", "secret.json")),
         ("cookies: session=camel_cookie_1; Path=/", ("camel_cookie_1",)),
-        ("accessToken=SyntheticAccessValue111 playerUid=uid_val_2", ("SyntheticAccessValue111", "uid_val_2")),
+        ("accessToken=token_camel_value_1 playerUid=uid_val_2", ("token_camel_value_1", "uid_val_2")),
     )
     for raw, secrets in fixed_texts:
         check_text(raw, secrets)
 
+    # Review r1 counterexamples: escaped-quote JSON, Bearer trailing creds, nested JSON object.
+    quoted_json = json.dumps(
+        {"Authorization": 'CustomScheme "quoted" tok_999', "status": 200},
+        ensure_ascii=False,
+    )
+    nested_json = json.dumps(
+        {"Authorization": {"scheme": "Token", "secret": "TOPSECRET_999"}, "status": 200},
+        ensure_ascii=False,
+    )
+    for raw, secret in (
+        (quoted_json, "tok_999"),
+        (nested_json, "TOPSECRET_999"),
+    ):
+        out = check_text(raw, (secret,))
+        parsed = json.loads(out)
+        if parsed.get("status") != 200 or parsed.get("Authorization") != "[REDACTED_TOKEN]":
+            raise InvariantFailure(
+                f"INV-1 JSON authorization counterexample: raw={raw!r} out={out!r}"
+            )
+    tail_raw = "Authorization: Bearer [REDACTED_TOKEN] extra_secret_999"
+    tail_out = check_text(tail_raw, ("extra_secret_999",))
+    if tail_out != "Authorization: [REDACTED_TOKEN]":
+        raise InvariantFailure(
+            f"INV-1 bearer trailing counterexample: raw={tail_raw!r} out={tail_out!r}"
+        )
+    nbsp_raw = "Authorization\u00a0: Token secret_nbsp_456"
+    nbsp_out = check_text(nbsp_raw, ("secret_nbsp_456",))
+    if nbsp_out != "Authorization\u00a0: [REDACTED_TOKEN]":
+        raise InvariantFailure(
+            f"INV-1 unicode-space authorization counterexample: out={nbsp_out!r}"
+        )
+
+    # Normal English/game keys must never be over-redacted by compact roots.
+    normal_values = {
+        "direction": "left",
+        "swipe_direction": "right",
+        "redirect_count": 3,
+        "direct_click": True,
+        "profile": "global_cn",
+        "telemetry_ms": 120,
+        "guide_step": 4,
+        "fluid_mode": True,
+    }
+    normal_out = rj._sanitize_fault_value(dict(normal_values))
+    if normal_out != normal_values:
+        raise InvariantFailure(
+            f"INV-1 normal English keys over-redacted: {normal_out!r}"
+        )
+
     schemes = ("Token", "ApiKey", "CustomScheme", "AWS4-HMAC-SHA256", "OAuth")
-    for index in range(150):
+    for _ in range(150):
         token = f"randtoken{rng.randrange(10**9):09d}"
         scheme = rng.choice(schemes)
         user = f"usr{rng.randrange(10**7):07d}"
@@ -1342,16 +1392,106 @@ def verify_inv1_redaction_closure(rng: random.Random) -> str:
             )
     phone = 13812345678
     sanitized = rj._sanitize_fault_value(
-        {"ocr_number": phone, "gold": 13812345679, "token": "SyntheticFaultValue333"}
+        {"ocr_number": phone, "gold": 13812345679, "token": "synthetic_token_value"}
     )
     if sanitized["ocr_number"] != rj._PHONE_REDACTED:
         raise InvariantFailure(
             f"INV-1 integer phone counterexample: ocr_number stayed {sanitized['ocr_number']!r}"
         )
-    if sanitized["gold"] != 13812345679 or sanitized["token"] == "SyntheticFaultValue333":
+    if sanitized["gold"] != 13812345679 or sanitized["token"] == "synthetic_token_value":
         raise InvariantFailure(f"INV-1 numeric whitelist/key boundary failed: {sanitized!r}")
     if rj._sanitize_fault_value(sanitized) != sanitized:
         raise InvariantFailure("INV-1 fault sanitizer is not idempotent")
+
+    credential_keys = (
+        "accessToken",
+        "playerUid",
+        "cookies",
+        "filePath",
+        "phoneNumber",
+        "homeDir",
+        "refreshToken",
+        "access_token",
+        "email",
+        "mobile",
+        "emailAddress",
+        "mobileNumber",
+    )
+    mixed_checked = 0
+    for _ in range(120):
+        token = f"randtoken{rng.randrange(10**9):09d}"
+        normal_subset = {
+            key: value for key, value in normal_values.items() if rng.random() < 0.5
+        }
+        mode = rng.randrange(5)
+        if mode in (0, 1, 2):
+            if mode == 0:
+                auth_value = f'CustomScheme "quoted" {token}'
+                allowed_auth = ("[REDACTED_TOKEN]",)
+            elif mode == 1:
+                auth_value = {"scheme": "Token", "secret": token}
+                allowed_auth = ("[REDACTED_TOKEN]",)
+            else:
+                auth_value = f"Bearer {token}"
+                allowed_auth = ("Bearer [REDACTED_TOKEN]", "[REDACTED_TOKEN]")
+            raw = json.dumps(
+                {"Authorization": auth_value, "status": 200, **normal_subset},
+                ensure_ascii=False,
+            )
+            out = check_text(raw, (token,))
+            parsed = json.loads(out)
+            if parsed.get("status") != 200 or parsed.get("Authorization") not in allowed_auth:
+                raise InvariantFailure(
+                    f"INV-1 mixed JSON auth counterexample: out={out!r}"
+                )
+            for key, value in normal_subset.items():
+                if parsed.get(key) != value:
+                    raise InvariantFailure(
+                        f"INV-1 JSON normal key over-redacted: {key!r} -> {parsed!r}"
+                    )
+        elif mode == 3:
+            raw = f"Authorization: {rng.choice(schemes)} {token}"
+            out = check_text(raw, (token,))
+            if "[REDACTED_TOKEN]" not in out:
+                raise InvariantFailure(f"INV-1 plain auth missing marker: {out!r}")
+        else:
+            raw = f"Authorization\u00a0: Token {token}"
+            out = check_text(raw, (token,))
+            if "[REDACTED_TOKEN]" not in out:
+                raise InvariantFailure(f"INV-1 nbsp auth missing marker: {out!r}")
+
+        cred_key = rng.choice(credential_keys)
+        random_phone = rng.randint(13_000_000_000, 19_999_999_999)
+        safe_phone = rng.choice((13_000_000_000, 19_999_999_999))
+        payload = {
+            cred_key: token,
+            "ocr_number": random_phone,
+            "gold": safe_phone,
+            "nested": {"accessToken": token},
+            **normal_subset,
+        }
+        clean = rj._sanitize_fault_value(payload)
+        serialized = json.dumps(clean, ensure_ascii=False)
+        if token in serialized or str(random_phone) in serialized:
+            raise InvariantFailure(
+                f"INV-1 mixed fault payload leaked: key={cred_key!r} -> {serialized}"
+            )
+        if clean.get(cred_key) != "[REDACTED]":
+            raise InvariantFailure(
+                f"INV-1 mixed fault credential key not redacted: {cred_key!r} -> {clean!r}"
+            )
+        if clean.get("ocr_number") != rj._PHONE_REDACTED or clean.get("gold") != safe_phone:
+            raise InvariantFailure(
+                f"INV-1 mixed fault phone boundary failed: {clean!r}"
+            )
+        for key, value in normal_subset.items():
+            if clean.get(key) != value:
+                raise InvariantFailure(
+                    f"INV-1 mixed fault normal key over-redacted: {key!r} -> {clean!r}"
+                )
+        if rj._sanitize_fault_value(clean) != clean:
+            raise InvariantFailure("INV-1 mixed fault sanitizer is not idempotent")
+        mixed_checked += 1
 
     adversarial = "\n".join(
         f"Authorization: CustomScheme token{index:08d} tail" for index in range(1500)
@@ -1364,8 +1504,9 @@ def verify_inv1_redaction_closure(rng: random.Random) -> str:
             f"INV-1 linear-time violation: elapsed={elapsed:.3f}s leak={'token00000001' in out}"
         )
     return (
-        "checked 5 fixed + 150 random redaction combos, 6 camel/plural fault keys, "
-        "int phone boundary, idempotence, and 1500-line linear timing"
+        f"checked 5 fixed + 4 review JSON/Bearer/nbsp cases + 150 random redaction combos "
+        f"+ {mixed_checked} mixed normal-key/credential/JSON combos, 6 camel/plural fault keys, "
+        "8 normal English keys, int phone boundary, idempotence, and 1500-line linear timing"
     )
 
 

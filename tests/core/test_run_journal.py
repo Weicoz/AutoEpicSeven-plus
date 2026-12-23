@@ -670,5 +670,106 @@ class AuditR1RedactionRegressionTests(unittest.TestCase):
         self.assertNotIn("13812345678", serialized)
 
 
+class AuditR2RedactionRegressionTests(unittest.TestCase):
+    def test_p1_fault_compact_roots_keep_normal_english_keys(self) -> None:
+        from module.local_api.run_journal import _sanitize_fault_value
+
+        normal = {
+            "direction": "left",
+            "swipe_direction": "right",
+            "redirect_count": 3,
+            "direct_click": True,
+            "profile": "global_cn",
+            "telemetry_ms": 120,
+            "guide_step": 4,
+            "fluid_mode": True,
+        }
+        self.assertEqual(_sanitize_fault_value(dict(normal)), normal)
+
+        redacted = _sanitize_fault_value(
+            {
+                "accessToken": "camel_secret_1",
+                "playerUid": "camel_secret_2",
+                "cookies": "camel_secret_3",
+                "filePath": "camel_secret_4",
+                "phoneNumber": "camel_secret_5",
+                "homeDir": "camel_secret_6",
+                "access_token": "camel_secret_7",
+                "refreshToken": "camel_secret_8",
+                "email": "camel_secret_9",
+                "mobile": "camel_secret_10",
+                "emailAddress": "camel_secret_11",
+                "mobileNumber": "camel_secret_12",
+                "emailaddress": "camel_secret_13",
+                "mobilephone": "camel_secret_14",
+            }
+        )
+        for key, value in redacted.items():
+            self.assertEqual(value, "[REDACTED]", msg=key)
+        serialized = json.dumps(redacted, ensure_ascii=False)
+        for leaked in (
+            "camel_secret_1", "camel_secret_2", "camel_secret_3", "camel_secret_4",
+            "camel_secret_5", "camel_secret_6", "camel_secret_7", "camel_secret_8",
+            "camel_secret_9", "camel_secret_10", "camel_secret_11", "camel_secret_12",
+            "camel_secret_13", "camel_secret_14",
+        ):
+            self.assertNotIn(leaked, serialized)
+
+    def test_p1_authorization_escaped_quotes_bearer_tail_and_nested_json(self) -> None:
+        # 1) JSON escaped quotes must be fully redacted without corrupting JSON.
+        raw_quoted = r'{"Authorization": "CustomScheme \"quoted\" tok_999", "status": 200}'
+        out_quoted = redact_sensitive_text(raw_quoted)
+        self.assertEqual(
+            out_quoted, '{"Authorization": "[REDACTED_TOKEN]", "status": 200}'
+        )
+        self.assertEqual(json.loads(out_quoted)["status"], 200)
+        self.assertNotIn("tok_999", out_quoted)
+        self.assertEqual(redact_sensitive_text(out_quoted), out_quoted)
+
+        # 2) Bearer with a redacted-looking prefix plus trailing secret must not escape.
+        raw_tail = "Authorization: Bearer [REDACTED_TOKEN] extra_secret_999"
+        out_tail = redact_sensitive_text(raw_tail)
+        self.assertEqual(out_tail, "Authorization: [REDACTED_TOKEN]")
+        self.assertNotIn("extra_secret_999", out_tail)
+        self.assertEqual(redact_sensitive_text(out_tail), out_tail)
+
+        # 3) Nested JSON object value must stay parseable and keep sibling fields.
+        raw_nested = (
+            '{"Authorization": {"scheme": "Token", "secret": "TOPSECRET_999"}, "status": 200}'
+        )
+        out_nested = redact_sensitive_text(raw_nested)
+        self.assertEqual(
+            json.loads(out_nested),
+            {"Authorization": "[REDACTED_TOKEN]", "status": 200},
+        )
+        self.assertNotIn("TOPSECRET_999", out_nested)
+        self.assertEqual(redact_sensitive_text(out_nested), out_nested)
+
+        # Deeper object / quoted strings with braces still stay valid JSON.
+        raw_deep = (
+            '{"Authorization": {"outer": {"note": "a}b"}, "secret": "DEEP_999"}, "status": 200}'
+        )
+        out_deep = redact_sensitive_text(raw_deep)
+        self.assertEqual(json.loads(out_deep)["status"], 200)
+        self.assertNotIn("DEEP_999", out_deep)
+        self.assertEqual(redact_sensitive_text(out_deep), out_deep)
+
+    def test_p2_unicode_header_space_and_redacted_marker_idempotence(self) -> None:
+        raw = "Authorization\u00a0: Token secret_nbsp_456"
+        out = redact_sensitive_text(raw)
+        self.assertEqual(out, "Authorization\u00a0: [REDACTED_TOKEN]")
+        self.assertNotIn("secret_nbsp_456", out)
+        self.assertEqual(redact_sensitive_text(out), out)
+
+        bearer = "Bearer\u00a0secret_nbsp_789"
+        out_bearer = redact_sensitive_text(bearer)
+        self.assertEqual(out_bearer, "Bearer\u00a0[REDACTED_TOKEN]")
+        self.assertEqual(redact_sensitive_text(out_bearer), out_bearer)
+
+        # A redacted marker followed by extra text must not be treated as complete.
+        tail = "Authorization: Bearer [REDACTED_TOKEN] trailing_secret_1"
+        self.assertNotIn("trailing_secret_1", redact_sensitive_text(tail))
+
+
 if __name__ == "__main__":
     unittest.main()

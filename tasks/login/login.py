@@ -122,6 +122,15 @@ class Login(UI):
             return False
         return self._login_click_would_trip_guard(TOUCH_TO_CLOSE)
 
+    @staticmethod
+    def _select_login_retry_button(disconnected: bool, version_error: bool):
+        """Pick the retry control whose cooldown matches the observed popup."""
+        if disconnected:
+            return NETWORK_ERROR_DISCONNECT
+        if version_error:
+            return TOUCH_TO_CLOSE
+        return NETWORK_ERROR_ABNORMAL
+
     def _defer_login_network_error(self, version_error: bool) -> None:
         if version_error:
             logger.warning('Version server unreachable during login, fallback to retry delay')
@@ -410,7 +419,7 @@ class Login(UI):
                 # Give the third retry its full interval to take effect. A
                 # persistent lost session shares the login-error restart, but
                 # the network flood budget survives that process transition.
-                retry_button = NETWORK_ERROR_DISCONNECT if disconnected else TOUCH_TO_CLOSE
+                retry_button = self._select_login_retry_button(disconnected, version_error)
                 stalled_disconnect = (retrying_network and not error_retried and disconnect_retries >= 3
                                       and self.interval_is_reached(retry_button))
                 if not stalled_disconnect:

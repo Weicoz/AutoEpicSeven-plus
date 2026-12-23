@@ -395,3 +395,35 @@ class AuditR1FaultReopenTests(unittest.TestCase):
             assert again is not None
             self.assertEqual(again["occurrences"], 3)
             self.assertEqual(again["status"], "open")
+
+    def test_p2_empty_or_null_status_recovers_to_open(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fault_path = Path(tmpdir) / "faults.jsonl"
+            first = record_fault(
+                task="Arena",
+                error_code="TaskFailed",
+                summary="empty status recovery",
+                log_path=fault_path,
+            )
+            self.assertIsNotNone(first)
+            for index, broken in enumerate(("", None), start=2):
+                rows = [
+                    json.loads(line)
+                    for line in fault_path.read_text(encoding="utf-8").splitlines()
+                    if line.strip()
+                ]
+                rows[0]["status"] = broken
+                fault_path.write_text(
+                    "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+                    encoding="utf-8",
+                )
+                recovered = record_fault(
+                    task="Arena",
+                    error_code="TaskFailed",
+                    summary="empty status recovery",
+                    log_path=fault_path,
+                )
+                self.assertIsNotNone(recovered)
+                assert recovered is not None
+                self.assertEqual(recovered["status"], "open")
+                self.assertEqual(recovered["occurrences"], index)

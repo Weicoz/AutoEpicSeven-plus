@@ -19,6 +19,7 @@ _NEGATIVE_NUMBER_RE = re.compile(r"[-−﹣－]\s*\d")
 _DATE_LIKE_RE = re.compile(
     r"\d{4}\s*年|\d{1,2}\s*月\s*\d{1,2}\s*[日号]|\d{4}[-/]\d{1,2}[-/]\d{1,2}"
 )
+_SERVER_UPDATE_PART_RE = re.compile(r"[0-9]{1,2}:[0-9]{2}")
 
 
 @dataclass(frozen=True)
@@ -78,11 +79,10 @@ def _next_server_boundary_after(probe: datetime, server_update: str) -> datetime
     parts = [p.strip() for p in raw.split(",") if p.strip()]
     candidates: list[datetime] = []
     for part in parts:
-        try:
-            hour_s, minute_s = part.split(":", 1)
-            hour, minute = int(hour_s), int(minute_s)
-        except (ValueError, TypeError, OverflowError):
+        if not _SERVER_UPDATE_PART_RE.fullmatch(part):
             continue
+        hour_s, minute_s = part.split(":", 1)
+        hour, minute = int(hour_s, 10), int(minute_s, 10)
         if not (0 <= hour <= 23 and 0 <= minute <= 59):
             continue
         dt = probe.replace(hour=hour, minute=minute, second=0, microsecond=0)
