@@ -1,31 +1,11 @@
 {
-  "stage": "global_cn/asia/tactical_archive/3/1",
+  "stage": "global_cn/asia/tactical_archive/seasonal_battle_content_2026_12_10/3/1",
   "lineup": {
     "allies": ["eda", "tamarinne", "laia", "psyche"],
     "enemies": ["charlotte", "enemy_upper", "ras", "doris"]
   },
   "reviewed": true,
   "steps": [
-    {
-      "actor": "eda",
-      "form": "base",
-      "skill": 3,
-      "soulburn": false,
-      "evidence": {"soulburn_plan": "manual_notes"},
-      "target": "charlotte",
-      "confirmed": ["actor", "form", "skill", "soulburn", "target"],
-      "require": []
-    },
-    {
-      "actor": "psyche",
-      "form": "base",
-      "skill": 3,
-      "soulburn": false,
-      "evidence": {"soulburn_plan": "manual_notes"},
-      "target": "psyche",
-      "confirmed": ["actor", "form", "skill", "soulburn", "target"],
-      "require": ["mana_zero"]
-    },
     {
       "actor": "tamarinne",
       "form": "base",
@@ -45,6 +25,26 @@
       "target": "psyche",
       "confirmed": ["actor", "form", "skill", "soulburn", "target"],
       "require": []
+    },
+    {
+      "actor": "eda",
+      "form": "base",
+      "skill": 3,
+      "soulburn": false,
+      "evidence": {"soulburn_plan": "manual_notes"},
+      "target": "charlotte",
+      "confirmed": ["actor", "form", "skill", "soulburn", "target"],
+      "require": []
+    },
+    {
+      "actor": "psyche",
+      "form": "base",
+      "skill": 3,
+      "soulburn": false,
+      "evidence": {"soulburn_plan": "manual_notes"},
+      "target": "psyche",
+      "confirmed": ["actor", "form", "skill", "soulburn", "target"],
+      "require": ["mana_zero"]
     },
     {
       "actor": "laia",

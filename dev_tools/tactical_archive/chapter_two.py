@@ -33,7 +33,7 @@ def _sample(frames, at):
 
 def review(frames):
     plan, = plans(2)
-    print(plan.source)
+    print(f'[{plan.event_id}] 三级档案第{plan.chapter}章：{plan.source}')
     completed = 0
     burn_turn = None
     enemies = {plan.names[key] for key in plan.lineup['enemies']}

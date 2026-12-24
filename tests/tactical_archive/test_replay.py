@@ -56,7 +56,9 @@ def check_owner(token, mode="strict"):
 
 
 def example(n):
-    return json.loads((EXAMPLES / f"round{n}.json").read_text(encoding="utf-8"))
+    from tasks.tactical_archive.engine import EVENT_ID
+
+    return json.loads((EXAMPLES / EVENT_ID / f"round{n}.json").read_text(encoding="utf-8"))
 
 
 def lineup():
@@ -331,6 +333,8 @@ class ChapterOneTests(unittest.TestCase):
         self.assertEqual((game.outcome, game.three_stars), ('victory', False))
 
     def test_retry_budget_and_uncertain_input(self):
+        from datetime import datetime
+
         from dev_tools.tactical_archive import play
 
         device = Mock()
@@ -338,8 +342,9 @@ class ChapterOneTests(unittest.TestCase):
         device.tap.return_value = True
         device.screen.return_value = control(1, hud.ACTOR_EDA, hud.BAR_EDA)
         output = io.StringIO()
-        with patch.object(play, 'preview', return_value=True), patch.object(play, 'abandon') as abandon, \
-                redirect_stdout(output):
+        with (patch.object(play, 'preview', return_value=True), patch.object(play, 'abandon') as abandon,
+              patch.object(play, 'aware_time', return_value=datetime.fromisoformat('2026-12-24T12:00:00+08:00')),
+              redirect_stdout(output)):
             self.assertFalse(play.play(device, 2, 'round1'))
             self.assertEqual((abandon.call_count, device.click.call_count, device.tap.call_count), (2, 1, 2))
             self.assertIn('尝试次数已耗尽', output.getvalue())
@@ -350,6 +355,54 @@ class ChapterOneTests(unittest.TestCase):
             self.assertEqual(device.tap.call_count, 2)
             device.click.assert_not_called()
             self.assertEqual(abandon.call_count, 2)
+
+    def test_archive_period_blocks_stale_input_not_offline_replay(self):
+        from dataclasses import replace
+        from datetime import timedelta
+
+        from dev_tools.tactical_archive import play
+        from module.game_info.catalog import load_info
+        from tasks.tactical_archive.engine import EVENT_ID
+
+        info = load_info()
+        period = next(p for p in info.periods if p.event_id == EVENT_ID and p.server_family == 'OVERSEA')
+        device = Mock()
+        device.source = play.time.monotonic()
+        device.shell.return_value = 'sent'
+        with patch.object(play, 'aware_time', return_value=period.start):
+            self.assertTrue(play.Device.tap(device, 'enter', (640, 655)))
+        device.reset_mock()
+        with patch.object(play, 'aware_time', return_value=period.end):
+            with self.assertRaises(PermissionError):
+                play.Device.tap(device, 'enter', (640, 655))
+            device.shell.assert_not_called()
+            with self.assertRaises(PermissionError):
+                play.fight(device, play.rotations())
+            device.wait.assert_not_called()
+            report = replay(frames(lineup(), control(), star(), victory()))
+            self.assertEqual(draft(report)['stage'], example(1)['stage'])
+
+        other = replace(period, event_id='seasonal_battle_content_next',
+                        start=period.end, end=period.end + timedelta(days=1))
+        with (patch.object(play, 'aware_time', return_value=other.start),
+              patch.object(play, 'load_info', return_value=replace(info, periods=(other,))),
+              self.assertRaisesRegex(PermissionError, other.event_id)):
+            play._require_current()
+
+    def test_archive_period_rejects_unbound_or_other_jobs(self):
+        from dev_tools.tactical_archive import plan
+        from tasks.tactical_archive.engine import EVENT_ID
+
+        job = example(1)
+        for replacement in ('', 'seasonal_battle_content_other/'):
+            stage = job['stage'].replace(EVENT_ID + '/', replacement)
+            with self.assertRaises(ValueError):
+                load_review(dict(job, stage=stage))
+            with self.assertRaises(ValueError):
+                draft({'stage': stage, 'steps': []})
+        with (patch.object(plan.yaml, 'safe_load', return_value={'event_id': 'another', 'chapter': 2}),
+              self.assertRaisesRegex(ValueError, '期次')):
+            plan.plans(2)
 
     def test_unconfirmed_cast_does_not_restart(self):
         game = self.attempt()

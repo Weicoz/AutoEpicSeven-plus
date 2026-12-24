@@ -41,6 +41,8 @@ def load_review(document):
 
 
 def draft(report):
+    if report.get("stage") != STAGE:
+        raise ValueError("录像报告缺少期次或与当前审核关卡不符")
     steps = [
         {
             **{key: row[key] for key in FIELDS},
@@ -229,7 +231,7 @@ def replay(frames, *, review=None, matchup=None, mode="strict", allow_auto=False
         report["frames"][i]["detail"] = detail
     # Leave candidates identical to the video command, including all flags.
     # Per-frame details and the rehearsal are separate sources of information.
-    report.update(matchup=plans[0].matchup, rehearsal=plans[0].finish(), observer="vision")
+    report.update(stage=STAGE, matchup=plans[0].matchup, rehearsal=plans[0].finish(), observer="vision")
     if entry is not None:
         if not any(f.get("request_ns") == entry["next_request_ns"] for f in report["frames"]):
             raise ValueError("Missing post-entry sample")

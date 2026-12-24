@@ -30,7 +30,10 @@ capture deadline and calls stop() on cancellation or loss of input.
 from copy import deepcopy
 from time import monotonic
 
-STAGE = "global_cn/asia/tactical_archive/3/1"
+# Content identity, not a clock lookup: old recordings must remain replayable
+# after rollover. A later season can reuse the chapter number and portraits.
+EVENT_ID = "seasonal_battle_content_2026_12_10"
+STAGE = f"global_cn/asia/tactical_archive/{EVENT_ID}/3/1"
 # Matchup portrait order, not target numbers. enemy_upper is the second
 # portrait on the opponent strip, deliberately not a guessed hero name.
 LINEUP = {

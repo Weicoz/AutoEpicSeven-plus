@@ -12,11 +12,13 @@ import cv2
 from adbutils import AdbClient, AdbDevice
 
 from module.config import server
+from module.game_info.catalog import aware_time, load_info
 from tasks.dungeon.assets.assets_dungeon_episode_battle import (
     EPISODE_BATTLE_CONTROLS_CHECK,
 )
 from tasks.tactical_archive import vision
 from tasks.tactical_archive.assets import assets_tactical_archive_vision as hud
+from tasks.tactical_archive.engine import EVENT_ID
 
 from .capture import raw_screenshot
 from .chapter_one import ChapterOne, rotations
@@ -39,6 +41,15 @@ def result_menu(image):
     return (vision._score(image, hud.ARCHIVE_RETURN) > .8
             and label(image, (139, 645, 188, 673), '返回')
             and label(image, (1105, 645, 1195, 672), '重新进行'))
+
+
+def _require_current():
+    # An open calendar window does not qualify another season's assets.
+    # Recheck at input time: a run or a retry can straddle the cutoff.
+    period = load_info().current('seasonal_battle_content', 'OVERSEA', aware_time())
+    if period is None or period.event_id != EVENT_ID:
+        actual = period.event_id if period else '未开放或未登记'
+        raise PermissionError(f'战术档案期次不符：作业 {EVENT_ID}，国际服 {actual}，停止输入')
 
 
 class Device:
@@ -89,6 +100,7 @@ class Device:
 
     def tap(self, kind, point):
         self.check()
+        _require_current()
         if time.monotonic() - self.source > 1.5:
             raise TimeoutError('Stale control')
         print(kind, point, flush=True)
@@ -149,6 +161,7 @@ _REASONS = {
 
 
 def fight(device, jobs):
+    _require_current()
     matchup = device.wait(lambda im: preview(im) or chapter_list(im), 'archive')
     if not preview(matchup):
         if not device.tap('chapter', (1072, 165)):
@@ -199,7 +212,7 @@ def play(device, attempts, selected=None):
     jobs = rotations(selected)
     stats = defaultdict(Counter)
     for n in range(1, attempts + 1):
-        print(f'尝试 {n}/{attempts}', flush=True)
+        print(f'[{EVENT_ID}] 尝试 {n}/{attempts}', flush=True)
         start = time.monotonic()
         battle = fight(device, jobs)
         name = battle.engine.plan.name if battle.engine else '未匹配先手'
@@ -218,7 +231,7 @@ def play(device, attempts, selected=None):
         else:
             print(f'尝试次数已耗尽：{reason}', flush=True)
     for name, total in stats.items():
-        print(name, '，'.join(f'{k}={v:g}' for k, v in total.items()), flush=True)
+        print(f'[{EVENT_ID}] {name}', '，'.join(f'{k}={v:g}' for k, v in total.items()), flush=True)
     return battle.outcome == 'victory'
 
 
@@ -231,6 +244,7 @@ def main():
     args = parser.parse_args()
     server.lang = 'global_cn'
     cv2.setNumThreads(1)
+    _require_current()
     device = Device(args.serial, args.lock_cli)
     return 0 if play(device, args.attempts, args.plan) else 1
 

@@ -18,8 +18,8 @@ from tasks.dungeon.assets.assets_dungeon_state import (
     AUTO_COMBAT_SKILL_OPENED,
 )
 from tasks.tactical_archive.assets import assets_tactical_archive_vision as hud
+from tasks.tactical_archive.engine import STAGE as _STAGE
 
-_STAGE = "global_cn/asia/tactical_archive/3/1"
 _LINEUP = {
     "allies": ["eda", "tamarinne", "laia", "psyche"],
     "enemies": ["charlotte", "enemy_upper", "ras", "doris"],

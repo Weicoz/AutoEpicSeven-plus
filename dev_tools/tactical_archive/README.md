@@ -2,6 +2,12 @@
 
 国际服亚洲简中三级档案：第 1 章（赛姬对夏绿蒂）可实机重打；第 2 章（赛姬对平衡的尤贝乌斯）只做录像核对。没有常规调度任务。
 
+## 按活动期次区分
+
+本期为赛姬，资料 ID `seasonal_battle_content_2026_12_10`。以下作业路径均相对于 `examples/seasonal_battle_content_2026_12_10/`。开放时间从 `module/game_info/data.yaml` 按服读取，实机仅支持国际服亚洲简中。每局入场及每次点击前核对期次，截止时刻即停。未登记下一期、同章复刻或阵容相同，都不能自动沿用旧作业。
+
+新一期单独建目录，按新的资料 ID 核对作业、关卡、素材及目标；保留旧期目录。离线复核按指定资料而非今天日期，报告和审核记录的 `stage` 含期次。没有期次的旧记录须先核实来源，不自动补成当期。
+
 ## 实机重打第一章
 
 先独占目标设备、核实调度停用，保持游戏前台且无人手操。在 1280×720 的战术档案列表或「三级档案第1章」对阵页，使用持锁会话的 `ORCA_DEVICE_LOCK_AGENT_ID`，从项目根目录执行：
@@ -16,7 +22,7 @@ python -B -m dev_tools.tactical_archive.play --serial "$SERIAL" --lock-cli "$LOC
 
 ## 作业怎样读
 
-`examples/chapter1.yaml` 的 `orders` 从左往右执行。只有 `exchange` 中的块能互换，块内动作不能拆开；`after` 要求莱娅先等偶像第一次拉条。末两手不能换序。`basics` 仅允许在收尾前、对应技能冷却且已选中普攻时，艾妲和莱娅各补一次。手数不等于回合数。目标是点选对象，不表示效果只作用于它。执行前仍核对 `round1.json`、`round2.json` 的逐项审核，修改 YAML 不能增加未经审核的技能或目标。
+`chapter1.yaml` 的 `orders` 从左往右执行。只有 `exchange` 中的块能互换，块内动作不能拆开；`after` 要求莱娅先等偶像第一次拉条。末两手不能换序。`basics` 仅允许在收尾前、对应技能冷却且已选中普攻时，艾妲和莱娅各补一次。手数不等于回合数。目标是点选对象，不表示效果只作用于它。执行前仍核对 `round1.json`、`round2.json` 的逐项审核，修改 YAML 不能增加未经审核的技能或目标。
 
 ## 第二章：从分段录像复核候选
 
@@ -24,7 +30,7 @@ python -B -m dev_tools.tactical_archive.play --serial "$SERIAL" --lock-cli "$LOC
 python -B -m dev_tools.tactical_archive.chapter_two "三级档案第2章.mp4"
 ```
 
-使用落叶残华qwq 的 [BV1MzCJz8EVH](https://www.bilibili.com/video/BV1MzCJz8EVH) 原分段（960×676，未剪辑）。按该片时标核对章节、对手、当前行动者、技能字幕、末手烧魂开关和结算。不是任意录像自动解析。第 5、6 回合敌方行动期间出现的我方字幕不算作业步骤。`examples/chapter2.yaml` 默认严格顺序，`null` 是证据缺失，不是任选。未核对试用阵容、主目标和完整输入，不允许实机执行；不套用第一章目标、回合上限或补普攻。
+使用落叶残华qwq 的 [BV1MzCJz8EVH](https://www.bilibili.com/video/BV1MzCJz8EVH) 原分段（960×676，未剪辑）。按该片时标核对章节、对手、当前行动者、技能字幕、末手烧魂开关和结算。不是任意录像自动解析。第 5、6 回合敌方行动期间出现的我方字幕不算作业步骤。`chapter2.yaml` 默认严格顺序，`null` 是证据缺失，不是任选。未核对试用阵容、主目标和完整输入，不允许实机执行；不套用第一章目标、回合上限或补普攻。
 
 ## 离线回放
 
@@ -157,8 +163,8 @@ python -B -m dev_tools.tactical_archive.replay battle.mp4 --out report.json --dr
 
 ```powershell
 python -B -m dev_tools.tactical_archive.replay battle.mp4 --job review.json --out rehearsal.json
-python -B -m dev_tools.tactical_archive.replay battle.mp4 --job dev_tools/tactical_archive/examples/round1.json --out first.json
-python -B -m dev_tools.tactical_archive.replay battle.mp4 --job dev_tools/tactical_archive/examples/round2.json --mode clear --allow-auto --out second.json
+python -B -m dev_tools.tactical_archive.replay battle.mp4 --job dev_tools/tactical_archive/examples/seasonal_battle_content_2026_12_10/round1.json --out first.json
+python -B -m dev_tools.tactical_archive.replay battle.mp4 --job dev_tools/tactical_archive/examples/seasonal_battle_content_2026_12_10/round2.json --mode clear --allow-auto --out second.json
 python -B -m dev_tools.tactical_archive.replay battle.e7frames --job review.json --mode both --allow-auto --out both.json
 python -B -m dev_tools.tactical_archive.replay battle.e7frames --job review.json --entry entry.json --mode both --allow-auto --out entered.json
 ```

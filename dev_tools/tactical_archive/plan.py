@@ -5,7 +5,9 @@ from pathlib import Path
 
 import yaml
 
-EXAMPLES = Path(__file__).with_name('examples')
+from tasks.tactical_archive.engine import EVENT_ID
+
+EXAMPLES = Path(__file__).with_name('examples') / EVENT_ID
 
 
 class OffAxis(ValueError):
@@ -15,6 +17,7 @@ class OffAxis(ValueError):
 @dataclass(frozen=True)
 class Plan:
     name: str
+    event_id: str
     source: str
     chapter: int
     turn_limit: int
@@ -94,8 +97,8 @@ class Plan:
 
 def plans(chapter):
     data = yaml.safe_load((EXAMPLES / f'chapter{chapter}.yaml').read_text(encoding='utf-8'))
-    if data['chapter'] != chapter:
-        raise ValueError('作业章节不符')
+    if data.get('event_id') != EVENT_ID or data['chapter'] != chapter:
+        raise ValueError(f'作业期次或章节不符：应为 {EVENT_ID} 第 {chapter} 章')
     orders = data.pop('orders')
     data['exchange'] = tuple(map(tuple, data.get('exchange', ())))
     return [Plan(name=name, order=tuple(order), **data) for name, order in orders.items()]
