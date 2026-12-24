@@ -596,7 +596,6 @@ class DailyHotPathOptimizationTests(unittest.TestCase):
         store._item_ready_for_purchase = Mock(return_value=True)
         store._has_item = Mock(return_value=False)
         store._scroll_inheritance_store_once = Mock()
-        store._wait_inheritance_scroll_settle = Mock()
         store._purchase_item = Mock(return_value=PurchaseResult(True, 1))
         store._record_purchase_result = Mock()
         store._record_purchase_time = Mock()
@@ -629,12 +628,14 @@ class DailyHotPathOptimizationTests(unittest.TestCase):
         store._goto_inheritance_stone_store = Mock()
         store._reset_inheritance_store_view = Mock()
         store._inheritance_store_view_complete = Mock(return_value=False)
+        # The merged locator requires a settled shelf observation before a
+        # timed scroll and two stable active frames after it.
+        store._inheritance_scroll_positions = Mock(return_value={MOROGORA: 300})
         # First item requires 1 scroll before becoming ready; second item is immediately ready.
-        ready_seq = iter([False, True, True])
+        ready_seq = iter([False, True, True, True])
         store._item_ready_for_purchase = Mock(side_effect=lambda _item: next(ready_seq))
         store._has_item = Mock(return_value=False)
         store._scroll_inheritance_store_once = Mock()
-        store._wait_inheritance_scroll_settle = Mock(return_value=True)
         store._purchase_item = Mock(return_value=PurchaseResult(True, 1))
         store._record_purchase_result = Mock()
         store._record_purchase_time = Mock()

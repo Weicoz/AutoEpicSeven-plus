@@ -242,13 +242,16 @@ class StoreInheritanceCooldownTest(unittest.TestCase):
                 self.assertEqual(replay.actions, [
                     (3, POTENTIAL_FRAGMENTS.name if multi else EQUIPMENT_REFORGING_STONE_SELECTION_CHEST.name),
                     (4, 'BUY_CONFIRM_MULTI' if multi else 'BUY_CONFIRM_SINGLE'),
-                    (18, GREATER_ACCESSORY_CHARM.name), (19, 'BUY_CONFIRM_SINGLE'),
+                    # The plus fast path keeps the confirmed inheritance tab after
+                    # a settled purchase, so the next order starts one frame
+                    # earlier without re-entering the sibling tab.
+                    (17, GREATER_ACCESSORY_CHARM.name), (19, 'BUY_CONFIRM_SINGLE'),
                 ])
                 first = 'inheritance_potential_fragments' if multi else 'inheritance_reforging_stone_selection_chest'
                 self.assertEqual(replay.task.purchase_stats, {
                     first: 2 if multi else 1, 'inheritance_greater_accessory_charm': 1,
                 })
-                replay.task._reset_inheritance_store_view.assert_called_once_with()
+                replay.task._reset_inheritance_store_view.assert_not_called()
 
     def test_user_screenshot_has_four_cooldown_clocks(self):
         store = self.make_store()

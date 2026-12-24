@@ -764,8 +764,11 @@ class ActivityVisibilityUITests(unittest.TestCase):
         hidden = {call.args[0] for call in self.gui.pin_set_hidden_arg.call_args_list}
         shown = {call.args[0] for call in self.gui.pin_remove_hidden_arg.call_args_list}
         self.assertEqual(shown, set())
-        self.assertEqual(hidden, {f'LimitedActivity.LimitedActivity.{name}' for name in (
-            'GetSupportReward', 'GetCompletionRecord', 'GetEpicPathDailyReward')})
+        self.assertEqual(hidden, {
+            'Alas.Emulator.ServerRegion',
+            *{f'LimitedActivity.LimitedActivity.{name}' for name in (
+                'GetSupportReward', 'GetCompletionRecord', 'GetEpicPathDailyReward')},
+        })
         for package, language in (('OVERSEA-Play', 'cn'), ('OVERSEA-Play', 'en'), ('OVERSEA-Play', 'auto')):
             self.gui.pin_set_hidden_arg.reset_mock()
             self.gui.pin_remove_hidden_arg.reset_mock()
