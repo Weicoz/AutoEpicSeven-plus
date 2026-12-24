@@ -8,6 +8,7 @@ import yaml
 from tasks.tactical_archive.engine import EVENT_ID
 
 EXAMPLES = Path(__file__).with_name('examples') / EVENT_ID
+TIERS = {3: '三级', 2: '二级', 1: '一级', 'special': '特殊', 'forbidden': '禁忌'}
 
 
 class OffAxis(ValueError):
@@ -20,7 +21,8 @@ class Plan:
     event_id: str
     source: str
     chapter: int
-    turn_limit: int
+    tier: int | str
+    turn_limit: int | None
     lineup: dict
     names: dict
     steps: dict
@@ -28,11 +30,25 @@ class Plan:
     exchange: tuple = ()
     after: dict | None = None
     basics: dict | None = None
+    mode: str = 'manual'
+    video: dict | None = None
+
+    @property
+    def title(self):
+        return f'{TIERS[self.tier]}档案第{self.chapter}章'
 
     def __post_init__(self):
-        if type(self.turn_limit) is not int or self.turn_limit < 1 or not self.source:
-            raise ValueError('作业需要来源和正整数回合上限')
-        if not self.order or len(set(self.order)) != len(self.order) or set(self.order) != self.steps.keys():
+        if type(self.tier) is int:
+            if type(self.turn_limit) is not int or self.turn_limit < 1:
+                raise ValueError('普通章节需要正整数回合上限')
+        elif self.turn_limit is not None:
+            raise ValueError('特殊和禁忌档案没有回合任务')
+        if not self.source or self.mode not in ('manual', 'auto') or bool(self.order) != (self.mode == 'manual'):
+            raise ValueError('需要来源；手动作业须有步骤，自动实录不能推测手动步骤')
+        actors = self.lineup['allies'] + self.lineup['enemies']
+        if len(set(actors)) != len(actors) or any(not self.names.get(key) for key in actors):
+            raise ValueError('阵容标识不得重复或缺少名称')
+        if len(set(self.order)) != len(self.order) or set(self.order) != self.steps.keys():
             raise ValueError(f'{self.name}：每手须且只能出现一次')
         for key, step in self.steps.items():
             if (step['actor'] not in self.lineup['allies'] or not step['intent']
@@ -40,6 +56,8 @@ class Plan:
                     or step['target'] not in [None, *self.lineup['allies'], *self.lineup['enemies']]
                     or type(step.get('soulburn', False)) not in (bool, type(None))):
                 raise ValueError(f'{key}：角色、技能、目标或说明无效')
+        if self.video is not None:
+            self._check_timeline()
         movable = [key for block in self.exchange for key in block]
         if len(set(movable)) != len(movable) or set(movable) != set(self.order[:len(movable)]):
             raise ValueError('可交换块必须恰好覆盖连续的开局步骤')
@@ -57,6 +75,24 @@ class Plan:
             if (before < len(movable) or self.basics['target'] not in self.lineup['enemies']
                     or any(self.order.index(key) >= before for key in self.basics['cooling'])):
                 raise ValueError('补普攻必须在指定技能之后、固定步骤之前')
+
+    def _check_timeline(self):
+        video = self.video
+        previous, turn = video['preview_ms'], 0
+        for key in self.order:
+            step = self.steps[key]
+            at = step['at_ms']
+            if (not step['caption'] or not turn < step['turn'] <= video['result_turn']
+                    or not previous < at < video['result_ms']):
+                raise ValueError(f'{key}：施放字幕、回合或时标顺序不符')
+            if ('burn_ms' in step) != (step.get('soulburn') is True):
+                raise ValueError(f'{key}：烧魂需要独立开关画面')
+            for field in ('turn_ms', 'burn_ms'):
+                if field in step and not previous < step[field] < at:
+                    raise ValueError(f'{key}：{field} 必须在本手施放前且在前一手后')
+            previous, turn = at, step['turn']
+        if not video['preview_ms'] < video['result_ms'] or video['result_turn'] < 1:
+            raise ValueError('预览和结算时标或回合无效')
 
     def describe(self, key):
         step = self.steps[key]
@@ -95,10 +131,13 @@ class Plan:
         return None
 
 
-def plans(chapter):
-    data = yaml.safe_load((EXAMPLES / f'chapter{chapter}.yaml').read_text(encoding='utf-8'))
-    if data.get('event_id') != EVENT_ID or data['chapter'] != chapter:
-        raise ValueError(f'作业期次或章节不符：应为 {EVENT_ID} 第 {chapter} 章')
+def plans(chapter, *, tier=3):
+    if tier not in TIERS or type(chapter) is not int or chapter not in (1, 2, 3):
+        raise ValueError('未知档案等级或章节')
+    prefix = f'tier{tier}' if isinstance(tier, int) else tier
+    data = yaml.safe_load((EXAMPLES / f'{prefix}_chapter{chapter}.yaml').read_text(encoding='utf-8'))
+    if (data.get('event_id'), data.get('tier'), data.get('chapter')) != (EVENT_ID, tier, chapter):
+        raise ValueError(f'作业期次、等级或章节不符：应为 {EVENT_ID} {TIERS[tier]}档案第{chapter}章')
     orders = data.pop('orders')
     data['exchange'] = tuple(map(tuple, data.get('exchange', ())))
     return [Plan(name=name, order=tuple(order), **data) for name, order in orders.items()]

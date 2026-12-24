@@ -18,11 +18,41 @@ def local_path(value):
     return path
 
 
-def decode(stream):
+def _open_video(stream):
     """Read file-like bytes only. Disable nested playlist and external protocol access."""
     options = {'format_whitelist': 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,flv,mpegts',
                'protocol_whitelist': 'none'}
-    with av.open(stream, mode='r', options=options) as container:
+    return av.open(stream, mode='r', options=options)
+
+
+def sample_video(source, times, size):
+    """Sparse guide markers, not a continuous replay: never infer intervening inputs."""
+    with local_path(source).open('rb') as stream, _open_video(stream) as container:
+        if not container.streams.video:
+            raise ValueError('缺少视频轨道')
+        video = container.streams.video[0]
+        video.thread_count = 1
+        previous = None
+        for at in times:
+            if previous is None or at - previous > 2000:
+                container.seek(int(at / 1000 / video.time_base), stream=video)
+                frames = container.decode(video)
+            for frame in frames:
+                if frame.pts is None or frame.is_corrupt:
+                    raise ValueError(f'{at}ms：缺少呈现时标或画面损坏')
+                stamp = round(frame.pts * frame.time_base * 1000)
+                if stamp >= at:
+                    if stamp - at > 40 or (frame.width, frame.height) != tuple(size):
+                        raise ValueError(f'{at}ms：时标或画幅与来源不符')
+                    yield frame.to_ndarray(format='rgb24')
+                    previous = stamp
+                    break
+            else:
+                raise ValueError(f'{at}ms：录像提前结束')
+
+
+def decode(stream):
+    with _open_video(stream) as container:
         if not container.streams.video:
             raise ValueError('缺少视频轨道')
         for frame in container.decode(video=0):

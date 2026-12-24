@@ -1,0 +1,29 @@
+event_id: seasonal_battle_content_2026_12_10
+tier: forbidden
+chapter: 1
+source: 小琴pdesire / BV1fACozUEAt / 禁忌档案第1章（指定支援与自有英雄）
+turn_limit: null
+lineup:
+  allies: [chloe, cartuja, cecilia, setsuka]
+  enemies: [yufine, schniel, twins, basar]
+names:
+  chloe: 仆人克萝爱
+  cartuja: 暗行者卡尔图哈
+  cecilia: 兔女郎女仆赛西莉亚
+  setsuka: 雪花
+  yufine: 深渊优芬妮
+  schniel: 修尼尔
+  twins: 里安娜路西艾拉
+  basar: 沙漠宝石巴萨尔
+steps:
+  supper: {actor: cecilia, skill: 3, target: null, soulburn: false, caption: 最后的晚餐, intent: 资源达100后施放群攻，等待优芬妮行动和雪花反击, turn: 5, at_ms: 1139000}
+  assault: {actor: cartuja, skill: 3, target: basar, soulburn: false, caption: 强袭, intent: 击倒最后的沙漠宝石巴萨尔, turn: 7, at_ms: 1158000}
+orders:
+  xiaoqin: [supper, assault]
+video:
+  id: BV1fACozUEAt
+  size: [1546, 1080]
+  preview_ms: 1093000
+  result_ms: 1167000
+  result_turn: 7
+  notes: 关卡无任务，未见另选禁忌条件。战术效果为后排资源提升60%、属性有利时伤害提升30%。上位赛西莉亚为指定支援，自有雪花在后排，卡尔图哈下位，克萝爱前排。录像中克萝爱速度221、效果抗性164%（速度及免疫套），1090秒点击配戴满级波涛的祈愿，最低练度未核。前4回合为敌方行动，雪花多次触发斜线斩击及拔刀，不是手动技能；第5回合群攻点选对象未核。第6回合雪花反击带走优芬妮后才是最后一手。

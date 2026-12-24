@@ -1,0 +1,35 @@
+event_id: seasonal_battle_content_2026_12_10
+tier: 2
+chapter: 1
+source: 落叶残华qwq / BV1MzCJz8EVH / 二级档案第1章
+turn_limit: 10
+lineup:
+  allies: [psyche, setsuka, charlotte, eda]
+  enemies: [lilias, enemy_upper, vildred, purrgis]
+names:
+  psyche: 赛姬
+  setsuka: 雪花
+  charlotte: 年轻的女王夏绿蒂
+  eda: 庆典艾妲
+  lilias: 支配者莉莉亚斯
+  enemy_upper: 敌方上位暗属性魔导士
+  vildred: 执行官维德瑞
+  purrgis: 大将法济斯
+steps:
+  festival: {actor: eda, skill: 3, target: null, soulburn: null, caption: 我来试一试, intent: 群攻后等待维德瑞反击及艾妲追加技能, turn: 3, at_ms: 17000}
+  ascend: {actor: psyche, skill: 3, target: psyche, soulburn: null, caption: 末日之时, intent: 满资源后变身, turn: 5, at_ms: 43000}
+  weaken: {actor: eda, skill: 1, target: purrgis, soulburn: null, caption: 好害羞, intent: 普攻前排大将法济斯, turn: 7, turn_ms: 59500, at_ms: 62000}
+  finish: {actor: charlotte, skill: 3, target: vildred, soulburn: true, caption: 拉马雷的意志, intent: 烧魂攻击仅剩的执行官维德瑞, turn: 9, burn_ms: 75000, at_ms: 76000}
+orders:
+  luoye: [festival, ascend, weaken, finish]
+video:
+  id: BV1MzCJz8EVH
+  size: [960, 676]
+  preview_ms: 500
+  result_ms: 88000
+  annotations:
+    17000: {rgb_sha256_128: de1780e7b644cd34ea1a04c749b29587, 施放者: 庆典艾妲}
+    59500: {rgb_sha256_128: 11066cff8024ac4f702d23b7ee8f145c, 当前行动者: 庆典艾妲}
+    62000: {rgb_sha256_128: 93b1241f02be53a7c728dc67b9626a76, 施放者: 庆典艾妲}
+  result_turn: 9
+  notes: 预览已勾选首次完成、15回合和10回合条件；本局第9回合胜利，未核是否全为试用英雄。敌方上位姓名未核。第3回合群攻只见点技能，结局已定为自动追加；雪花的斜线斩击和赛姬的终焉之光均不另计手。第7回合公告遮挡回合数，59500毫秒可见艾妲及回合数，61333毫秒点大将法济斯。第9回合75000毫秒可见Cancel，75333毫秒点维德瑞，未核实扣魂。其余手烧魂未核。

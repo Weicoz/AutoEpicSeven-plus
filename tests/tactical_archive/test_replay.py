@@ -368,6 +368,7 @@ class ChapterOneTests(unittest.TestCase):
         period = next(p for p in info.periods if p.event_id == EVENT_ID and p.server_family == 'OVERSEA')
         device = Mock()
         device.source = play.time.monotonic()
+        device.family = 'OVERSEA'
         device.shell.return_value = 'sent'
         with patch.object(play, 'aware_time', return_value=period.start):
             self.assertTrue(play.Device.tap(device, 'enter', (640, 655)))
@@ -388,6 +389,48 @@ class ChapterOneTests(unittest.TestCase):
               patch.object(play, 'load_info', return_value=replace(info, periods=(other,))),
               self.assertRaisesRegex(PermissionError, other.event_id)):
             play._require_current()
+
+        cn = next(p for p in info.periods if p.event_id == EVENT_ID and p.server_family == 'CN')
+        device.family = 'CN'
+        device.source = play.time.monotonic()
+        device.reset_mock()
+        with patch.object(play, 'aware_time', return_value=cn.start):
+            with self.assertRaises(PermissionError):
+                play.Device.tap(device, 'enter', (640, 655))
+            device.shell.assert_not_called()
+            self.assertTrue(play.Device.tap(device, 'archive_card', (431, 202)))
+        device.reset_mock()
+        with patch.object(play, 'aware_time', return_value=cn.end):
+            with self.assertRaises(PermissionError):
+                play.Device.tap(device, 'archive_card', (431, 202))
+            device.shell.assert_not_called()
+
+    def test_cn_archive_lock_stops_before_chapter(self):
+        from dev_tools.tactical_archive import cn_entry, play
+        from tasks.tactical_archive.assets import assets_tactical_archive_entry as entry
+
+        def scene(*assets):
+            image = frame()
+            for asset in assets:
+                button = asset.data_buttons['cn']
+                x, y, u, v = button.area
+                image[y:v, x:u] = button.image
+            return image
+
+        card = scene(entry.ARCHIVE_SEASON_TAB, entry.ARCHIVE_CARD)
+        lock = scene(entry.ARCHIVE_LOCK_TITLE, entry.ARCHIVE_REQUIREMENT, entry.ARCHIVE_LOCK_CLOSE)
+        self.assertFalse(cn_entry.locked(scene(entry.ARCHIVE_LOCK_TITLE, entry.ARCHIVE_LOCK_CLOSE)))
+        self.assertFalse(cn_entry.season(card // 2))
+        self.assertFalse(cn_entry.season(lineup()))
+        device = Mock()
+        device.screen.side_effect = [card, scene(entry.ARCHIVE_LOCK_TITLE), lock, card]
+        device.source = 10
+        device.wait = play.Device.wait.__get__(device)
+        device.tap.return_value = True
+        with patch.object(play.time, 'monotonic', return_value=10):
+            self.assertEqual(cn_entry.probe(device), 'locked')
+        self.assertEqual([call.args[0] for call in device.tap.call_args_list],
+                         ['archive_card', 'archive_lock_close'])
 
     def test_archive_period_rejects_unbound_or_other_jobs(self):
         from dev_tools.tactical_archive import plan
@@ -449,18 +492,46 @@ class ChapterTwoTests(unittest.TestCase):
             rotations(plan.name)
 
     def test_guide_rejects_counter_and_missing_evidence(self):
-        from dev_tools.tactical_archive import chapter_two
+        from dev_tools.tactical_archive import guide
 
-        def samples():
-            for t in (500, 6800, 15000):
-                yield {'t_ms': t, 'image': np.zeros((676, 960, 3), np.uint8)}
-
+        plan, = guide.plans(2)
+        samples = [np.zeros((676, 960, 3), np.uint8)] * 3
         labels = ['三级档案第2章', '平衡的尤贝乌斯', '1', '迪埃妮', '2']
         with redirect_stdout(io.StringIO()):
-            for owner, expected in [('莱娅', '应轮到'), ('赛姬', '提前结束')]:
-                with (patch.object(chapter_two, 'read_label', side_effect=[*labels, owner, '赛姬', '末日之时']),
+            for extra, expected in [(['莱娅', '莱娅'], '当前行动者'),
+                                    (['赛姬', '赛姬', '末日之时'], 'shorter')]:
+                with (patch.object(guide, 'read_label', side_effect=[*labels, *extra]),
                       self.assertRaisesRegex(ValueError, expected)):
-                    chapter_two.review(samples())
+                    guide.review(plan, samples)
+
+    def test_tier_and_source_boundaries(self):
+        from dataclasses import replace
+
+        from dev_tools.tactical_archive import guide
+
+        auto, = guide.plans(1, tier='special')
+        self.assertIsNone(auto.turn_limit)
+        self.assertEqual([row[1] for row in guide.markers(auto)], ['preview', 'result'])
+        with self.assertRaises(ValueError):
+            replace(auto, mode='manual')
+        with self.assertRaises(ValueError):
+            replace(auto, turn_limit=10)
+        plan, = guide.plans(1, tier=2)
+        self.assertEqual(plan.title, '二级档案第1章')
+        with self.assertRaisesRegex(ValueError, '烧魂'):
+            steps = {key: dict(step) for key, step in plan.steps.items()}
+            del steps['finish']['burn_ms']
+            replace(plan, steps=steps)
+        with self.assertRaisesRegex(ValueError, '时标'):
+            replace(plan, order=tuple(reversed(plan.order)))
+        with (patch.object(guide, 'read_label', return_value='一级档案第1章'),
+              self.assertRaisesRegex(ValueError, '章节'), redirect_stdout(io.StringIO())):
+            guide.review(plan, [frame()])
+
+        # A matching title and opponent cannot transfer an annotation to a new frame.
+        with (patch.object(guide, 'read_label', side_effect=[plan.title, '支配者莉莉亚斯']),
+              self.assertRaisesRegex(ValueError, '原片帧不符'), redirect_stdout(io.StringIO())):
+            guide.review(plan, [frame(), frame()])
 
 
 class ArchiveReplayTests(unittest.TestCase):

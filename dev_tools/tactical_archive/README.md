@@ -1,10 +1,10 @@
 # 战术档案录像复核和离线演练
 
-国际服亚洲简中三级档案：第 1 章（赛姬对夏绿蒂）可实机重打；第 2 章（赛姬对平衡的尤贝乌斯）只做录像核对。没有常规调度任务。
+赛姬期共 15 关。国际服亚洲简中三级第 1 章（赛姬对夏绿蒂）可实机重打；其余 14 关提供录像作业复核，不提供战斗输入。国服可核对入口资格。没有常规调度任务。
 
 ## 按活动期次区分
 
-本期为赛姬，资料 ID `seasonal_battle_content_2026_12_10`。以下作业路径均相对于 `examples/seasonal_battle_content_2026_12_10/`。开放时间从 `module/game_info/data.yaml` 按服读取，实机仅支持国际服亚洲简中。每局入场及每次点击前核对期次，截止时刻即停。未登记下一期、同章复刻或阵容相同，都不能自动沿用旧作业。
+本期为赛姬，资料 ID `seasonal_battle_content_2026_12_10`。以下作业路径均相对于 `examples/seasonal_battle_content_2026_12_10/`。开放时间从 `module/game_info/data.yaml` 按服读取。每局入场及每次点击前核对期次，截止时刻即停。未登记下一期、同章复刻或阵容相同，都不能自动沿用旧作业。
 
 新一期单独建目录，按新的资料 ID 核对作业、关卡、素材及目标；保留旧期目录。离线复核按指定资料而非今天日期，报告和审核记录的 `stage` 含期次。没有期次的旧记录须先核实来源，不自动补成当期。
 
@@ -22,15 +22,34 @@ python -B -m dev_tools.tactical_archive.play --serial "$SERIAL" --lock-cli "$LOC
 
 ## 作业怎样读
 
-`chapter1.yaml` 的 `orders` 从左往右执行。只有 `exchange` 中的块能互换，块内动作不能拆开；`after` 要求莱娅先等偶像第一次拉条。末两手不能换序。`basics` 仅允许在收尾前、对应技能冷却且已选中普攻时，艾妲和莱娅各补一次。手数不等于回合数。目标是点选对象，不表示效果只作用于它。执行前仍核对 `round1.json`、`round2.json` 的逐项审核，修改 YAML 不能增加未经审核的技能或目标。
+`tier3_chapter1.yaml` 的 `orders` 从左往右执行。只有 `exchange` 中的块能互换，块内动作不能拆开；`after` 要求莱娅先等偶像第一次拉条。末两手不能换序。`basics` 仅允许在收尾前、对应技能冷却且已选中普攻时，艾妲和莱娅各补一次。手数不等于回合数。目标是点选对象，不表示效果只作用于它。执行前仍核对 `round1.json`、`round2.json` 的逐项审核，修改 YAML 不能增加未经审核的技能或目标。
 
-## 第二章：从分段录像复核候选
+## 国服入口核对
+
+持锁、停调度、确认国服官服在前台且无人手操后，从 1280×720「战斗 → 赛季」页执行：
 
 ```bash
-python -B -m dev_tools.tactical_archive.chapter_two "三级档案第2章.mp4"
+python -B -m dev_tools.tactical_archive.cn_entry --serial "$SERIAL" --lock-cli "$LOCK_CLI"
 ```
 
-使用落叶残华qwq 的 [BV1MzCJz8EVH](https://www.bilibili.com/video/BV1MzCJz8EVH) 原分段（960×676，未剪辑）。按该片时标核对章节、对手、当前行动者、技能字幕、末手烧魂开关和结算。不是任意录像自动解析。第 5、6 回合敌方行动期间出现的我方字幕不算作业步骤。`chapter2.yaml` 默认严格顺序，`null` 是证据缺失，不是任选。未核对试用阵容、主目标和完整输入，不允许实机执行；不套用第一章目标、回合上限或补普攻。
+已识别章节列表返回 0，不点击章节。看到「第6时代 Episode 第4章·最后的决战」门槛时关闭提示并核对已回赛季页，返回 2。其他弹窗或页面不明时停止。国服不使用国际服战斗模板，不推进主线或代换账号。
+
+## 按等级和章节复核录像作业
+
+```bash
+python -B -m dev_tools.tactical_archive.guide 3 2 "三级档案第2章.mp4"
+python -B -m dev_tools.tactical_archive.guide 2 3 "二级档案第3章.mp4" --sheet review.png
+python -B -m dev_tools.tactical_archive.guide special 2 "$XIAOQIN"
+python -B -m dev_tools.tactical_archive.guide forbidden 2 "$SLIVER"
+```
+
+第一个参数为 `3`、`2`、`1`、`special`（特殊）或 `forbidden`（禁忌），第二个参数为章号。普通关用落叶残华qwq 的 [BV1MzCJz8EVH](https://www.bilibili.com/video/BV1MzCJz8EVH) 原分段；特殊第 3 章、禁忌第 2 章用 SliverTime 的 [BV1kvCpzfExe](https://www.bilibili.com/video/BV1kvCpzfExe) 整片；其他特殊和禁忌用小琴pdesire 的 [BV1fACozUEAt](https://www.bilibili.com/video/BV1fACozUEAt) 整片。不混用不同作者的阵容或时标。
+
+核对章节、对手、回合、行动者、施放者、字幕、烧魂开关和胜利。`at_ms` 为该手字幕，`turn_ms` 另取未被公告遮挡的回合，`burn_ms` 核对 Cancel。`--sheet` 保存本地核对图，按时标对照原片，OCR 不符仍报错。`null` 是待核，不是任选。三级第 2 章第 5、6 回合我方字幕不算主动手；一级前两章有反击条件，详见作业 `video.notes`。
+
+低清原片中，部分姓名和技能名无法靠 OCR 稳定区分。`video.annotations` 只在对应毫秒且解码后整帧 RGB 的 SHA-256 前 32 个十六进制字符完全相同时使用，日志列出采用的逐帧标注。换源或转码后不沿用，不做形近字全局替换。章节、对手、回合、烧魂开关、胜利和普通关任务均需读图。加 `--ocr-only` 可禁用标注，检查纯 OCR 缺口。
+
+特殊、禁忌没有回合任务，需要指定支援和自有英雄。面板是录像样本，不是通关门槛。特殊第 1 章为剪辑的自动战斗，只核对预览与结算，不推测中间出手。其他作业也不以历史星数、录像胜利或字幕推断目标、扣魂或实机可用性。
 
 ## 离线回放
 

@@ -1,0 +1,35 @@
+event_id: seasonal_battle_content_2026_12_10
+tier: 2
+chapter: 2
+source: 落叶残华qwq / BV1MzCJz8EVH / 二级档案第2章
+turn_limit: 10
+lineup:
+  allies: [psyche, cartuja, aran, eda]
+  enemies: [harsetti, arowell, hwayoung, violet]
+names:
+  psyche: 赛姬
+  cartuja: 暗行者卡尔图哈
+  aran: 亚澜
+  eda: 庆典艾妲
+  harsetti: 赫尔赛蒂
+  arowell: 自由骑士雅洛薇
+  hwayoung: 旁观者和英
+  violet: 残影的菲奥雷托
+steps:
+  opening: {actor: psyche, skill: 1, target: violet, soulburn: null, caption: 破灭之光, intent: 先点前排菲奥雷托普攻，等赛姬再次行动, turn: 3, at_ms: 30300}
+  ascend: {actor: psyche, skill: 3, target: psyche, soulburn: null, caption: 末日之时, intent: 满资源后变身, turn: 4, at_ms: 36000}
+  festival: {actor: eda, skill: 3, target: null, soulburn: null, caption: 我来试一试, intent: 群攻后等待和英行动及赛姬反击, turn: 5, at_ms: 49000}
+  tear: {actor: cartuja, skill: 1, target: violet, soulburn: null, caption: 撕碎, intent: 普攻前排菲奥雷托, turn: 7, at_ms: 76000}
+  rescue: {actor: aran, skill: 3, target: psyche, soulburn: null, caption: 迅速打捞, intent: 选择变身后的赛姬，留魂给下回合, turn: 9, at_ms: 88500}
+  finish: {actor: psyche, form: transcendent, skill: 2, target: hwayoung, soulburn: true, caption: 光明激流, intent: 烧魂攻击仅剩的旁观者和英, turn: 10, burn_ms: 95500, at_ms: 98000}
+orders:
+  luoye: [opening, ascend, festival, tear, rescue, finish]
+video:
+  id: BV1MzCJz8EVH
+  size: [960, 676]
+  preview_ms: 500
+  result_ms: 107633
+  annotations:
+    49000: {rgb_sha256_128: 2da2aac7ad843feaae2d7bed76ed8f15, 施放者: 庆典艾妲}
+  result_turn: 10
+  notes: 预览已勾选首次完成、15回合和10回合条件；本局第10回合胜利，未核是否全为试用英雄。第1回合的撕碎、热身和第6、8回合的终焉之光均非主动手。第3、7回合点前排，第9回合约84933毫秒点我方赛姬；庆典艾妲群攻只见点技能。第10回合95500毫秒可见Cancel及和英处点按光效，未核实扣魂。其余手烧魂未核。

@@ -1,0 +1,45 @@
+event_id: seasonal_battle_content_2026_12_10
+tier: 1
+chapter: 1
+source: 落叶残华qwq / BV1MzCJz8EVH / 一级档案第1章（需要暗泡泡s3时反击）
+turn_limit: 15
+lineup:
+  allies: [angelica, ludwig, psyche, politis]
+  enemies: [iseria, choux, ruele, yufine]
+names:
+  angelica: 罪戾的安洁莉卡
+  ludwig: 黎明序曲鲁特比
+  psyche: 赛姬
+  politis: 海上幽灵佛里蒂丝
+  iseria: 宝剑君主伊赛丽亚
+  choux: 都市暗影小泡芙
+  ruele: 光之瑞儿
+  yufine: 兔女郎黑手党优芬妮
+steps:
+  dance: {actor: politis, skill: 3, target: null, soulburn: null, caption: 疯狂舞会, intent: 先开三技能, turn: 1, at_ms: 8500}
+  white_night: {actor: ludwig, skill: 3, target: null, soulburn: null, caption: 白夜, intent: 群攻压低血量, turn: 2, at_ms: 18000}
+  salvation: {actor: angelica, skill: 3, target: null, soulburn: null, caption: 黑暗的救赎, intent: 强化队伍后等小泡芙行动, turn: 3, at_ms: 28000}
+  light: {actor: psyche, skill: 1, target: null, soulburn: null, caption: 破灭之光, intent: 反击后在自己的回合普攻, turn: 5, at_ms: 44500}
+  ascend: {actor: psyche, skill: 3, target: psyche, soulburn: null, caption: 末日之时, intent: 变身, turn: 6, at_ms: 56000}
+  gesture: {actor: politis, skill: 1, target: iseria, soulburn: null, caption: 优雅手势, intent: 普攻宝剑君主伊赛丽亚, turn: 8, at_ms: 73000}
+  moonlight: {actor: ludwig, skill: 1, target: iseria, soulburn: null, caption: 月光, intent: 继续集中攻击伊赛丽亚, turn: 9, at_ms: 84500}
+  weaken: {actor: angelica, skill: 1, target: iseria, soulburn: null, caption: 衰弱的强击, intent: 继续普攻伊赛丽亚, turn: 10, at_ms: 93000}
+  finish: {actor: psyche, form: transcendent, skill: 2, target: ruele, soulburn: true, caption: 光明激流, intent: 开启烧魂后点光之瑞儿收尾, turn: 14, burn_ms: 112400, at_ms: 113000}
+orders:
+  luoye: [dance, white_night, salvation, light, ascend, gesture, moonlight, weaken, finish]
+video:
+  id: BV1MzCJz8EVH
+  size: [768, 544]
+  preview_ms: 500
+  result_ms: 125500
+  annotations:
+    8500: {rgb_sha256_128: 3d5f9a4900c91e2332025ee41a5a7c36, 技能标题: 疯狂舞会}
+    28000: {rgb_sha256_128: 793f4fa7d04496d79fdc7615d4df594e, 当前行动者: 罪戾的安洁莉卡, 施放者: 罪戾的安洁莉卡, 技能标题: 黑暗的救赎}
+    56000: {rgb_sha256_128: 8ae993ad567009604826cdf220c71116, 技能标题: 末日之时}
+    73000: {rgb_sha256_128: 026cde418942344ba38184c634ca8c46, 施放者: 海上幽灵佛里蒂丝}
+    93000: {rgb_sha256_128: f91833b7e8ce021c87eaa9559895d5c7, 施放者: 罪戾的安洁莉卡, 技能标题: 衰弱的强击}
+  result_turn: 14
+  notes: >-
+    作者注明都市暗影小泡芙开三技能时需反击；第4回合可见赛姬反击，不计作第5回合主动普攻。
+    第9回合的断罪之光为追加技能。第14回合112400毫秒可见Cancel，随后点光之瑞儿。
+    仅点技能栏的群体技能不指定单体目标。其余烧魂未核准，未核实是否全试用；预览已有三星。

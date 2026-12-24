@@ -43,19 +43,21 @@ def result_menu(image):
             and label(image, (1105, 645, 1195, 672), '重新进行'))
 
 
-def _require_current():
+def _require_current(family='OVERSEA'):
     # An open calendar window does not qualify another season's assets.
     # Recheck at input time: a run or a retry can straddle the cutoff.
-    period = load_info().current('seasonal_battle_content', 'OVERSEA', aware_time())
+    period = load_info().current('seasonal_battle_content', family, aware_time())
     if period is None or period.event_id != EVENT_ID:
         actual = period.event_id if period else '未开放或未登记'
-        raise PermissionError(f'战术档案期次不符：作业 {EVENT_ID}，国际服 {actual}，停止输入')
+        raise PermissionError(f'战术档案期次不符：作业 {EVENT_ID}，{family} {actual}，停止输入')
 
 
 class Device:
     """Use only an already connected foreground game under the caller's lease."""
 
-    def __init__(self, serial, lock_cli):
+    def __init__(self, serial, lock_cli, *, server_name='OVERSEA-Play'):
+        self.package = server.VALID_SERVER[server_name]
+        self.family = server.server_family(server_name)
         self.serial = serial
         self.adb = AdbDevice(AdbClient(host='127.0.0.1', port=5037), serial=serial)
         self.lock_status = runpy.run_path(str(lock_cli))['execute']
@@ -77,11 +79,11 @@ class Device:
                 or state['lock']['agent'] != self.agent or state['remaining_sec'] < 30):
             raise PermissionError('No active device lease')
         self.expiry = now + 3
-        foreground = self.shell('pidof com.stove.epic7.google; dumpsys window | grep mCurrentFocus')
+        foreground = self.shell(f'pidof {self.package}; dumpsys window | grep mCurrentFocus')
         processes, _, window = foreground.partition('\n')
         pids = frozenset(processes.split())
         if (not pids or not all(pid.isdigit() for pid in pids) or self.pids not in (None, pids)
-                or 'com.stove.epic7.google/kr.supercreative.epic7.AppActivity' not in window):
+                or f'{self.package}/{server.DICT_PACKAGE_TO_ACTIVITY[self.package]}' not in window):
             raise PermissionError('Game changed or lost focus')
         self.pids = pids
 
@@ -100,7 +102,9 @@ class Device:
 
     def tap(self, kind, point):
         self.check()
-        _require_current()
+        _require_current(self.family)
+        if self.family == 'CN' and kind not in ('archive_card', 'archive_lock_close'):
+            raise PermissionError('国服仅开放战术档案入口核对，未授权战斗控件')
         if time.monotonic() - self.source > 1.5:
             raise TimeoutError('Stale control')
         print(kind, point, flush=True)

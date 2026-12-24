@@ -1,0 +1,28 @@
+event_id: seasonal_battle_content_2026_12_10
+tier: special
+chapter: 1
+mode: auto
+source: 小琴pdesire / BV1fACozUEAt / 特殊档案第1章（自动战斗，录像有剪辑）
+turn_limit: null
+lineup:
+  allies: [chloe, setsuka, bellona, cartuja]
+  enemies: [cecilia, iseria, hwayoung, esther]
+names:
+  chloe: 仆人克萝爱
+  setsuka: 雪花
+  bellona: 一轮孤月维尔萝娜
+  cartuja: 暗行者卡尔图哈
+  cecilia: 兔女郎女仆赛西莉亚
+  iseria: 宝剑君主伊赛丽亚
+  hwayoung: 旁观者和英
+  esther: 艾丝黛
+steps: {}
+orders:
+  xiaoqin: []
+video:
+  id: BV1fACozUEAt
+  size: [1546, 1080]
+  preview_ms: 838000
+  result_ms: 852000
+  result_turn: 11
+  notes: 关卡无任务。836秒编队为前排指定支援仆人克萝爱、后排暗行者卡尔图哈、上位持扇的维尔萝娜、下位雪花；其余三位从我的英雄编入，装备和最低练度未展示。开战后排资源提升60%，前排获3回合仁王挺立。844秒作者标注自动，右下已切为自动头像；录像从第1回合跳剪至第11回合，未记录手动施放。未行动者按编队立绘和头像辨认。
