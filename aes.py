@@ -2,77 +2,17 @@ import time
 from datetime import datetime, timedelta
 
 from module.alas import AzurLaneAutoScript
-from module.idle import IdleTask
 from module.logger import logger
-
-
-def _artena_idle_enabled(config):
-    if not config.cross_get("SpecialActivity.SpecialActivity.RunArtenaForge", default=False):
-        return False
-    from module.config.server import map_assets_lang
-    from tasks.activity.calendar import active_activities
-    from tasks.activity.scheduling import is_activity_completed
-
-    # The first queue pass runs before Device sets the process-wide asset language.
-    lang = map_assets_lang(config.Emulator_PackageName, config.Emulator_GameLanguage)
-    return any(event.mode == "artena_idle_forge" and not is_activity_completed(config, event.event_id)
-               for event in active_activities(config, task="SpecialActivity", assets_lang=lang))
+from tasks.activity.artena_schedule import ARTENA_IDLE
 
 
 class AutoEpicSeven(AzurLaneAutoScript):
-    _forge_key = None
-
-    def _forge_mode(self):
-        from tasks.activity.artena_schedule import ForgeSchedule
-
-        mode = self.config.cross_get("SpecialActivity.SpecialActivity.ArtenaMode", default="smart")
-        key = (self.config.Emulator_PackageName, self.config.Emulator_Serial, mode)
-        if self._forge_key != key:
-            self._forge_key = key
-            self._forge_schedule = ForgeSchedule()
-        return mode
-
-    def _forge_status(self):
-        mode = self._forge_mode()
-        return self._forge_schedule.describe(mode)
-
-    def _forge_ready_at(self):
-        mode = self._forge_mode()
-        if mode == "accelerated":
-            return datetime.min
-        # Inspect only an existing lobby frame. Normal mode never launches
-        # a client or schedules a separate wake to search for a badge.
-        image = getattr(self.__dict__.get("device"), "image", None)
-        if image is not None:
-            from tasks.activity.artena_forge import lobby_storage_full
-
-            if lobby_storage_full(image):
-                return datetime.min
-        return self._forge_schedule.ready_at if mode == "smart" else None
-
-    idle_tasks = (IdleTask("SpecialActivity", "idle_artena_forge", _artena_idle_enabled,
-                           ready_at=_forge_ready_at, describe=_forge_status),)
+    idle_tasks = (ARTENA_IDLE,)
+    wait_for_combat = False
 
     def idle_artena_forge(self):
-        from tasks.activity.artena_forge import ArtenaForge, lobby_storage_full
-
-        if self.idle_window.should_yield():
-            return True
-        mode = self.config.SpecialActivity_ArtenaMode
-        if mode == "normal" and not lobby_storage_full(self.device.image):
-            return True
-        if not self.device.app_is_running():
-            if mode == "normal":
-                return True
-            started = datetime.now()
-            self.start()
-            if mode == "smart":
-                self._forge_schedule.login_seconds = max(0, (datetime.now() - started).total_seconds())
-        if self.idle_window.should_yield(reserve=5):
-            return True
-        return ArtenaForge(self.config, device=self.device, task="SpecialActivity").run(
-            idle=self.idle_window, mode=mode, schedule=self._forge_schedule,
-        )
+        from tasks.activity.artena_schedule import run_idle_forge
+        return run_idle_forge(self)
 
     def restart(self):
         from tasks.login.login import Login
@@ -171,7 +111,24 @@ class AutoEpicSeven(AzurLaneAutoScript):
 
     def combat(self):
         from tasks.dungeon.dungeon import Combat
-        return Combat(config=self.config, device=self.device, task="Combat").run()
+
+        combat = Combat(config=self.config, device=self.device, task="Combat")
+        success = combat.run()
+        # Keep the whole wait inside one dispatch and its login-recovery scope.
+        # NextRun alone can also mean stamina regeneration or tomorrow's daily.
+        while success and self.wait_for_combat and self.config.cross_get("Combat.CombatRuntime.Session.active"):
+            target = self.config.cross_get("Combat.Scheduler.NextRun")
+            logger.info(f"Combat: wait for background settlement until {target}")
+            if not self.wait_until(target):
+                logger.warning("Combat: configuration changed, stop waiting without starting another task")
+                return False
+            self.device.stuck_record_clear()
+            self.device.click_record_clear()
+            self.device.screenshot()
+            self.device.screenshot_tracking.clear()
+            combat = Combat(config=self.config, device=self.device, task="Combat")
+            success = combat.run(resume_only=True)
+        return success
 
     def limited_activity(self):
         from tasks.activity.limited_activity import LimitedActivityEntry

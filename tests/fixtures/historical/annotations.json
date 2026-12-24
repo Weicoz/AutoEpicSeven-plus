@@ -6,6 +6,7 @@
     "sha256": "5712dbb2f142bbb4d6d77c9aefcbdde5840657e913d0e24e48a47954bb20a0da",
     "description_zh": "主界面的酒馆场景，显示德朗商店及左右两侧功能入口。",
     "visible_facts": [
+      "顶部资源栏的旗帜数量为 5/5。",
       "画面中央为角色和酒馆场景。",
       "左侧显示圣域、秘密商店、史诗通行券和活动入口。",
       "右侧显示 Episode、支线故事、战斗、竞技场、召唤和商店入口。",
@@ -17,6 +18,7 @@
       "无法仅凭画面确认服务器及各入口的点击结果。"
     ],
     "confidence": "0.95",
+    "review_note": "已逐图核实顶部旗帜读数。",
     "review_status": "reviewed"
   },
   {
@@ -1091,6 +1093,7 @@
     "sha256": "8c55172a10ffe26602ca435204423c2f13601a1a429c977738ee2cb028567ee4",
     "description_zh": "主界面中央显示红色发光圆环和深色圆盘，左右两侧有功能入口。",
     "visible_facts": [
+      "顶部资源栏的旗帜数量为 0/5。",
       "画面中央是红色光环包围的黑色圆形背景。",
       "左侧显示圣域、光辉里程碑、秘密商店和活动入口。",
       "右侧显示 Episode、支线故事、战斗、竞技场、召唤和商店入口。",
@@ -1101,6 +1104,7 @@
       "无法仅凭画面确认背景的正式名称或当前是否存在隐藏弹窗。"
     ],
     "confidence": "0.94",
+    "review_note": "已逐图核实顶部旗帜读数。",
     "review_status": "reviewed"
   },
   {
@@ -5716,6 +5720,104 @@
     "visible_facts": [
       "左上角显示3/3，画面中央的紫色图案下写着“FAILED”（战败）。",
       "右下角“继续战斗”旁有蓝色宝石和50，“重新进行”旁有体力图标和8/193。"
+    ],
+    "uncertain": [],
+    "confidence": "高",
+    "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0862",
+    "name": "winter_asia_tasks_middle_0_of_200_01.png",
+    "image": "tests/fixtures/historical/global_cn/nil_winter_2026_12_17/winter_asia_tasks_middle_0_of_200_01.png",
+    "sha256": "94ef6998509e9a52df04c723ec2ea47ab8812c3dd9c6f524ef469a6dbd0576c0",
+    "description_zh": "国际服简中活动页选中“共度温暖冬日”，第二项进度为 0/200。",
+    "visible_facts": [
+      "左侧“共度温暖冬日”在“倪尔的礼物兑换所”上方。",
+      "第一项骑士团签到和第三项骑士团资源支援均为 0/1。",
+      "右侧长袜为 0，下方有“前往礼物兑换所”按钮。",
+      "第二项的两个奖励图标均有锁。",
+      "下方提示绒绒长袜可于 12 月 31 日 02:59（协调世界时）前兑换礼物，逾期作废。"
+    ],
+    "uncertain": [],
+    "confidence": "高",
+    "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0863",
+    "name": "winter_asia_exchange_currency_0_01.png",
+    "image": "tests/fixtures/historical/global_cn/nil_winter_2026_12_17/winter_asia_exchange_currency_0_01.png",
+    "sha256": "e70ac0e03dff82aa82527b3e23adc115665f04bcbde5115832e931f47ee05fc1",
+    "description_zh": "国际服简中活动页选中“倪尔的礼物兑换所”，持有兑换货币为 0。",
+    "visible_facts": [
+      "左侧“共度温暖冬日”在“倪尔的礼物兑换所”上方。",
+      "右侧持有兑换货币显示 0。",
+      "下方有浅黄色“兑换年末礼物”按钮。"
+    ],
+    "uncertain": [],
+    "confidence": "高",
+    "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0864",
+    "name": "winter_asia_tasks_middle_200_of_200_01.png",
+    "image": "tests/fixtures/historical/global_cn/nil_winter_2026_12_17/winter_asia_tasks_middle_200_of_200_01.png",
+    "sha256": "d36a6afab56f229eb506b8913684ea755002cff49df468454de38757343ed42f",
+    "description_zh": "国际服简中活动页选中“共度温暖冬日”，第二项进度为 200/200。",
+    "visible_facts": [
+      "左侧“共度温暖冬日”在“倪尔的礼物兑换所”上方。",
+      "第一项骑士团签到和第三项骑士团资源支援均为 0/1。",
+      "右侧长袜为 0，下方有“前往礼物兑换所”按钮。",
+      "第二项的两个奖励图标均有红点。",
+      "下方提示绒绒长袜可于 12 月 31 日 02:59（协调世界时）前兑换礼物，逾期作废。"
+    ],
+    "uncertain": [],
+    "confidence": "高",
+    "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0865",
+    "name": "winter_cn_tasks_middle_0_of_200_01.png",
+    "image": "tests/fixtures/historical/cn/nil_winter_2026_12_17/winter_cn_tasks_middle_0_of_200_01.png",
+    "sha256": "f32150b6c459bc5e55dd5dc5f3d19ae61a26f883e48a1affce0d6dc136e96b80",
+    "description_zh": "国服活动页选中“共度温暖冬日”，第二项进度为 0/200。",
+    "visible_facts": [
+      "左侧“共度温暖冬日”在“倪尔的礼物兑换所”下方。",
+      "第一项骑士团签到和第三项骑士团资源支援均为 0/1。",
+      "右侧长袜为 0，下方有“前往礼物兑换所”按钮。",
+      "第二项的两个奖励图标均有锁。",
+      "下方提示绒绒长袜可于 12 月 31 日 02:59（协调世界时）前兑换礼物，逾期作废。"
+    ],
+    "uncertain": [],
+    "confidence": "高",
+    "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0866",
+    "name": "winter_cn_exchange_currency_0_01.png",
+    "image": "tests/fixtures/historical/cn/nil_winter_2026_12_17/winter_cn_exchange_currency_0_01.png",
+    "sha256": "55d3a2b157bfe10d9fa8e0c41c0f88fcdb8bbd37281a2495a270d2677ce3047a",
+    "description_zh": "国服活动页选中“倪尔的礼物兑换所”，持有兑换货币为 0。",
+    "visible_facts": [
+      "左侧“共度温暖冬日”在“倪尔的礼物兑换所”下方。",
+      "右侧持有兑换货币显示 0。",
+      "下方有浅黄色“兑换年末礼物”按钮。"
+    ],
+    "uncertain": [],
+    "confidence": "高",
+    "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0867",
+    "name": "winter_cn_tasks_middle_20_of_200_01.png",
+    "image": "tests/fixtures/historical/cn/nil_winter_2026_12_17/winter_cn_tasks_middle_20_of_200_01.png",
+    "sha256": "ae761b05fad5d0ff833089a112aecfa9fb944fbb8e21121922b827734fc572b0",
+    "description_zh": "国服活动页选中“共度温暖冬日”，第二项进度为 20/200。",
+    "visible_facts": [
+      "左侧“共度温暖冬日”在“倪尔的礼物兑换所”下方。",
+      "第一项骑士团签到和第三项骑士团资源支援均为 0/1。",
+      "右侧长袜为 0，下方有“前往礼物兑换所”按钮。",
+      "第二项的两个奖励图标均有锁。",
+      "下方提示绒绒长袜可于 12 月 31 日 02:59（协调世界时）前兑换礼物，逾期作废。"
     ],
     "uncertain": [],
     "confidence": "高",

@@ -7,7 +7,7 @@ if __name__ == "__main__":
     from dev_tools.testing.task_debug import run_step
 
     run_step("tasks.activity.common_activity", "SpecialActivity",
-             "打开常驻活动页，不执行活动领奖。")
+             "打开常驻活动页，不执行活动领奖。", other_tasks=("LimitedActivity",))
     raise SystemExit(0)
 
 from typing import ClassVar
@@ -20,11 +20,13 @@ from tasks.activity.assets.assets_activity_completion_record import (
     COMPLETION_RECORD_CHECK,
 )
 from tasks.activity.assets.assets_activity_epic_path import EPIC_PATH_CHECK
+from tasks.activity.assets.assets_activity_nil_winter import NIL_WINTER_CHECK
 from tasks.activity.assets.assets_activity_royal_maid import ROYAL_MAID_CHECK
 from tasks.activity.assets.assets_activity_special_26_10_19 import SUPPORT_GATE_CHECK
 from tasks.activity.completion_record import CompletionRecord
 from tasks.activity.epic_path import EpicPath
 from tasks.activity.navigation import ActivityListOcr, ActivityNavigationMixin
+from tasks.activity.nil_winter import NIL_WINTER_TITLE, NilWinter
 from tasks.activity.royal_maid import ROYAL_MAID_TITLE, RoyalMaid
 from tasks.activity.scheduling import defer_missing_maid
 from tasks.activity.support_reward import SupportReward
@@ -35,12 +37,18 @@ from tasks.base.ui import UI
 class CommonActivityBatch(ActivityNavigationMixin, UI):
     """Handle visible pending events before moving the shared sidebar."""
 
+    entered_activity_page = False
     ACTIVITIES: ClassVar[dict] = {
         "support_reward": ("应援任务", SUPPORT_GATE_CHECK, SupportReward),
         "completion_record": ("完成记录", COMPLETION_RECORD_CHECK, CompletionRecord),
         "epic_path": ("史诗之路", EPIC_PATH_CHECK, EpicPath),
         "royal_maid": (ROYAL_MAID_TITLE, ROYAL_MAID_CHECK, RoyalMaid),
+        "nil_winter": (NIL_WINTER_TITLE, NIL_WINTER_CHECK, NilWinter),
     }
+
+    @staticmethod
+    def _has_live_event(pending) -> bool:
+        return any(handler._activity_in_window() for _, _, handler in pending.values())
 
     def run(self, activities) -> bool:
         """Process enabled, unchecked calendar entries supplied by the entry.
@@ -49,21 +57,29 @@ class CommonActivityBatch(ActivityNavigationMixin, UI):
             in: page_main, any
             out: page_common_activity after checks; current page on failure
         """
+        self.entered_activity_page = False
         pending = {}
         for event in activities:
             keyword, selected, worker = self.ACTIVITIES[event.mode]
-            pending[event.event_id] = (
-                self._activity_text(keyword), selected,
-                worker(self.config, device=self.device, activity_id=event.event_id),
-            )
-        if not pending:
-            return True
+            handler = worker(self.config, device=self.device, activity_id=event.event_id)
+            handler.activity_window = event
+            pending[event.event_id] = (self._activity_text(keyword), selected, handler)
 
+        # Probing the app and logging in can each outlast the last event.
+        # A skipped visit must not schedule a return trip to the lobby.
+        if not self._has_live_event(pending):
+            return True
         if not self.device.app_is_running():
             from tasks.login.login import Login
 
-            Login(self.config, device=self.device).app_start()
+            login = Login(self.config, device=self.device)
+            if not self._has_live_event(pending):
+                return True
+            login.app_start()
+        if not self._has_live_event(pending):
+            return True
         self.ui_goto(page_common_activity, skip_first_screenshot=True)
+        self.entered_activity_page = True
         success = self._run_pending(pending)
         if not success:
             self.config.task_delay(success=False)
@@ -94,6 +110,15 @@ class CommonActivityBatch(ActivityNavigationMixin, UI):
             else:
                 self.device.screenshot()
 
+            # Admission precedes login and the sidebar's stability check.
+            # Expiry retires only this period, without writing a receipt.
+            # Release a pending tap as well, or it blocks every remaining tab.
+            for event_id, (_, _, handler) in tuple(pending.items()):
+                if not handler._activity_in_window():
+                    logger.info(f"LimitedActivity: window closed for {event_id}")
+                    del pending[event_id]
+                    if clicked_id == event_id:
+                        clicked_id = previous = None
             if not pending:
                 return True
             if self.ui_page_appear(page_common_activity):
@@ -105,7 +130,8 @@ class CommonActivityBatch(ActivityNavigationMixin, UI):
                     # These short child loops own their reward popups and return
                     # to a verified event page. They must not navigate the shared
                     # sidebar: the parent retains the sweep direction and budget.
-                    if not pending[event_id][2].run_claim(navigate=False):
+                    handler = pending[event_id][2]
+                    if handler._activity_in_window() and not handler.run_claim(navigate=False):
                         return False
                     # Local completion is separate from the daily record. Meirin
                     # with no available reward must leave this batch once, while
@@ -126,6 +152,12 @@ class CommonActivityBatch(ActivityNavigationMixin, UI):
 
                 if len(selected) <= 1:
                     rows = ocr.read(self.device.image, consecutive=previous is not None)
+                    # Recognition can cross a deadline even with no matching
+                    # row. Retire expired tabs above before counting this
+                    # observation or scrolling for the remaining activities.
+                    if any(not handler._activity_in_window() for _, _, handler in pending.values()):
+                        skip_first_screenshot = True
+                        continue
                     results = sorted(rows, key=lambda row: row.box[1])
                     matches = {
                         event_id: [row for row in results if keyword in self._activity_text(row.ocr_text)]
@@ -164,7 +196,11 @@ class CommonActivityBatch(ActivityNavigationMixin, UI):
                     if target is not None and stable:
                         button = pending[target][1]
                         if self.interval_is_reached(button, interval=2):
-                            self.device.click(OcrResultButton(matches[target][0], matched_keyword=None))
+                            destination = OcrResultButton(matches[target][0], matched_keyword=None)
+                            if not pending[target][2]._activity_in_window():
+                                skip_first_screenshot = True
+                                continue
+                            self.device.click(destination)
                             self.interval_reset(button, interval=2)
                             # A tap is not confirmation. Keep retrying this target
                             # until its selected marker arrives; never chase another
@@ -196,6 +232,10 @@ class CommonActivityBatch(ActivityNavigationMixin, UI):
                         x = (left + right) // 2
                         upper, lower = (x, top + 100), (x, bottom - 100)
                         start, end = (lower, upper) if search_later else (upper, lower)
+                        # A positive interval check does not extend a period.
+                        # Keep this observation for any still-active companion.
+                        if not self._has_live_event(pending):
+                            return True
                         self.device.swipe(start, end, duration=(0.3, 0.4))
                         self.interval_reset(COMMON_ACTIVITY_LIST, interval=2)
                         scrolls += 1

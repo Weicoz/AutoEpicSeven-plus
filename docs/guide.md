@@ -73,6 +73,8 @@ args:    ["<repo-root>\\aes_mcp.py"]
 .\.venv\Scripts\python.exe scripts\sync_upstream.py sync --push
 ```
 
+上游同步只允许合并 `upstream/master`（含 `upstream/dev`），不得合并 `upstream/porting-to-alasio`、`upstream/release/alas` 或带入 `AES-alasio-*` 便携打包清单。每日 `02:00 CST` 巡检由顶层 Orca Worker 在独立 worktree 合并与定向验证后提交，经独立红队审查通过才合入 `plus` 并按 `v<上游版本>-plus-YYYYMMDD` 打 tag；2026-12-25 同步（基线 `e98f75fd`、上游 `dc4c5c85`）的冲突处理、上游新增与验证记录见 `docs/project.md` 第 24 条。
+
 ## 5. 自写新功能与测试
 
 1. 业务代码放独立目录 `tasks/<your_feature>/`；
