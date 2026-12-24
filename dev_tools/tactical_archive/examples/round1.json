@@ -1,0 +1,80 @@
+{
+  "stage": "global_cn/asia/tactical_archive/3/1",
+  "lineup": {
+    "allies": ["eda", "tamarinne", "laia", "psyche"],
+    "enemies": ["charlotte", "enemy_upper", "ras", "doris"]
+  },
+  "reviewed": true,
+  "steps": [
+    {
+      "actor": "tamarinne",
+      "form": "base",
+      "skill": 3,
+      "soulburn": false,
+      "evidence": {"soulburn_plan": "manual_notes"},
+      "target": "tamarinne",
+      "confirmed": ["actor", "form", "skill", "soulburn", "target"],
+      "require": ["idol"]
+    },
+    {
+      "actor": "tamarinne",
+      "form": "idol",
+      "skill": 2,
+      "soulburn": false,
+      "evidence": {"soulburn_plan": "manual_notes"},
+      "target": "psyche",
+      "confirmed": ["actor", "form", "skill", "soulburn", "target"],
+      "require": []
+    },
+    {
+      "actor": "eda",
+      "form": "base",
+      "skill": 3,
+      "soulburn": false,
+      "evidence": {"soulburn_plan": "manual_notes"},
+      "target": "charlotte",
+      "confirmed": ["actor", "form", "skill", "soulburn", "target"],
+      "require": []
+    },
+    {
+      "actor": "psyche",
+      "form": "base",
+      "skill": 3,
+      "soulburn": false,
+      "evidence": {"soulburn_plan": "manual_notes"},
+      "target": "psyche",
+      "confirmed": ["actor", "form", "skill", "soulburn", "target"],
+      "require": ["mana_zero"]
+    },
+    {
+      "actor": "laia",
+      "form": "base",
+      "skill": 2,
+      "soulburn": false,
+      "evidence": {"soulburn_plan": "manual_notes"},
+      "target": "psyche",
+      "confirmed": ["actor", "form", "skill", "soulburn", "target"],
+      "require": []
+    },
+    {
+      "actor": "tamarinne",
+      "form": "idol",
+      "skill": 2,
+      "soulburn": false,
+      "evidence": {"soulburn_plan": "manual_notes"},
+      "target": "psyche",
+      "confirmed": ["actor", "form", "skill", "soulburn", "target"],
+      "require": []
+    },
+    {
+      "actor": "psyche",
+      "form": "transcendent",
+      "skill": 2,
+      "soulburn": true,
+      "evidence": {"soulburn_plan": "selected_on"},
+      "target": "charlotte",
+      "confirmed": ["actor", "form", "skill", "soulburn", "target"],
+      "require": []
+    }
+  ]
+}
