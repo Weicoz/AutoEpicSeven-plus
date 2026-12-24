@@ -21,13 +21,16 @@ from tasks.tactical_archive.assets import assets_tactical_archive_vision as hud
 from tasks.tactical_archive.engine import EVENT_ID
 
 from .archive_entry import open_archive
-from .auto_battle import run_battle, settlement
+from .auto_battle import _opponent, auto_state, run_battle, settlement
 from .capture import raw_screenshot
 from .chapter_one import ChapterOne, rotations
 from .labels import label, read_label
 from .party import prepare
-from .plan import TIERS, plans
+from .plan import TIERS, OffAxis, plans
+from .rotation import execute
 from .stages import chapter_list, find_row, is_preview
+from .strategy import resolve_strategy
+from .trial import prepare_trial
 
 
 def late_turn(image):
@@ -106,6 +109,15 @@ class Device:
                 if n == 2:
                     raise
 
+    def page_chapters(self, earlier):
+        self.check()
+        _require_current(self.family)
+        if self.family != 'OVERSEA' or time.monotonic() - self.source > 1.5:
+            raise PermissionError('不允许在当前页面滚动章节')
+        start, end = (206, 659) if earlier else (659, 206)
+        if self.shell(f'input swipe 1124 {start} 1124 {end} 320 && echo sent').strip() != 'sent':
+            raise RuntimeError('未确认章节列表滚动')
+
     def tap(self, kind, point):
         self.check()
         _require_current(self.family)
@@ -145,8 +157,8 @@ def manual(image):
             and vision._score(image, EPISODE_BATTLE_CONTROLS_CHECK) > .90)
 
 
-def abandon(device):
-    device.click(manual, 'pause', (1241, 33))
+def abandon(device, check=manual):
+    device.click(check, 'pause', (1241, 33))
     device.click(lambda im: label(im, (610, 173, 670, 205), '暂停')
                  and label(im, (591, 256, 690, 292), '退出战斗', '放弃战斗', '结束战斗', '离开战斗'),
                  'leave', (640, 274))
@@ -247,7 +259,16 @@ def select_chapter(device, plan):
         point = find_row(image, plan)
         return point is not None
 
-    device.wait(located, f'未找到可进入的「{plan.title}」；请核对解锁状态和列表位置')
+    image = device.wait(chapter_list, '章节列表')
+    if not located(image):
+        # One page in either direction covers the fifteen chapter list.
+        device.page_chapters(plan.tier in (3, 2) or (plan.tier == 1 and plan.chapter < 3))
+
+    def stable(image):
+        previous = point
+        return located(image) and point == previous
+
+    device.wait(stable, f'未找到可进入的「{plan.title}」；请核对解锁状态')
     if device.tap('chapter', point) is not True:
         raise RuntimeError('章节选择回执不明，停止')
 
@@ -255,23 +276,31 @@ def select_chapter(device, plan):
 STAGES = {f'{tier}-{chapter}': (tier, chapter) for tier in TIERS for chapter in (1, 2, 3)}
 
 
-def play_auto(device, first, last=None, heroes=()):
-    if device.family != 'OVERSEA':
-        raise PermissionError('自动战斗仅支持国际服简中')
+def stage_jobs(first, last=None, strategy=None):
     indexes = list(STAGES)
     start, stop = indexes.index(first), indexes.index(last or first)
     if stop < start:
         raise ValueError('结束章不能早于起始章')
-    jobs = [plans(chapter, tier=tier)[0] for tier, chapter in list(STAGES.values())[start:stop + 1]]
+    if strategy and (start != stop or isinstance(STAGES[first][0], int)):
+        raise ValueError('--strategy 只适用于单个特殊或禁忌章节')
+    return [resolve_strategy(plans(chapter, tier=tier)[0], strategy)
+            for tier, chapter in list(STAGES.values())[start:stop + 1]]
+
+
+def play_auto(device, first, last=None):
+    if device.family != 'OVERSEA':
+        raise PermissionError('自动战斗仅支持国际服简中')
+    return _native(device, stage_jobs(first, last))
+
+
+def _native(device, jobs):
     page = open_archive(device, preview=lambda im: is_preview(im, jobs[0]))
     if page == 'locked':
         return 2
     if page == 'chapter_list':
         select_chapter(device, jobs[0])
     for n, job in enumerate(jobs):
-        # A later chapter can replace a different slot with a mandatory
-        # support. Don't move the same named hero to a second vacancy.
-        prepare(device, job, heroes if n == 0 else ())
+        prepare(device, job)
         result = run_battle(device, job)
         if not result.victory:
             return 1
@@ -283,6 +312,40 @@ def play_auto(device, first, last=None, heroes=()):
     return 0
 
 
+def guided(device, job, attempts):
+    if device.family != 'OVERSEA':
+        raise PermissionError('作业执行仅支持国际服简中')
+    page = open_archive(device, preview=lambda im: is_preview(im, job))
+    if page == 'locked':
+        return 2
+    if job.tier == 3 and job.chapter == 1:
+        return 0 if play(device, attempts) else 1
+    for attempt in range(1, attempts + 1):
+        print(f'{job.title}：尝试 {attempt}/{attempts}', flush=True)
+        if page == 'chapter_list':
+            select_chapter(device, job)
+        if job.turn_limit:
+            prepare_trial(device, job)
+        else:
+            prepare(device, job)
+        try:
+            result = execute(device, job)
+        except OffAxis as exc:
+            print(f'偏轴：{exc}', flush=True)
+            abandon(device, lambda a: auto_state(a) is False and _opponent(a, job))
+            device.wait(result_menu, '放弃战斗结算')
+        else:
+            print(f'{job.title}：{result}', flush=True)
+            if result.victory and result.three_stars is not False:
+                return 0 if not job.turn_limit or result.three_stars else 1
+        if attempt < attempts:
+            device.click(lambda a: result_menu(a) or settlement(a, job) is not None,
+                         'return', (164, 659))
+            image = device.wait(lambda a: chapter_list(a) or is_preview(a, job), '重开前确认章节', timeout=45)
+            page = 'chapter_list' if chapter_list(image) else 'preview'
+    return 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--serial', required=True)
@@ -291,23 +354,31 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--plan', choices=('round1', 'round2'), help='固定三级第1章作业；默认按先手选择')
     mode.add_argument('--auto', choices=STAGES, help='游戏内自动战斗的起始章，例如 3-2')
+    mode.add_argument('--guide', choices=STAGES, help='执行单章作业，普通关使用试用阵容')
+    parser.add_argument('--strategy', type=Path, help='特殊或禁忌章节的个人策略 YAML')
     mode.add_argument('--cn-entry', action='store_true', help='只核对国服官服入口和未解锁提示')
     parser.add_argument('--through', choices=STAGES, help='连战至指定章节（含），默认只打起始章')
-    parser.add_argument('--fill', nargs='+', default=(), help='只在起始章按给定顺序用可见的自有英雄补空位')
     args = parser.parse_args()
-    if (args.through or args.fill) and not args.auto:
-        parser.error('--through 和 --fill 只适用于 --auto')
-    if len(set(args.fill)) != len(args.fill) or len(args.fill) > 3 or not all(args.fill):
-        parser.error('--fill 只能指定一至三位不同的英雄')
+    if args.through and not args.auto:
+        parser.error('--through 只适用于 --auto')
+    if args.strategy and not args.guide:
+        parser.error('--strategy 须与 --guide 一起使用')
     if args.attempts and (args.cn_entry or args.auto):
-        parser.error('--attempts 只适用于三级第1章手动作业')
+        parser.error('--attempts 只适用于作业执行')
+    try:
+        if args.auto or args.guide:
+            jobs = stage_jobs(args.auto or args.guide, args.through, args.strategy)
+    except ValueError as exc:
+        parser.error(str(exc))
     server.set_lang('cn' if args.cn_entry else 'global_cn')
     cv2.setNumThreads(1)
     device = Device(args.serial, args.lock_cli, server_name='CN-Official' if args.cn_entry else 'OVERSEA-Play')
     if args.cn_entry:
         return 2 if open_archive(device) == 'locked' else 0
     if args.auto:
-        return play_auto(device, args.auto, args.through, args.fill)
+        return _native(device, jobs)
+    if args.guide:
+        return guided(device, jobs[0], args.attempts or (5 if jobs[0].turn_limit else 1))
     if open_archive(device, preview=preview) == 'locked':
         return 2
     return 0 if play(device, args.attempts or 5, args.plan) else 1

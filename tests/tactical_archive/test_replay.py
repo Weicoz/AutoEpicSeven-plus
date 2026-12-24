@@ -512,7 +512,7 @@ class ChapterOneTests(unittest.TestCase):
         device = Mock()
         device.wait.return_value = team
         with self.assertRaisesRegex(ValueError, '缺少 1 位英雄'):
-            party.prepare(device, job, ())
+            party.prepare(device, job)
         device.click.assert_not_called()
         device.tap.assert_not_called()
         place(team, party.party.ARCHIVE_STARS, (395, 673))
@@ -582,20 +582,76 @@ class ChapterOneTests(unittest.TestCase):
             self.assertEqual(play.play_auto(device, '3-3', '2-1'), 2)
             prepare.assert_not_called()
             run.assert_not_called()
+            with self.assertRaisesRegex(ValueError, '自行编队'):
+                play.play_auto(device, '1-3', 'special-1')
+            with self.assertRaisesRegex(ValueError, '自行编队'):
+                play.stage_jobs('forbidden-3')
+            entry.assert_called_once()
             with self.assertRaises(ValueError):
                 play.play_auto(device, '2-1', '3-3')
             entry.return_value = 'preview'
             run.side_effect = [auto_battle.Result(True, 21, False, True),
                                auto_battle.Result(False, 8, None, False)]
-            heroes = ('灰光森林的伊赛丽亚',)
-            self.assertEqual(play.play_auto(device, '3-3', '2-2', heroes), 1)
-            self.assertEqual([c.args[2] for c in prepare.call_args_list], [heroes, ()])
+            self.assertEqual(play.play_auto(device, '3-3', '2-2'), 1)
             self.assertEqual([c.args[1].title for c in run.call_args_list],
                              ['三级档案第3章', '二级档案第1章'])
             device.click.assert_called_once()
             device.family = 'CN'
             with self.assertRaises(PermissionError):
                 play.play_auto(device, '2-1')
+
+    def test_archive_strategy_before_device(self):
+        from dev_tools.tactical_archive import play
+        from tasks.tactical_archive.engine import EVENT_ID
+
+        for args in (['--guide', 'special-1'], ['--auto', 'forbidden-2'],
+                     ['--auto', '1-3', '--through', 'special-1']):
+            with (patch.object(sys, 'argv', ['play', '--serial', 'offline', '--lock-cli', 'offline', *args]),
+                  patch.object(play, 'Device') as device, redirect_stderr(io.StringIO()) as message,
+                  self.assertRaises(SystemExit) as error):
+                play.main()
+            self.assertEqual(error.exception.code, 2)
+            self.assertIn('自行编队', message.getvalue())
+            device.assert_not_called()
+
+        preset = play.plans(1, tier='special')[0]
+
+        def resolve(data):
+            with patch.object(Path, 'read_text', return_value=json.dumps(data)):
+                return play.resolve_strategy(preset, 'user.yaml')
+
+        step = {'actor': 'chloe', 'skill': 1, 'target': 'cecilia'}
+        data = {'event_id': EVENT_ID, 'tier': 'special', 'chapter': 1, 'actions': [step]}
+        job = resolve(data)
+        self.assertEqual(job.steps[job.order[0]]['target'], 'cecilia')
+        for invalid in ({'event_id': 'expired'}, {'chapter': 2}, {'actions': []},
+                        *({'actions': [step | {k: v}]} for k, v in
+                          [('skill', 4), ('actor', 'other'), ('target', 'other'), ('soulburn', 1)])):
+            with self.assertRaises(ValueError):
+                resolve(data | invalid)
+
+    def test_archive_trial_rotation(self):
+        from dev_tools.tactical_archive import rotation, trial
+        from dev_tools.tactical_archive.plan import OffAxis, plans
+
+        job = plans(3, tier=1)[0]
+        order = job.order
+        for n, actor in enumerate(('diene', 'laia', 'schniel', 'psyche', 'diene', 'laia', 'psyche', 'schniel')):
+            order = job.arrange(order, n, actor, 'base')
+        self.assertEqual(order, ('prayer', 'sing', 'farewell', 'light', 'bless', 'sing_again',
+                                 'ascend', 'farewell_again', 'finish'))
+        self.assertIsNone(job.basic_skill(order, 7, 'diene'))
+        self.assertEqual(job.basic_skill(order, 8, 'diene'), 2)
+        strict = plans(2, tier=2)[0]
+        with self.assertRaises(OffAxis):
+            strict.arrange(strict.order, 1, 'aran', 'base')
+        image = frame(trial.party.TRIAL_EDA)
+        self.assertTrue(trial._portrait(image, 3, '庆典艾妲'))
+        self.assertFalse(trial._portrait(image, 0, '庆典艾妲'))
+        self.assertFalse(trial._portrait(image, 3, '迪埃妮'))
+        place(image, hud.BADGE_2, (772, 280))
+        self.assertIsNone(rotation.target_point(image, strict, 'hwayoung'))
+        self.assertEqual(rotation.target_point(image, strict, 'violet'), (785, 291))
 
     def test_archive_period_rejects_unbound_or_other_jobs(self):
         from dev_tools.tactical_archive import plan

@@ -26,14 +26,21 @@ python -B -m dev_tools.tactical_archive.play --serial "$SERIAL" --lock-cli "$LOC
 
 ```bash
 python -B -m dev_tools.tactical_archive.play --serial "$SERIAL" --lock-cli "$LOCK_CLI" --auto 3-2 --through 3-3
-python -B -m dev_tools.tactical_archive.play --serial "$SERIAL" --lock-cli "$LOCK_CLI" --auto 2-1 --fill 灰光森林的伊赛丽亚
+python -B -m dev_tools.tactical_archive.play --serial "$SERIAL" --lock-cli "$LOCK_CLI" --guide 2-2 --attempts 5
 ```
 
-`--auto` 选一章，`--through` 指定连战终点（含）。顺序是三级、二级、一级、特殊、禁忌（`3`、`2`、`1`、`special`、`forbidden`），各 1 至 3 章。每章重核标题、对手和普通关三星条件。只在胜利且出现「下一场战斗」时翻页。战败、锁定、未识别页面或操作结果不明均不主动重试。
+普通关从赛季页、章节列表或对应章对阵页开始。两种模式不要混用：
 
-默认只用已编满的档案队。`--fill` 只在起始章按顺序用「我的英雄」列表中能读到完整姓名的英雄补空位，最多三人，**会保留在战术档案队**。优先后排，其次下位、上位、前排。不会自动替换队员或装备。指定支援换位后再出现空缺就停止；看不到英雄、要求特定站位或要使用可选支援时，请在档案队手动编好再运行。出现「未配置英雄」只取消，不选「不再显示」。
+- `--guide 2-2`：按本期作业争取三星。三级用固定阵容，二级换后排，一级换前排和下位。只操作「支援英雄」，不会从「我的英雄」选人或换装；**会替换档案队相应位置的旧队员**。按行动者、技能和站位出招，不按视频时间点击。默认最多 5 局，含首局；偏轴、战败或超限才重开，识别或操作回执不明时停止。乱速、抵抗等仍可导致失败。
+- `--auto 3-2 --through 3-3`：沿用已编满的队伍，由游戏选择技能和目标。只适用于普通关，连战顺序为三级、二级、一级，各 1 至 3 章。胜利并确认「下一场战斗」才翻页，未获三星也会继续；不重开，不使用 `--attempts`。缺员先停，若出现「未配置英雄」只取消，不选「不再显示」。
 
-每局至多切一次自动。由游戏选择技能、目标和顺序，不照录像点技能，不保证胜利或三星。普通关根据本局胜利回合与入场时的三星条件比较；特殊和禁忌没有回合任务。该模式不使用 `--plan` 或 `--attempts`。
+### 自有英雄：特殊、禁忌
+
+只提供配队参考。先自行在档案队编满四人，再用 `--guide special-1 --strategy 自己的作业.yaml` 指定单章策略。未提供策略、策略不匹配或 `--auto` 连战范围包含自有英雄关卡时，连接设备前就报错。没有默认打法，不会自动回退到游戏 AI。
+
+个人 YAML 须包含当期 `event_id`、`tier`（`special` 或 `forbidden`）、整数 `chapter` 和非空的 `actions`。`allies` 可省略以沿用对应章节预设，或按前排、下位、上位、后排依次写四个「标识: 游戏内全名」。敌方标识见本章 YAML 的 `lineup.enemies`。脚本检查出手者，无法代替玩家核实自有队伍的站位和装备。
+
+`actions` 按实际行动顺序逐手填写，例如单手 `{actor: chloe, skill: 1, target: cecilia, soulburn: false}`。`skill` 为 1–3，`target` 为英雄标识，无需指定单位的群体技能可填 `null`；`soulburn` 和文字说明 `intent` 可省略。每个我方手动回合都要写，顺序不符或作业用尽时判偏轴。默认只打一局，特殊和禁忌没有三星任务。
 
 ## 作业怎样读
 

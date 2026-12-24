@@ -75,3 +75,111 @@ ARCHIVE_TEAM = ButtonWrapper(
     ),
     global_en=None,
 )
+TRIAL_ANGELICA = ButtonWrapper(
+    name='TRIAL_ANGELICA',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/tactical_archive/party/TRIAL_ANGELICA.png',
+        area=(142, 631, 190, 671),
+        search=(122, 611, 210, 691),
+        color=(170, 133, 146),
+        button=(142, 631, 190, 671),
+    ),
+    global_en=None,
+)
+TRIAL_ARAN = ButtonWrapper(
+    name='TRIAL_ARAN',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/tactical_archive/party/TRIAL_ARAN.png',
+        area=(314, 631, 362, 671),
+        search=(294, 611, 382, 691),
+        color=(189, 168, 160),
+        button=(314, 631, 362, 671),
+    ),
+    global_en=None,
+)
+TRIAL_CORVUS = ButtonWrapper(
+    name='TRIAL_CORVUS',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/tactical_archive/party/TRIAL_CORVUS.png',
+        area=(314, 631, 362, 671),
+        search=(294, 611, 382, 691),
+        color=(71, 42, 45),
+        button=(314, 631, 362, 671),
+    ),
+    global_en=None,
+)
+TRIAL_DIENE = ButtonWrapper(
+    name='TRIAL_DIENE',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/tactical_archive/party/TRIAL_DIENE.png',
+        area=(142, 631, 190, 671),
+        search=(122, 611, 210, 691),
+        color=(186, 160, 150),
+        button=(142, 631, 190, 671),
+    ),
+    global_en=None,
+)
+TRIAL_EDA = ButtonWrapper(
+    name='TRIAL_EDA',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/tactical_archive/party/TRIAL_EDA.png',
+        area=(400, 631, 448, 671),
+        search=(380, 611, 468, 691),
+        color=(121, 111, 131),
+        button=(400, 631, 448, 671),
+    ),
+    global_en=None,
+)
+TRIAL_EDA_NAME = ButtonWrapper(
+    name='TRIAL_EDA_NAME',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/tactical_archive/party/TRIAL_EDA_NAME.png',
+        area=(1032, 249, 1120, 276),
+        search=(1012, 229, 1140, 296),
+        color=(89, 112, 150),
+        button=(1032, 249, 1120, 276),
+    ),
+    global_en=None,
+)
+TRIAL_LUDWIG = ButtonWrapper(
+    name='TRIAL_LUDWIG',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/tactical_archive/party/TRIAL_LUDWIG.png',
+        area=(228, 631, 276, 671),
+        search=(208, 611, 296, 691),
+        color=(172, 160, 169),
+        button=(228, 631, 276, 671),
+    ),
+    global_en=None,
+)
+TRIAL_SCHNIEL = ButtonWrapper(
+    name='TRIAL_SCHNIEL',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/tactical_archive/party/TRIAL_SCHNIEL.png',
+        area=(228, 631, 276, 671),
+        search=(208, 611, 296, 691),
+        color=(204, 195, 181),
+        button=(228, 631, 276, 671),
+    ),
+    global_en=None,
+)
+TRIAL_SP = ButtonWrapper(
+    name='TRIAL_SP',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/tactical_archive/party/TRIAL_SP.png',
+        area=(243, 188, 268, 204),
+        search=(223, 168, 288, 224),
+        color=(110, 157, 80),
+        button=(243, 188, 268, 204),
+    ),
+    global_en=None,
+)

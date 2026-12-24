@@ -21,7 +21,7 @@ steps:
   foresight: {actor: dominiel, skill: 3, target: null, soulburn: null, caption: 先见之明, intent: 敌方鲁特比行动后强化队伍, turn: 7, at_ms: 62500}
   flash: {actor: arunka, skill: 3, target: null, soulburn: null, caption: 闪光轨迹, intent: 群攻压低敌方血量, turn: 8, at_ms: 71500}
   push: {actor: surin, skill: 1, target: enemy_lower, soulburn: null, caption: 推击, intent: 普攻下位，绝灭是同回合追加而非下一手, turn: 9, at_ms: 81500}
-  finish: {actor: psyche, form: transcendent, skill: 2, target: enemy_lower, soulburn: true, caption: 光明激流, intent: 烧魂后点下位白衣角色收尾, turn: 10, burn_ms: 89267, at_ms: 90000}
+  finish: {actor: psyche, form: transcendent, skill: 2, target: enemy_lower, alternatives: [ludwig, enemy_upper], soulburn: true, caption: 光明激流, intent: 烧魂群攻，若下位已绝灭则点存活的鲁特比或利纳柯, turn: 10, burn_ms: 89267, at_ms: 90000}
 orders:
   luoye: [ascend, accident, foresight, flash, push, finish]
 video:

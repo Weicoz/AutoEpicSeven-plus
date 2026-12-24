@@ -27,6 +27,10 @@ steps:
   finish: {actor: psyche, form: transcendent, skill: 2, target: perfumer, soulburn: true, caption: 光明激流, intent: 开启烧魂后点调香师维波里丝收尾, turn: 19, burn_ms: 155333, at_ms: 158000}
 orders:
   luoye: [farewell, prayer, sing, light, farewell_again, ascend, bless, sing_again, finish]
+# 两轮的队内速度可变，不能跳过同一角色的前一手；赛姬变身后才收尾。
+exchange: [[farewell], [prayer], [sing], [light], [farewell_again], [ascend], [bless], [sing_again]]
+after: {farewell_again: farewell, ascend: light, bless: prayer, sing_again: sing}
+basics: {before: finish, cooling: [bless, sing_again], target: perfumer}
 video:
   id: BV1MzCJz8EVH
   size: [768, 544]
