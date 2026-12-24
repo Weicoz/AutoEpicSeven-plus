@@ -46,11 +46,30 @@ def target_point(image, plan, target):
 
 
 def actor_key(image, plan):
-    for rect in ((281, 622, 435, 667), (230, 625, 411, 660), (185, 624, 412, 662)):
+    for rect in ((281, 622, 435, 667), (290, 628, 405, 663), (213, 628, 405, 663), (146, 628, 427, 663)):
         name = read_label(image, rect)
         for key in plan.lineup['allies']:
             if name == plan.names[key]:
                 return key
+    return None
+
+
+def _next(plan, order, completed, actor, form):
+    # An optional pull is unnecessary if its beneficiary is already acting.
+    # Never skip a required cast or infer that an unseen unit has died.
+    current = plan.steps[order[completed]]
+    if current.get('optional') and completed + 1 < len(order):
+        following = plan.steps[order[completed + 1]]
+        if (actor, form) == (following['actor'], following.get('form', 'base')):
+            completed += 1
+    return plan.arrange(order, completed, actor, form), completed
+
+
+def _target(image, plan, step):
+    for key in (step['target'], *step.get('alternatives', ())):
+        point = target_point(image, plan, key)
+        if point:
+            return point
     return None
 
 
@@ -100,7 +119,7 @@ def execute(device, plan):
                 since = time.monotonic()
                 continue
             if plan.turn_limit:
-                order = plan.arrange(order, completed, actor, form)
+                order, completed = _next(plan, order, completed, actor, form)
             elif actor != plan.steps[order[completed]]['actor']:
                 raise OffAxis(f'{plan.names[actor]}：个人策略下一手应为 {plan.describe(order[completed])}')
             step = plan.steps[order[completed]]
@@ -119,7 +138,7 @@ def execute(device, plan):
         if selected != (turn, actor):
             raise RuntimeError('选技后行动者变化，停止输入')
         if step.get('soulburn'):
-            if vision._score(image, hud.BURN_CANCEL) < .8:
+            if vision._score(image, hud.BURN_CANCEL, 16) < .8:
                 continue
             if actor == 'psyche' and skill == 2:
                 if vision._score(image, hud.BAR_BURNING) < .55:
@@ -128,11 +147,7 @@ def execute(device, plan):
                 continue
         elif vision._glow(image, 1022 + 99 * (skill - 1)) < 190:
             continue
-        point = target_point(image, plan, step['target'])
-        for alternative in step.get('alternatives', ()):
-            if point:
-                break
-            point = target_point(image, plan, alternative)
+        point = _target(image, plan, step)
         if point:
             _send(device, 'target', point)
             last_turn = turn

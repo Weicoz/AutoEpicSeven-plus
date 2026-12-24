@@ -652,6 +652,18 @@ class ChapterOneTests(unittest.TestCase):
         place(image, hud.BADGE_2, (772, 280))
         self.assertIsNone(rotation.target_point(image, strict, 'hwayoung'))
         self.assertEqual(rotation.target_point(image, strict, 'violet'), (785, 291))
+        order = strict.order
+        for n, actor in enumerate(('psyche', 'psyche', 'cartuja', 'eda')):
+            order, index = rotation._next(strict, order, n, actor, 'base')
+            self.assertEqual(index, n)
+        with self.assertRaises(OffAxis):
+            rotation._next(strict, order, 4, 'psyche', 'base')
+        order, index = rotation._next(strict, order, 4, 'psyche', 'transcendent')
+        self.assertEqual(order[index], 'finish')
+        remaining = frame()
+        place(remaining, hud.BADGE_1, (902, 187))
+        self.assertEqual(rotation._target(remaining, strict, strict.steps['finish']), (915, 198))
+        self.assertIsNone(rotation._target(remaining, strict, strict.steps['tear']))
 
     def test_archive_period_rejects_unbound_or_other_jobs(self):
         from dev_tools.tactical_archive import plan

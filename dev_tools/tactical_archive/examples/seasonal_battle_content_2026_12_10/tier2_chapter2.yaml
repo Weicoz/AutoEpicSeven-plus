@@ -8,7 +8,7 @@ lineup:
   enemies: [harsetti, arowell, hwayoung, violet]
 names:
   psyche: 赛姬
-  cartuja: 暗行者卡尔图哈
+  cartuja: 杀手卡尔图哈
   aran: 亚澜
   eda: 庆典艾妲
   harsetti: 赫尔赛蒂
@@ -19,11 +19,14 @@ steps:
   opening: {actor: psyche, skill: 1, target: violet, soulburn: null, caption: 破灭之光, intent: 先点前排菲奥雷托普攻，等赛姬再次行动, turn: 3, at_ms: 30300}
   ascend: {actor: psyche, skill: 3, target: psyche, soulburn: null, caption: 末日之时, intent: 满资源后变身, turn: 4, at_ms: 36000}
   festival: {actor: eda, skill: 3, target: null, soulburn: null, caption: 我来试一试, intent: 群攻后等待和英行动及赛姬反击, turn: 5, at_ms: 49000}
-  tear: {actor: cartuja, skill: 1, target: violet, soulburn: null, caption: 撕碎, intent: 普攻前排菲奥雷托, turn: 7, at_ms: 76000}
-  rescue: {actor: aran, skill: 3, target: psyche, soulburn: null, caption: 迅速打捞, intent: 选择变身后的赛姬，留魂给下回合, turn: 9, at_ms: 88500}
-  finish: {actor: psyche, form: transcendent, skill: 2, target: hwayoung, soulburn: true, caption: 光明激流, intent: 烧魂攻击仅剩的旁观者和英, turn: 10, burn_ms: 95500, at_ms: 98000}
+  tear: {actor: cartuja, skill: 1, target: violet, alternatives: [hwayoung], soulburn: null, caption: 撕碎, intent: 普攻菲奥雷托，前排已退场则点和英, turn: 7, at_ms: 76000}
+  rescue: {actor: aran, skill: 3, target: psyche, optional: true, soulburn: null, caption: 迅速打捞, intent: 拉变身后的赛姬；若已轮到她收尾则不必拉条, turn: 9, at_ms: 88500}
+  finish: {actor: psyche, form: transcendent, skill: 2, target: hwayoung, alternatives: [arowell], soulburn: true, caption: 光明激流, intent: 烧魂攻击和英，已退场则点雅洛薇, turn: 10, burn_ms: 95500, at_ms: 98000}
 orders:
   luoye: [opening, ascend, festival, tear, rescue, finish]
+# 赫尔赛蒂乱速：赛姬必须先普攻再变身，亚澜不能在变身前拉条。
+exchange: [[opening], [ascend], [festival], [tear], [rescue]]
+after: {ascend: opening, rescue: ascend}
 video:
   id: BV1MzCJz8EVH
   size: [960, 676]
