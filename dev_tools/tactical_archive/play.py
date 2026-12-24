@@ -1,4 +1,4 @@
-"""Play the international Chinese archive from the tier 3 chapter 1 matchup page."""
+"""战术档案：国服核对入口，国际服简中按作业重打或使用游戏内自动战斗。"""
 
 import argparse
 import os
@@ -20,9 +20,14 @@ from tasks.tactical_archive import vision
 from tasks.tactical_archive.assets import assets_tactical_archive_vision as hud
 from tasks.tactical_archive.engine import EVENT_ID
 
+from .archive_entry import open_archive
+from .auto_battle import run_battle, settlement
 from .capture import raw_screenshot
 from .chapter_one import ChapterOne, rotations
 from .labels import label, read_label
+from .party import prepare
+from .plan import TIERS, plans
+from .stages import chapter_list, find_row, is_preview
 
 
 def late_turn(image):
@@ -58,6 +63,7 @@ class Device:
     def __init__(self, serial, lock_cli, *, server_name='OVERSEA-Play'):
         self.package = server.VALID_SERVER[server_name]
         self.family = server.server_family(server_name)
+        _require_current(self.family)
         self.serial = serial
         self.adb = AdbDevice(AdbClient(host='127.0.0.1', port=5037), serial=serial)
         self.lock_status = runpy.run_path(str(lock_cli))['execute']
@@ -111,8 +117,8 @@ class Device:
         x, y = point
         return self.shell(f'input tap {x} {y} && echo sent').strip() == 'sent'
 
-    def wait(self, matches, name):
-        end = time.monotonic() + 15
+    def wait(self, matches, name, *, timeout=15):
+        end = time.monotonic() + timeout
         while time.monotonic() < end:
             image = self.screen()
             if matches(image) and time.monotonic() - self.source < 1:
@@ -149,11 +155,6 @@ def abandon(device):
                  'abandon', (748, 460))
 
 
-def chapter_list(image):
-    return (label(image, (59, 12, 177, 57), '战术档案')
-            and label(image, (1006, 149, 1138, 182), '三级档案第1章'))
-
-
 _REASONS = {
     'off_axis_opening': '首回合与所选作业不符', 'actor_or_form': '行动者或形态不符',
     'turn_limit': '超过三星回合上限', 'defeat': '战败结算', 'extra_turn': '作业已结束，仍须行动',
@@ -168,8 +169,7 @@ def fight(device, jobs):
     _require_current()
     matchup = device.wait(lambda im: preview(im) or chapter_list(im), 'archive')
     if not preview(matchup):
-        if not device.tap('chapter', (1072, 165)):
-            raise RuntimeError('Unconfirmed chapter selection')
+        select_chapter(device, plans(1)[0])
         matchup = device.wait(preview, 'chapter-one preview')
     battle = ChapterOne(matchup, jobs, device.tap, read_turn=late_turn)
     if not device.tap('enter', (640, 655)):
@@ -239,18 +239,78 @@ def play(device, attempts, selected=None):
     return battle.outcome == 'victory'
 
 
+def select_chapter(device, plan):
+    point = None
+
+    def located(image):
+        nonlocal point
+        point = find_row(image, plan)
+        return point is not None
+
+    device.wait(located, f'未找到可进入的「{plan.title}」；请核对解锁状态和列表位置')
+    if device.tap('chapter', point) is not True:
+        raise RuntimeError('章节选择回执不明，停止')
+
+
+STAGES = {f'{tier}-{chapter}': (tier, chapter) for tier in TIERS for chapter in (1, 2, 3)}
+
+
+def play_auto(device, first, last=None, heroes=()):
+    if device.family != 'OVERSEA':
+        raise PermissionError('自动战斗仅支持国际服简中')
+    indexes = list(STAGES)
+    start, stop = indexes.index(first), indexes.index(last or first)
+    if stop < start:
+        raise ValueError('结束章不能早于起始章')
+    jobs = [plans(chapter, tier=tier)[0] for tier, chapter in list(STAGES.values())[start:stop + 1]]
+    page = open_archive(device, preview=lambda im: is_preview(im, jobs[0]))
+    if page == 'locked':
+        return 2
+    if page == 'chapter_list':
+        select_chapter(device, jobs[0])
+    for n, job in enumerate(jobs):
+        # A later chapter can replace a different slot with a mandatory
+        # support. Don't move the same named hero to a second vacancy.
+        prepare(device, job, heroes if n == 0 else ())
+        result = run_battle(device, job)
+        if not result.victory:
+            return 1
+        if n + 1 < len(jobs):
+            if not result.next_stage:
+                raise RuntimeError('本章已胜利，但没有确认下一场战斗按钮')
+            device.click(lambda im, p=job: (current := settlement(im, p)) is not None and current.next_stage,
+                         'archive_next', (1144, 657))
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--serial', required=True)
     parser.add_argument('--lock-cli', required=True, type=Path)
-    parser.add_argument('--attempts', type=int, default=5, choices=range(1, 11))
-    parser.add_argument('--plan', choices=('round1', 'round2'), help='固定作业；默认按先手选择')
+    parser.add_argument('--attempts', type=int, choices=range(1, 11))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--plan', choices=('round1', 'round2'), help='固定三级第1章作业；默认按先手选择')
+    mode.add_argument('--auto', choices=STAGES, help='游戏内自动战斗的起始章，例如 3-2')
+    mode.add_argument('--cn-entry', action='store_true', help='只核对国服官服入口和未解锁提示')
+    parser.add_argument('--through', choices=STAGES, help='连战至指定章节（含），默认只打起始章')
+    parser.add_argument('--fill', nargs='+', default=(), help='只在起始章按给定顺序用可见的自有英雄补空位')
     args = parser.parse_args()
-    server.lang = 'global_cn'
+    if (args.through or args.fill) and not args.auto:
+        parser.error('--through 和 --fill 只适用于 --auto')
+    if len(set(args.fill)) != len(args.fill) or len(args.fill) > 3 or not all(args.fill):
+        parser.error('--fill 只能指定一至三位不同的英雄')
+    if args.attempts and (args.cn_entry or args.auto):
+        parser.error('--attempts 只适用于三级第1章手动作业')
+    server.set_lang('cn' if args.cn_entry else 'global_cn')
     cv2.setNumThreads(1)
-    _require_current()
-    device = Device(args.serial, args.lock_cli)
-    return 0 if play(device, args.attempts, args.plan) else 1
+    device = Device(args.serial, args.lock_cli, server_name='CN-Official' if args.cn_entry else 'OVERSEA-Play')
+    if args.cn_entry:
+        return 2 if open_archive(device) == 'locked' else 0
+    if args.auto:
+        return play_auto(device, args.auto, args.through, args.fill)
+    if open_archive(device, preview=preview) == 'locked':
+        return 2
+    return 0 if play(device, args.attempts or 5, args.plan) else 1
 
 
 if __name__ == '__main__':

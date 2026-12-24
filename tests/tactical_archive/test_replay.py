@@ -406,7 +406,7 @@ class ChapterOneTests(unittest.TestCase):
             device.shell.assert_not_called()
 
     def test_cn_archive_lock_stops_before_chapter(self):
-        from dev_tools.tactical_archive import cn_entry, play
+        from dev_tools.tactical_archive import archive_entry, play
         from tasks.tactical_archive.assets import assets_tactical_archive_entry as entry
 
         def scene(*assets):
@@ -419,18 +419,183 @@ class ChapterOneTests(unittest.TestCase):
 
         card = scene(entry.ARCHIVE_SEASON_TAB, entry.ARCHIVE_CARD)
         lock = scene(entry.ARCHIVE_LOCK_TITLE, entry.ARCHIVE_REQUIREMENT, entry.ARCHIVE_LOCK_CLOSE)
-        self.assertFalse(cn_entry.locked(scene(entry.ARCHIVE_LOCK_TITLE, entry.ARCHIVE_LOCK_CLOSE)))
-        self.assertFalse(cn_entry.season(card // 2))
-        self.assertFalse(cn_entry.season(lineup()))
-        device = Mock()
+        self.assertFalse(archive_entry.locked(scene(entry.ARCHIVE_LOCK_TITLE, entry.ARCHIVE_LOCK_CLOSE)))
+        self.assertFalse(archive_entry.season(card // 2))
+        self.assertFalse(archive_entry.season(lineup()))
+        device = Mock(family='CN')
         device.screen.side_effect = [card, scene(entry.ARCHIVE_LOCK_TITLE), lock, card]
         device.source = 10
         device.wait = play.Device.wait.__get__(device)
         device.tap.return_value = True
         with patch.object(play.time, 'monotonic', return_value=10):
-            self.assertEqual(cn_entry.probe(device), 'locked')
-        self.assertEqual([call.args[0] for call in device.tap.call_args_list],
-                         ['archive_card', 'archive_lock_close'])
+            self.assertEqual(play.open_archive(device), 'locked')
+            self.assertEqual([call.args[0] for call in device.tap.call_args_list],
+                             ['archive_card', 'archive_lock_close'])
+            device.tap.reset_mock()
+            device.screen.side_effect = [lock, lock, card]
+            self.assertEqual(play.open_archive(device), 'locked')
+            self.assertEqual([call.args[0] for call in device.tap.call_args_list], ['archive_lock_close'])
+            device.tap.reset_mock()
+            device.tap.return_value = None
+            device.screen.side_effect = [card, lock]
+            with self.assertRaisesRegex(RuntimeError, '输入结果不明'):
+                play.open_archive(device)
+            self.assertEqual(device.tap.call_count, 1)
+
+    def test_native_auto_one_toggle_per_battle(self):
+        from dev_tools.tactical_archive import auto_battle as auto
+        from dev_tools.tactical_archive.plan import plans
+
+        def with_buttons(image, *assets):
+            for asset in assets:
+                button = asset.data_buttons['share']
+                x, y, u, v = button.area
+                image[y:v, x:u] = button.image
+            return image
+
+        job = plans(2)[0]
+        manual = with_buttons(battle(hud.TURN_3), auto.EPISODE_BATTLE_CONTROLS_CHECK)
+        # A taunting front-line hero can be the only target, outside the
+        # tier 3 chapter 1 marker locations.
+        place(manual, hud.BADGE_1, (772, 230))
+        # Auto may momentarily show a stationary icon and the previous turn's badges.
+        transition = with_buttons(manual.copy(), auto.AUTO_COMBAT_ENEMY_SELECT)
+        enabled = with_buttons(transition.copy(), auto.AUTO_COMBAT_SKILL_OPENED)
+        self.assertIs(auto.auto_state(manual), False)
+        self.assertIsNone(auto.auto_state(transition))
+        self.assertIs(auto.auto_state(enabled), True)
+        # A dead rear hero loses its skill checkmark. A surviving member's
+        # checkmark plus the auto target selector is still positive evidence.
+        survivor = transition.copy()
+        marker = auto.AUTO_COMBAT_SKILL_OPENED.data_buttons['share']
+        x, y, u, v = marker.area
+        survivor[y:v, x - 78:u - 78] = marker.image
+        self.assertIs(auto.auto_state(survivor), True)
+        device = Mock()
+        device.tap.return_value = True
+        with (patch.object(auto, '_opponent', return_value=True),
+              patch.object(auto, 'label', return_value=True),
+              patch.object(auto, 'read_label', return_value='16')):
+            device.screen.side_effect = [manual, manual, transition, enabled, victory()]
+            result = auto.run_battle(device, job)
+            self.assertTrue(result.victory)
+            self.assertFalse(result.three_stars)
+            device.tap.assert_called_once()
+            device.tap.reset_mock()
+            device.screen.side_effect = [enabled, manual, victory()]
+            self.assertTrue(auto.run_battle(device, job).victory)
+            device.tap.assert_not_called()
+            # Return can appear while the turn is still obscured. Wait for
+            # settlement, never toggle on a late combat frame in between.
+            device.screen.side_effect = [victory(), manual, victory()]
+            with patch.object(auto, '_turn', side_effect=[None, 14]):
+                self.assertTrue(auto.run_battle(device, job).three_stars)
+            device.tap.assert_not_called()
+            device.screen.side_effect = [manual, manual]
+            device.tap.return_value = None
+            with self.assertRaisesRegex(RuntimeError, '回执不明'):
+                auto.run_battle(device, job)
+            device.tap.assert_called_once()
+
+    def test_archive_empty_party_cancels_without_starting(self):
+        from dev_tools.tactical_archive import auto_battle, party
+        from dev_tools.tactical_archive.plan import plans
+
+        job = plans(1, tier=2)[0]
+        team = frame(party.party.ARCHIVE_TEAM)
+        self.assertIsNone(party.members(team))
+        for index in (0, 2):
+            place(team, party.party.ARCHIVE_STARS, (137 + 86 * index, 673))
+        self.assertIsNone(party.members(team))
+        place(team, party.party.ARCHIVE_STARS, (223, 673))
+        self.assertEqual(party.members(team), 3)
+        device = Mock()
+        device.wait.return_value = team
+        with self.assertRaisesRegex(ValueError, '缺少 1 位英雄'):
+            party.prepare(device, job, ())
+        device.click.assert_not_called()
+        device.tap.assert_not_called()
+        place(team, party.party.ARCHIVE_STARS, (395, 673))
+        self.assertEqual(party.members(team), 4)
+        self.assertFalse(party.open_slots(frame(party.party.ARCHIVE_ADD_HERO)))
+        vacancies = frame(party.party.ARCHIVE_OPEN_SLOT)
+        place(vacancies, party.party.ARCHIVE_OPEN_SLOT, (448, 307))
+        place(vacancies, party.party.ARCHIVE_OPEN_SLOT, (346, 367))
+        self.assertEqual(party.open_slots(vacancies), [(257, 347), (374, 396), (476, 336)])
+        device.tap.return_value = True
+        device.screen.side_effect = [team, frame()]
+        with (patch.object(party, 'label', side_effect=[True, False, True, True, True, True]),
+              self.assertRaisesRegex(RuntimeError, '已取消')):
+            auto_battle.run_battle(device, job)
+        device.tap.assert_called_once_with('archive_cancel_vacancy', (423, 531))
+
+    def test_archive_network_overlay_precedes_result(self):
+        from dev_tools.tactical_archive import auto_battle as auto
+        from dev_tools.tactical_archive.plan import plans
+
+        def overlay(asset):
+            image = victory()
+            button = asset.data_buttons['global_cn'][0]
+            x, y, u, v = button.area
+            image[y:v, x:u] = button.image
+            return image
+
+        job = plans(2)[0]
+        reconnect = overlay(auto.NETWORK_ERROR_ABNORMAL)
+        device = Mock()
+        device.tap.return_value = True
+        device.screen.side_effect = [reconnect, reconnect, reconnect, victory()]
+        with (patch.object(auto, 'time') as clock,
+              patch.object(auto, 'label', return_value=True),
+              patch.object(auto, '_opponent', return_value=True),
+              patch.object(auto, '_turn', return_value=15)):
+            clock.monotonic.side_effect = iter(range(60))
+            self.assertTrue(auto.run_battle(device, job).victory)
+            device.tap.assert_called_once_with('archive_network_retry', (640, 450))
+            device.tap.reset_mock()
+            device.screen.side_effect = [overlay(auto.NETWORK_ERROR_DISCONNECT)]
+            with self.assertRaises(ConnectionError):
+                auto.run_battle(device, job)
+            device.tap.assert_not_called()
+
+    def test_archive_auto_stops_at_lock_and_defeat(self):
+        from dev_tools.tactical_archive import auto_battle, play
+
+        final = play.plans(3, tier='forbidden')[0]
+        # The final chapter has neither a retry nor a next button.
+        def read_result(image, rect, *expected):
+            return expected[0] in ('返回', '该关卡无任务。', 'DEFEAT')
+
+        with (patch.object(auto_battle, '_opponent', return_value=True),
+              patch.object(auto_battle, 'label', side_effect=read_result)):
+            end = battle(hud.ARCHIVE_RETURN, hud.TURN_7)
+            self.assertIsNone(auto_battle.settlement(end, play.plans(3)[0]))
+            self.assertFalse(auto_battle.settlement(end, final).victory)
+            result = auto_battle.settlement(victory(), final)
+            self.assertTrue(result.victory)
+            self.assertFalse(result.next_stage)
+            self.assertIsNone(result.three_stars)
+        device = Mock(family='OVERSEA')
+        with (patch.object(play, 'open_archive', return_value='locked') as entry,
+              patch.object(play, 'prepare') as prepare,
+              patch.object(play, 'run_battle') as run):
+            self.assertEqual(play.play_auto(device, '3-3', '2-1'), 2)
+            prepare.assert_not_called()
+            run.assert_not_called()
+            with self.assertRaises(ValueError):
+                play.play_auto(device, '2-1', '3-3')
+            entry.return_value = 'preview'
+            run.side_effect = [auto_battle.Result(True, 21, False, True),
+                               auto_battle.Result(False, 8, None, False)]
+            heroes = ('灰光森林的伊赛丽亚',)
+            self.assertEqual(play.play_auto(device, '3-3', '2-2', heroes), 1)
+            self.assertEqual([c.args[2] for c in prepare.call_args_list], [heroes, ()])
+            self.assertEqual([c.args[1].title for c in run.call_args_list],
+                             ['三级档案第3章', '二级档案第1章'])
+            device.click.assert_called_once()
+            device.family = 'CN'
+            with self.assertRaises(PermissionError):
+                play.play_auto(device, '2-1')
 
     def test_archive_period_rejects_unbound_or_other_jobs(self):
         from dev_tools.tactical_archive import plan
