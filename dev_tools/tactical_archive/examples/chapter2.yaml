@@ -1,0 +1,24 @@
+chapter: 2
+source: 落叶残华qwq / BV1MzCJz8EVH / 三级档案第2章（同一录像已有历史三星，队员是否均为试用未核）
+turn_limit: 15
+lineup:
+  allies: [ainos, schuri, crozet, psyche]
+  enemies: [boss, diene, laia, enemy_front]
+names:
+  ainos: 艾诺斯2.0
+  schuri: 西风处刑者修里
+  crozet: 不法之徒克罗泽
+  psyche: 赛姬
+  boss: 平衡的尤贝乌斯
+  diene: 迪埃妮
+  laia: 莱娅
+  enemy_front: 敌方前排
+# 录像候选，不是已审核输入。null 不表示任选；回合仅用于核对这段录像。
+steps:
+  ascend: {actor: psyche, skill: 3, target: psyche, soulburn: null, caption: 末日之时, intent: 先变身}
+  snipe: {actor: schuri, skill: 3, target: null, soulburn: null, caption: 无情执行, intent: 单体输出，须复核点选对象}
+  cube: {actor: ainos, skill: 3, target: null, soulburn: null, caption: 强化火力魔方, intent: 群攻后等待敌方行动}
+  protect: {actor: crozet, skill: 3, target: null, soulburn: null, caption: 保护的誓约, intent: 保护队友，须复核主目标}
+  finish: {actor: psyche, form: transcendent, skill: 2, target: null, soulburn: true, caption: 光明激流, intent: 开启烧魂后收尾，不能沿用第一章目标}
+orders:
+  luoye: [ascend, snipe, cube, protect, finish]

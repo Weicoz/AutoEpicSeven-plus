@@ -546,13 +546,17 @@ def _boss_visible(image, face, score, unique):
     return unique and (_verified_charlotte(face, score, unique) or _trio_pose(image, poses, boss=True))
 
 
-def late_basic(image, obs):
+def late_basic(image, obs, cooling_skill):
     """Extra turn before the finisher: planned skill cooling down, S1 already selected."""
     e = obs["evidence"]
     icons = e.get("icons", ())
-    cooling = {"eda": 2, "laia": 1}.get(e.get("current"))
+    # The plan decides when an extra attack is useful. Vision only knows
+    # these two calibrated cooldown overlays, never a generic dark icon.
+    if (e.get("current"), cooling_skill) not in (("eda", 3), ("laia", 2)):
+        return None
+    cooling = cooling_skill - 1
     if (obs["phase"] != "transition" or obs["event"] != "unknown" or not obs["turn"]
-            or cooling is None or e["actor_score"] < .85 or abs(e["actor_offset"]) > 3
+            or e["actor_score"] < .85 or abs(e["actor_offset"]) > 3
             or min(e["leads"]) < .8 or e.get("bar_rejected") != "icons"
             or len(icons) != 3 or icons[0] < .85 or icons[3 - cooling] < .8 or icons[cooling] >= .7
             or _score(image, hud.MANUAL_TOGGLE) < .85

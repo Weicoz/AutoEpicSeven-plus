@@ -248,7 +248,7 @@ class ChapterOneTests(unittest.TestCase):
             self.assertEqual(self.sent[-1], ('skill', (1121, 662)))
             self.assertEqual([s['actor'] for s in game.job['steps']],
                              [original[i]['actor'] for i in (0, 1, 4, 2, 3, 5, 6)])
-            self.assertEqual(game.jobs[rotation - 1]['steps'][4]['actor'], 'laia')
+            self.assertEqual(game.jobs[rotation - 1][1]['steps'][4]['actor'], 'laia')
             for i, image in enumerate(images[14:16], 1):
                 place(image, hud.TURN_3)
                 game.feed(image, 3250 + i * 350)
@@ -262,6 +262,101 @@ class ChapterOneTests(unittest.TestCase):
         game.feed(control(turn=hud.TURN_2), 2000)
         self.assertEqual([(s['actor'], s['form']) for s in game.job['steps'][1:4]],
                          [('tamarinne', 'base'), ('tamarinne', 'idol'), ('psyche', 'base')])
+
+    def test_reviewed_and_live_winning_orders(self):
+        for number, opening in [(1, (0, 1, 2, 3, 4)), (2, (0, 1, 2, 3, 4)), (1, (0, 1, 4, 3, 2))]:
+            game = self.attempt()
+            job, images = ArchiveReplayTests._chapter(number, 'direct')
+            ordered = []
+            for turn, index in enumerate(opening, 1):
+                for image in images[1 + 3 * index:4 + 3 * index]:
+                    place(image, getattr(hud, f'TURN_{turn}'))
+                    ordered.append(image)
+            for i, image in enumerate(ordered + images[16:], 1):
+                game.feed(image, i * 300)
+            self.assertEqual((game.outcome, game.reason, game.three_stars), ('victory', 'matched', True))
+            self.assertEqual([s['actor'] for s in game.job['steps']],
+                             [job['steps'][k]['actor'] for k in (*opening, 5, 6)])
+            self.assertEqual(len(game.engine.confirmations), 7)
+            self.assertEqual(self.sent[-2:], [('soulburn', (689, 660)), ('target', (1147, 395))])
+
+    def test_extra_basics_only_once_with_cooldown(self):
+        game = self.attempt()
+        _, images = ArchiveReplayTests._chapter(2, 'direct')
+        for i, image in enumerate(images[1:-5], 1):
+            game.feed(image, i * 300)
+        self.assertEqual(game.engine.completed, 6)
+        for i, (actor, bar, x) in enumerate([(hud.ACTOR_EDA, hud.BAR_EDA, 1179),
+                                             (hud.ACTOR_LAIA, hud.BAR_LAIA, 1080)]):
+            image = control(1, actor, bar, (hud.TURN_8, hud.TURN_9)[i])
+            place(image, hud.CHARLOTTE_DUEL)
+            image[620:707, x:x + 82] = 0
+            unclear = image.copy()
+            unclear[620:707, 981:1063] = 0
+            game.feed(unclear, 8000 + i * 1000)
+            self.assertEqual(len(game.extra_actors), i)
+            game.feed(image, 8200 + i * 1000)
+            game.feed(image, 8400 + i * 1000)
+        self.assertEqual(self.sent[-2:], [('eda_basic', (1147, 395)), ('laia_basic', (1147, 395))])
+        self.assertEqual(game.engine.completed, 6)
+        game.read_turn = lambda _: 10
+        image[76:100, 1199:1219] = 0
+        game.feed(image, 10000)
+        self.assertEqual(len(self.sent), 14)
+
+    def test_turn_limit_and_unknown_result(self):
+        from dev_tools.tactical_archive import play
+
+        for turn in (10, 11, None):
+            game = self.attempt()
+            _, images = ArchiveReplayTests._chapter(1, 'direct')
+            for i, image in enumerate(images[1:-5], 1):
+                game.feed(image, i * 300)
+            game.read_turn = play.late_turn
+            with patch.object(play, 'read_label', return_value=str(turn) if turn else ''):
+                for i, image in enumerate(images[-5:]):
+                    image[76:100, 1199:1219] = 0
+                    game.feed(image, 9000 + i * 300)
+            if turn == 11:
+                self.assertEqual((game.outcome, game.reason, len(self.sent)), ('retry', 'turn_limit', 12))
+            else:
+                self.assertEqual(game.outcome, 'victory')
+                self.assertIs(game.three_stars, True if turn else None)
+                self.assertEqual(len(self.sent), 15 if turn else 12)
+
+        game = self.attempt()
+        game.feed(control(), 100)
+        game.read_turn = lambda _: 11
+        game.feed(battle(hud.ARCHIVE_VICTORY, hud.ARCHIVE_RETURN), 200)
+        self.assertEqual((game.outcome, game.three_stars), ('victory', False))
+
+    def test_retry_budget_and_uncertain_input(self):
+        from dev_tools.tactical_archive import play
+
+        device = Mock()
+        device.wait.return_value = lineup()
+        device.tap.return_value = True
+        device.screen.return_value = control(1, hud.ACTOR_EDA, hud.BAR_EDA)
+        output = io.StringIO()
+        with patch.object(play, 'preview', return_value=True), patch.object(play, 'abandon') as abandon, \
+                redirect_stdout(output):
+            self.assertFalse(play.play(device, 2, 'round1'))
+            self.assertEqual((abandon.call_count, device.click.call_count, device.tap.call_count), (2, 1, 2))
+            self.assertIn('尝试次数已耗尽', output.getvalue())
+            device.reset_mock()
+            device.tap.side_effect = [True, False]
+            with self.assertRaisesRegex(RuntimeError, '输入结果不明'):
+                play.play(device, 2)
+            self.assertEqual(device.tap.call_count, 2)
+            device.click.assert_not_called()
+            self.assertEqual(abandon.call_count, 2)
+
+    def test_unconfirmed_cast_does_not_restart(self):
+        game = self.attempt()
+        game.feed(control(), 100)
+        game.feed(control(3), 200)
+        game.feed(control(1, hud.ACTOR_TAMARINNE, hud.BAR_IDOL, hud.TURN_2), 300)
+        self.assertEqual((game.outcome, game.reason, len(self.sent)), ('stopped', 'unconfirmed_action', 2))
 
     def test_buff_needs_recipient_not_another_allies_rim(self):
         _, images = ArchiveReplayTests._chapter(1, 'direct')
@@ -286,6 +381,33 @@ class ChapterOneTests(unittest.TestCase):
         game.feed(victory(), 6000)
         game.feed(control(), 6200)
         self.assertEqual((game.outcome, self.sent), ('victory', [('skill', (1220, 662))]))
+
+
+class ChapterTwoTests(unittest.TestCase):
+    def test_candidate_is_ordered_and_cannot_arm(self):
+        from dev_tools.tactical_archive.chapter_one import rotations
+        from dev_tools.tactical_archive.plan import OffAxis, plans
+
+        plan, = plans(2)
+        with self.assertRaises(OffAxis):
+            plan.arrange(plan.order, 0, 'schuri', 'base')
+        self.assertIn('目标待核', plan.describe('protect'))
+        with self.assertRaises(ValueError):
+            rotations(plan.name)
+
+    def test_guide_rejects_counter_and_missing_evidence(self):
+        from dev_tools.tactical_archive import chapter_two
+
+        def samples():
+            for t in (500, 6800, 15000):
+                yield {'t_ms': t, 'image': np.zeros((676, 960, 3), np.uint8)}
+
+        labels = ['三级档案第2章', '平衡的尤贝乌斯', '1', '迪埃妮', '2']
+        with redirect_stdout(io.StringIO()):
+            for owner, expected in [('莱娅', '应轮到'), ('赛姬', '提前结束')]:
+                with (patch.object(chapter_two, 'read_label', side_effect=[*labels, owner, '赛姬', '末日之时']),
+                      self.assertRaisesRegex(ValueError, expected)):
+                    chapter_two.review(samples())
 
 
 class ArchiveReplayTests(unittest.TestCase):

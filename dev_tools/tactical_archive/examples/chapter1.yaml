@@ -1,0 +1,23 @@
+chapter: 1
+source: 2026-12-14 两局手记与审核作业；2026-12-24 第四局三星实录
+turn_limit: 10
+lineup:
+  allies: [eda, tamarinne, laia, psyche]
+  enemies: [charlotte, enemy_upper, ras, doris]
+names: {eda: 艾妲, tamarinne: 塔玛林尔, laia: 莱娅, psyche: 赛姬, charlotte: 夏绿蒂, enemy_upper: 敌方上位, ras: 拉斯, doris: 多莉丝}
+steps:
+  transform: {actor: tamarinne, skill: 3, target: tamarinne, require: [idol], intent: 变身后立即接偶像二技能}
+  first: {actor: tamarinne, form: idol, skill: 2, target: psyche, intent: 第一次拉条，先让偶像二技能进入冷却}
+  attack: {actor: eda, skill: 3, target: charlotte, intent: 压低敌方血量}
+  ascend: {actor: psyche, skill: 3, target: psyche, require: [mana_zero], intent: 满资源变身，确认资源归零}
+  support: {actor: laia, skill: 2, target: psyche, intent: 给已用过的偶像二技能减冷却}
+  second: {actor: tamarinne, form: idol, skill: 2, target: psyche, intent: 第二次拉条，准备收尾}
+  finish: {actor: psyche, form: transcendent, skill: 2, soulburn: true, target: charlotte, intent: 烧魂收尾}
+orders:
+  round1: [transform, first, attack, ascend, support, second, finish]
+  round2: [attack, ascend, transform, first, support, second, finish]
+# 只有这些连续块可互换。块内不可插队，未列出的末两手固定。
+exchange: [[transform, first], [attack], [ascend], [support]]
+after: {support: first}
+# 仅在末手前、对应技能冷却且已选中普攻时，各允许一次。
+basics: {before: finish, cooling: [attack, support], target: charlotte}

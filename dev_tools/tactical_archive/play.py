@@ -5,15 +5,11 @@ import os
 import runpy
 import sys
 import time
-from functools import cache
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import cv2
-import onnxruntime as ort
 from adbutils import AdbClient, AdbDevice
-from pponnxcr.rec import TextRecognizer
-from pponnxcr.rec.rec_decoder import CTCLabelDecode
-from pponnxcr.utility import get_character_dict, get_model_data
 
 from module.config import server
 from tasks.dungeon.assets.assets_dungeon_episode_battle import (
@@ -24,37 +20,14 @@ from tasks.tactical_archive.assets import assets_tactical_archive_vision as hud
 
 from .capture import raw_screenshot
 from .chapter_one import ChapterOne, rotations
-
-
-class _LabelReader(TextRecognizer):
-    # The default ONNX worker pool competes with the emulator's ADB transport.
-    def __init__(self):
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = options.inter_op_num_threads = 1
-        self.predictor = ort.InferenceSession(get_model_data('zhs', 'rec'), options,
-                                             providers=['CPUExecutionProvider'])
-        self.input_tensor = self.predictor.get_inputs()[0]
-        self.output_tensors = None
-        self.rec_image_shape = [3, 48, 320]
-        self.rec_batch_num = 1
-        self.postprocess_op = CTCLabelDecode(character_dict=get_character_dict('zhs'))
-
-
-@cache
-def _recognizer():
-    return _LabelReader()
-
-
-def label(image, rect, *expected):
-    x, y, right, bottom = rect
-    results, _ = _recognizer()([cv2.cvtColor(image[y:bottom, x:right], cv2.COLOR_RGB2BGR)])
-    text, score = results[0]
-    return score >= .8 and text.replace(' ', '') in expected
+from .labels import label, read_label
 
 
 def late_turn(image):
-    if vision._score(image, hud.TURN_LABEL) >= .78 and label(image, (1191, 74, 1226, 102), '10'):
-        return 10
+    if vision._score(image, hud.TURN_LABEL) >= .72:
+        text = read_label(image, (1191, 74, 1226, 102))
+        if len(text) == 2 and text.isascii() and text.isdigit() and not text.startswith('0'):
+            return int(text)
     return None
 
 
@@ -165,6 +138,16 @@ def chapter_list(image):
             and label(image, (1006, 149, 1138, 182), '三级档案第1章'))
 
 
+_REASONS = {
+    'off_axis_opening': '首回合与所选作业不符', 'actor_or_form': '行动者或形态不符',
+    'turn_limit': '超过三星回合上限', 'defeat': '战败结算', 'extra_turn': '作业已结束，仍须行动',
+    'insufficient_mana': '变身资源不足', 'skill_unavailable': '所需技能不可用',
+    'unconfirmed_action': '上一手未确认已换回合', 'unconfirmed_effect': '技能效果未确认',
+    'wrong_selection': '选中技能与请求不符', 'dispatch_failed': '输入结果不明',
+    'guard_denied': '当前画面未通过输入校验', 'timeout': '识别或施放超时',
+}
+
+
 def fight(device, jobs):
     matchup = device.wait(lambda im: preview(im) or chapter_list(im), 'archive')
     if not preview(matchup):
@@ -175,49 +158,68 @@ def fight(device, jobs):
     if not device.tap('enter', (640, 655)):
         raise RuntimeError('Unconfirmed entry')
     start = progress = time.monotonic()
-    last = None
+    last = message = None
     while time.monotonic() - start < 180:
         image = device.screen()
         now = time.monotonic()
         obs = battle.feed(image, int((now - start) * 1000))
         run = battle.engine
         if run:
-            state = (run.completed, run.state, len(run.actions))
+            state = (run.completed, run.state, len(run.actions), battle.last_turn)
             if state != last:
                 last, progress = state, now
-                print('turn', obs['turn'], obs['actor'], 'confirmed', len(run.confirmations), run.state, flush=True)
+            if (state, battle.waiting) != message:
+                message = (state, battle.waiting)
+                actor = run.plan.names.get(obs['actor'], '未辨明')
+                print(f"{run.plan.name} T{obs['turn']} {actor} 已确认{len(run.confirmations)}手 "
+                      f"{run.explanation}；{battle.waiting}", flush=True)
         if battle.outcome:
-            print(battle.outcome, battle.reason, 'turn', obs['turn'], 'elapsed', round(now - start, 2), flush=True)
             if battle.outcome == 'victory':
-                return True
+                return battle
+            reason = _REASONS.get(battle.reason, battle.reason)
             if battle.outcome != 'retry':
-                raise RuntimeError(battle.reason)
-            abandon(device)
-            return False
-        if run and obs['phase'] != 'manual' and result_menu(image):
-            print('defeat', flush=True)
-            return False
-        if now - progress > (12 if run and run.state in ('selected', 'burn') else 35):
-            if manual(image):
-                print('retry: stalled at', battle.waiting, 'turn', obs['turn'], obs['actor'],
-                      'targets', list(obs['targets']), 'souls', obs['resource'].get('souls'),
-                      'burn', obs.get('soulburn_available'), 'face', obs['evidence'].get('charlotte_score'),
-                      flush=True)
+                raise RuntimeError(f'停止，不重试：{reason}')
+            actor = jobs[0][0].names.get(obs['actor'], '未辨明')
+            print(f"T{obs['turn']} {actor}：{reason}", flush=True)
+            if battle.reason != 'defeat':
                 abandon(device)
-                return False
-            raise TimeoutError('No confirmed control: ' + battle.waiting)
-    raise TimeoutError('Battle deadline')
+            return battle
+        if (run and obs['phase'] != 'manual' and not obs['evidence'].get('victory_pending')
+                and result_menu(image)):
+            battle.outcome, battle.reason = 'retry', 'defeat'
+            return battle
+        if now - progress > (12 if run and run.state in ('selected', 'burn') else 35):
+            raise TimeoutError('画面或输入结果未确认，不重开：' + battle.waiting)
+    raise TimeoutError('战斗超时，不重开')
 
 
-def play(device, attempts):
-    jobs = rotations()
-    for n in range(attempts):
-        print('attempt', n + 1, '/', attempts, flush=True)
-        if fight(device, jobs):
-            return True
-        if n + 1 < attempts:
+def play(device, attempts, selected=None):
+    if not 1 <= attempts <= 10:
+        raise ValueError('尝试上限应为 1 至 10 局')
+    jobs = rotations(selected)
+    stats = defaultdict(Counter)
+    for n in range(1, attempts + 1):
+        print(f'尝试 {n}/{attempts}', flush=True)
+        start = time.monotonic()
+        battle = fight(device, jobs)
+        name = battle.engine.plan.name if battle.engine else '未匹配先手'
+        total = stats[name]
+        total['尝试'] += 1
+        total['耗时秒'] += round(time.monotonic() - start, 2)
+        if battle.outcome == 'victory':
+            total['胜利'] += 1
+            total[{True: '本局三星', False: '本局超限', None: '本局星级未知'}[battle.three_stars]] += 1
+            break
+        reason = _REASONS.get(battle.reason, battle.reason)
+        total[reason] += 1
+        if n < attempts:
+            print(f'重开：{reason}', flush=True)
             device.click(result_menu, 'return', (164, 659))
-    return False
+        else:
+            print(f'尝试次数已耗尽：{reason}', flush=True)
+    for name, total in stats.items():
+        print(name, '，'.join(f'{k}={v:g}' for k, v in total.items()), flush=True)
+    return battle.outcome == 'victory'
 
 
 def main():
@@ -225,11 +227,12 @@ def main():
     parser.add_argument('--serial', required=True)
     parser.add_argument('--lock-cli', required=True, type=Path)
     parser.add_argument('--attempts', type=int, default=5, choices=range(1, 11))
+    parser.add_argument('--plan', choices=('round1', 'round2'), help='固定作业；默认按先手选择')
     args = parser.parse_args()
     server.lang = 'global_cn'
     cv2.setNumThreads(1)
     device = Device(args.serial, args.lock_cli)
-    return 0 if play(device, args.attempts) else 1
+    return 0 if play(device, args.attempts, args.plan) else 1
 
 
 if __name__ == '__main__':

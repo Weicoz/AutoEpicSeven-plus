@@ -1,44 +1,62 @@
-"""Tier 3, chapter 1. Play from the verified matchup, never a timer-based tap list."""
+"""Tier 3, chapter 1. Play only from a verified matchup and reviewed controls."""
 
 import json
-from pathlib import Path
 
 from tasks.tactical_archive import vision
 from tasks.tactical_archive.changes import Changes
 from tasks.tactical_archive.engine import Engine
 
+from .plan import EXAMPLES, OffAxis, plans
 from .replay import load_review
 
 
-def rotations():
-    folder = Path(__file__).with_name('examples')
-    return [load_review(json.loads((folder / f'round{i}.json').read_bytes())) for i in (1, 2)]
+def rotations(selected=None):
+    """YAML may schedule reviewed actions, never authorize new ones."""
+    jobs = []
+    for plan in plans(1):
+        if selected and plan.name != selected:
+            continue
+        if plan.name not in ('round1', 'round2') or plan.turn_limit != 10:
+            raise ValueError('未经核对的第一章作业或三星条件')
+        job = load_review(json.loads((EXAMPLES / f'{plan.name}.json').read_bytes()))
+        if plan.lineup != job['lineup']:
+            raise ValueError('作业阵容与审核记录不符')
+        for key, reviewed in zip(plan.order, job['steps'], strict=True):
+            step = {'form': 'base', 'soulburn': False, 'require': []} | plan.steps[key]
+            del step['intent']
+            if step != {k: v for k, v in reviewed.items() if k != 'evidence'}:
+                raise ValueError(f'{plan.name} {key} 与审核记录不符')
+        if plan.basics and plan.basics['target'] != 'charlotte':
+            raise ValueError('第一章只核准对夏绿蒂补普攻')
+        jobs.append((plan, job))
+    if not jobs:
+        raise ValueError(f'找不到已审核作业：{selected}')
+    return jobs
 
 
 class _Rotation(Engine):
-    """Only reorder opening actions; never turn a later finisher into an opener."""
-
-    def __init__(self, job, **kwargs):
+    def __init__(self, plan, job, **kwargs):
         super().__init__(job, **kwargs)
-        # Engine owns a validated private copy. Reflect the actual order in
-        # target review without changing either plan for the next attempt.
+        self.plan = plan
+        self.order = plan.order
+        self.by_key = dict(zip(self.order, self._steps))
         self.job = dict(job, steps=self._steps)
+        self.explanation = ''
 
     def _manual(self, f):
         if (self.state == 'ready' and f['event'] == 'ready' and f['turn'] > self._turn
-                and self.completed < 5 and f['form'] == 'base'):
-            # Let the mana gauge decide when Psyche can transform. Laia must
-            # reset an already used idol S2 or the second S2 stays on cooldown.
-            for i in range(self.completed, 5):
-                step = self._steps[i]
-                if f['actor'] == 'laia' and step['actor'] == 'tamarinne':
-                    break
-                if step['actor'] == f['actor'] and step['form'] == f['form']:
-                    if i != self.completed and f['available'].get(step['skill']):
-                        count = 2 if f['actor'] == 'tamarinne' else 1
-                        for offset in range(count):
-                            self._steps.insert(self.completed + offset, self._steps.pop(i + offset))
-                    break
+                and self.completed < len(self.order)):
+            try:
+                order = self.plan.arrange(self.order, self.completed, f['actor'], f['form'])
+            except OffAxis as exc:
+                self.explanation = str(exc)
+                return self._divert(f, 'actor_or_form')
+            key = order[self.completed]
+            moved = order != self.order
+            if moved:
+                self._steps[:] = [self.by_key[k] for k in order]
+                self.order = order
+            self.explanation = ('允许换序：' if moved else '按序：') + self.plan.describe(key)
         return super()._manual(f)
 
 
@@ -59,8 +77,8 @@ class ChapterOne:
         self.burn_targets = None
         self.extra_actors = set()
         self.read_turn = read_turn
-        self.outcome = self.reason = None
-        self.waiting = 'opening'
+        self.outcome = self.reason = self.three_stars = None
+        self.waiting = '等待第一回合完整技能栏'
 
     def _dispatch(self, action):
         kind = action['action']
@@ -93,8 +111,11 @@ class ChapterOne:
         if self.outcome:
             return
         obs = vision.observe(image, profile=self.profile, t_ms=t_ms)
-        if (self.read_turn and self.last_turn >= 8 and obs['turn'] is None
-                and (obs['phase'] in ('manual', 'result') or obs['event'] == 'cast')):
+        # Single-digit templates cannot establish two-digit counts. A clipped
+        # '1' after T8 is not a new opening, nor proof of a three-star win.
+        if (self.read_turn and self.last_turn and (obs['turn'] or 0) < self.last_turn
+                and (obs['phase'] in ('manual', 'result') or obs['event'] == 'cast'
+                     or obs['evidence'].get('bar_rejected') == 'icons')):
             obs['turn'] = self.read_turn(image)
         self._step(image, obs)
         return obs
@@ -105,52 +126,63 @@ class ChapterOne:
         if not self.engine:
             if not manual or event != 'ready':
                 return
-            self.job = next((j for j in self.jobs if all(
-                j['steps'][0][key] == obs[key] for key in ('actor', 'form'))), {})
-            if turn != 1 or not self.job:
+            for plan, job in self.jobs:
+                if all(job['steps'][0][key] == obs[key] for key in ('actor', 'form')):
+                    break
+            else:
                 return self._retry('off_axis_opening')
-            self.engine = _Rotation(self.job, battle_id=self.profile['battle_id'], armed=True,
+            if turn != 1:
+                return self._retry('off_axis_opening')
+            self.engine = _Rotation(plan, job, battle_id=self.profile['battle_id'], armed=True,
                                     guard=self._guard, dispatch=self._dispatch)
             self.job = self.engine.job
         run = self.engine
         obs = self.changes.observe(obs, obs['t_ms'])
-        self.waiting = run.state
         actor = obs['evidence'].get('current')
-        if (run.state == 'ready' and run.completed == 6 and actor in ('eda', 'laia')
-                and actor not in self.extra_actors and turn and turn > self.last_turn):
-            point = vision.late_basic(image, obs)
-            if point:
-                if self.tap(actor + '_basic', point) is not True:
-                    raise RuntimeError('Unconfirmed basic attack')
-                self.extra_actors.add(actor)
-                self.last_turn = turn
-                return
+        # A result always goes to Engine first. Never abandon mid-animation,
+        # on a pending input, or because the last permitted turn has begun.
+        if run.state == 'ready' and turn and turn > self.last_turn:
+            if manual and event == 'ready' and turn > run.plan.turn_limit:
+                return self._retry('turn_limit')
+            cooling = run.plan.basic_skill(run.order, run.completed, actor)
+            if cooling and actor not in self.extra_actors:
+                point = vision.late_basic(image, obs, cooling)
+                if point:
+                    if turn > run.plan.turn_limit:
+                        return self._retry('turn_limit')
+                    if self.tap(actor + '_basic', point) is not True:
+                        raise RuntimeError('补普攻输入结果不明，停止')
+                    self.extra_actors.add(actor)
+                    self.last_turn = turn
+                    self.waiting = f'{run.plan.names[actor]} S{cooling} 冷却，补一次普攻，等待新回合'
+                    return
         if obs['phase'] == 'manual':
-            if not manual or turn < self.last_turn:
+            if not manual or turn < self.last_turn or (run.state == 'ready' and turn == self.last_turn):
                 return
             if turn > self.last_turn and run.state in ('selected', 'burn', 'cast'):
-                return self._retry('unconfirmed_action')
+                self.outcome, self.reason = 'stopped', 'unconfirmed_action'
+                return
             if run.state == 'effects' and event == 'ready' and turn > self.last_turn:
                 if (run.confirmations[-1]['caption'] != 'CAST_STAR'
                         or (obs['actor'], obs['form']) != ('tamarinne', 'idol')):
-                    return self._retry('unconfirmed_effect')
+                    self.outcome, self.reason = 'stopped', 'unconfirmed_effect'
+                    return
                 obs.update(effects_turn=self.last_turn, effects={'idol': True})
             if run.state in ('selected', 'burn') and event == 'selected':
                 step = self.job['steps'][run.completed]
                 if any(step[k] != obs[k] for k in ('actor', 'form', 'skill')):
-                    return self._retry('wrong_selection')
+                    self.outcome, self.reason = 'stopped', 'wrong_selection'
+                    return
                 if obs['soulburn'] != (run.state == 'burn'):
                     return
                 if step['soulburn'] and run.state == 'selected':
-                    # The calibrated meter stops at 19. An unreadable fraction
-                    # is not zero; the active burn prompt is the game's gate.
                     souls = obs['resource'].get('souls')
                     if not obs['soulburn_available'] or (souls is not None and souls < 10):
-                        self.waiting = 'souls'
+                        self.waiting = '等待烧魂可用且魂量无冲突'
                         return
                 self.position = vision.live_position(image, obs, step['target'])
                 if not self.position:
-                    self.waiting = 'recipient'
+                    self.waiting = f"等待确认目标：{run.plan.names[step['target']]}"
                     return
         if (obs['event'] == 'cast' and obs['actor'] == 'psyche' and obs['form'] == 'base'
                 and obs['resource'].get('mana') == 0 and turn == self.last_turn):
@@ -158,8 +190,17 @@ class ChapterOne:
         action = run.feed(obs)
         if action and action['action'] == 'skill':
             self.last_turn = turn
-        if run.outcome:
+        if run.outcome == 'victory':
+            self.outcome, self.reason = run.outcome, run.reason
+            # Objective ticks can predate this run. Only the verified final
+            # counter plus victory establishes the current attempt's goal.
+            if turn and turn >= self.last_turn:
+                self.three_stars = turn <= run.plan.turn_limit
+        elif run.outcome:
             if run.deviation or run.outcome == 'defeat':
                 self._retry(run.deviation or 'defeat')
             else:
                 self.outcome, self.reason = run.outcome, run.reason
+        elif action or event in ('cast', 'ready'):
+            self.waiting = {'ready': '等待下一手或结算', 'selected': '等待选技确认', 'burn': '等待烧魂确认',
+                            'cast': '等待施放证据', 'effects': '等待技能效果'}[run.state]
