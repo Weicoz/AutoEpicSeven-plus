@@ -361,6 +361,7 @@ class CombatRepeatMixin:
         *,
         click_state: dict[str, int] | None = None,
         max_clicks: int | None = None,
+        fail_on_unchanged: bool = False,
     ) -> bool:
         expected = on_button if enabled else off_button
         opposite = off_button if enabled else on_button
@@ -370,6 +371,14 @@ class CombatRepeatMixin:
             if self.interval_is_reached(opposite, interval=1):
                 clicks = 0 if click_state is None else click_state.get(label, 0)
                 if max_clicks is not None and clicks >= max_clicks:
+                    if fail_on_unchanged:
+                        logger.warning(
+                            f"Combat: {label} toggle unchanged after {clicks} clicks "
+                            "(likely disabled/grayed), fail closed to prevent leaf spend"
+                        )
+                        if click_state is not None:
+                            click_state[f"{label}:failed"] = clicks
+                        return False
                     logger.warning(
                         f"Combat: {label} toggle unchanged after {clicks} clicks "
                         "(likely disabled/grayed), continue without changing"
@@ -678,14 +687,23 @@ class CombatRepeatMixin:
             else bool(prioritize_stamina)
         )
         self._repeat_combat_prepared_prioritize_stamina = effective_prioritize_stamina
+        configured_leif_count = self._repeat_combat_leif_count()
         requested_leif_count = (
-            self._repeat_combat_leif_count() if leif_count is None else leif_count
+            configured_leif_count if leif_count is None else leif_count
         )
         if requested_leif_count <= 0:
             logger.info(
                 "Combat: requested repeat leif count <= 0, refuse to prepare server repeat"
             )
             return False
+        if configured_leif_count <= 0 and not effective_prioritize_stamina:
+            logger.warning(
+                "Combat: RepeatCombatLeifCount <= 0 forbids leaf-funded server repeat, refuse to prepare"
+            )
+            return False
+        strict_prioritize_stamina = effective_prioritize_stamina and (
+            prioritize_stamina is True or configured_leif_count <= 0
+        )
 
         while 1:
             if skip_first_screenshot:
@@ -727,15 +745,19 @@ class CombatRepeatMixin:
                     continue
 
             if stage == "stamina":
+                toggle_label = f"prioritize {self._repeat_owned_resource_label()}"
                 if self._ensure_repeat_toggle(
                     effective_prioritize_stamina,
                     PRIORITIZE_OWNED_STAMINA_ON,
                     PRIORITIZE_OWNED_STAMINA_OFF,
-                    f"prioritize {self._repeat_owned_resource_label()}",
+                    toggle_label,
                     click_state=toggle_clicks,
                     max_clicks=self.REPEAT_STAMINA_TOGGLE_MAX_CLICKS,
+                    fail_on_unchanged=strict_prioritize_stamina,
                 ):
                     stage = "leif"
+                elif f"{toggle_label}:failed" in toggle_clicks:
+                    return False
                 continue
 
             if stage == "leif":

@@ -227,6 +227,9 @@ class DailyBudget:
             return BatchDecision(0, reason="wait")
         if remaining:
             decision = BatchDecision(min(needed, remaining, affordable))
+        elif kind == "repeat" and self.limits.get("repeat", 0) <= 0:
+            self.observe_capacity("repeat", 0)
+            return BatchDecision(0, reason="complete")
         elif self._future_can_complete(plan, root):
             return BatchDecision(0, reason="wait")
         elif root["contexts"][self._key].get("deferred_review"):

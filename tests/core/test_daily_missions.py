@@ -251,3 +251,29 @@ class DailyScanTests(DailyCase):
             ),
             messages,
         )
+
+    def test_unmatched_candidate_titles_log_at_debug_and_deduplicate_per_scan(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from tasks.mission_reward import daily as daily_mod
+
+        task = capture_probe(CAPTURES[0])
+        task._daily_unmatched_titles_logged = set()
+        fake_results = [
+            SimpleNamespace(box=(350, 210, 410, 235), ocr_text='每日 使用行动力'),
+            SimpleNamespace(box=(350, 250, 410, 275), ocr_text='每日登录'),
+        ]
+        with (
+            patch.object(daily_mod.Ocr, 'detect_and_ocr', return_value=fake_results),
+            patch.object(daily_mod.logger, 'debug') as debug_log,
+            patch.object(daily_mod.logger, 'info') as info_log,
+        ):
+            self.assertIsNone(task._read_daily_missions())
+            self.assertIsNone(task._read_daily_missions())
+        debug_messages = [str(call.args[0]) for call in debug_log.call_args_list]
+        self.assertEqual(len(debug_messages), 1)
+        self.assertIn('unmatched candidate title', debug_messages[0])
+        self.assertFalse(
+            any('unmatched candidate title' in str(call.args[0]) for call in info_log.call_args_list)
+        )

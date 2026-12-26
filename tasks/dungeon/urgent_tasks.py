@@ -692,8 +692,11 @@ class UrgentTasksNavigateMixin:
                     and repeat_leif_count() <= 0
                     and not (burnout_enabled() and leif_step() == 1)
                 ):
+                    raw_leif_count = getattr(
+                        self.config, "Combat_RepeatCombatLeifCount", 1
+                    )
                     logger.info(
-                        "UrgentTasks: RepeatCombatLeifCount == 0, skip server repeat"
+                        f"UrgentTasks: RepeatCombatLeifCount={raw_leif_count} (<= 0), skip server repeat"
                     )
                 else:
                     logger.info(

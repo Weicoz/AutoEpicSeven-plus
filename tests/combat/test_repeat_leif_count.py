@@ -348,45 +348,56 @@ class RepeatLeifTests(unittest.TestCase):
     def test_zero_leif_budget_in_combat_run_never_buys_leif_when_stamina_low(self):
         from unittest.mock import Mock
 
-        for stamina, fast_enabled in ((0, False), (40, False), (79, False), (10, True)):
-            with self.subTest(stamina=stamina, fast_enabled=fast_enabled):
-                task = self.replay().task
-                task.config = ResourceConfig()
-                task.config.Combat_Domain = "Hunt"
-                task.config.Combat_HuntBoss = "Wyvern"
-                task.config.Combat_HuntGrade = "Hell"
-                task.config.Combat_BurnoutMode = "Daily"
-                task.config.Combat_FastCombat = fast_enabled
-                task.config.Combat_RepeatCombatLeifCount = 0
-                task.config.Combat_StaminaReserveNext0300 = True
-                task.config.Combat_StaminaCap = 360
-                task.config.task_delay = Mock()
-                task.config.task_call = Mock()
-                task.device.app_is_running = lambda: True
-                task._prepare_background_repeat_check_context = Mock()
-                task._adopt_existing_background_repeat_combat = Mock()
-                task._combat_runtime_active = lambda: False
-                task._urgent_tasks_enabled = lambda: False
-                task._is_in_dungeon_context = lambda: True
-                task._dungeon_navigate = Mock(return_value=True)
-                task._update_prepare_resource_snapshot = Mock(
-                    return_value={
-                        "stamina": type("V", (), {"value": stamina})(),
-                        "leif": type("V", (), {"value": 1375})(),
-                    }
-                )
-                task._prepare_repeat_combat = Mock(side_effect=AssertionError("must not prepare repeat with 0 leifs"))
-                task._run_repeat_combat = Mock(side_effect=AssertionError("must not start repeat with 0 leifs"))
-                task._prepare_fast_combat = Mock(return_value=("no_stamina", 0))
-                task._leave_to_main = Mock(return_value=True)
-                task._combat_runtime_clear = Mock()
-                task._combat_delay_after_settled = Mock()
+        from tasks.dungeon import dungeon as dungeon_mod
 
-                self.assertTrue(task.run())
-                task._prepare_repeat_combat.assert_not_called()
-                task._run_repeat_combat.assert_not_called()
-                if not fast_enabled:
-                    self.assertFalse(task._combat_stamina_deferred)
+        for configured in (0, -5):
+            for stamina, fast_enabled in ((0, False), (40, False), (79, False), (10, True)):
+                with self.subTest(configured=configured, stamina=stamina, fast_enabled=fast_enabled):
+                    task = self.replay().task
+                    task.config = ResourceConfig()
+                    task.config.Combat_Domain = "Hunt"
+                    task.config.Combat_HuntBoss = "Wyvern"
+                    task.config.Combat_HuntGrade = "Hell"
+                    task.config.Combat_BurnoutMode = "Daily"
+                    task.config.Combat_FastCombat = fast_enabled
+                    task.config.Combat_RepeatCombatLeifCount = configured
+                    task.config.Combat_StaminaReserveNext0300 = True
+                    task.config.Combat_StaminaCap = 360
+                    task.config.task_delay = Mock()
+                    task.config.task_call = Mock()
+                    task.device.app_is_running = lambda: True
+                    task._prepare_background_repeat_check_context = Mock()
+                    task._adopt_existing_background_repeat_combat = Mock()
+                    task._combat_runtime_active = lambda: False
+                    task._urgent_tasks_enabled = lambda: False
+                    task._is_in_dungeon_context = lambda: True
+                    task._dungeon_navigate = Mock(return_value=True)
+                    task._update_prepare_resource_snapshot = Mock(
+                        return_value={
+                            "stamina": type("V", (), {"value": stamina})(),
+                            "leif": type("V", (), {"value": 1375})(),
+                        }
+                    )
+                    task._prepare_repeat_combat = Mock(side_effect=AssertionError("must not prepare repeat with 0 leifs"))
+                    task._run_repeat_combat = Mock(side_effect=AssertionError("must not start repeat with 0 leifs"))
+                    task._prepare_fast_combat = Mock(return_value=("no_stamina", 0))
+                    task._leave_to_main = Mock(return_value=True)
+                    task._combat_runtime_clear = Mock()
+                    task._combat_delay_after_settled = Mock()
+
+                    with patch.object(dungeon_mod.logger, "info") as info_log:
+                        self.assertTrue(task.run())
+                    task._prepare_repeat_combat.assert_not_called()
+                    task._run_repeat_combat.assert_not_called()
+                    self.assertTrue(
+                        any(
+                            f"RepeatCombatLeifCount={configured} (<= 0)" in str(call.args[0])
+                            for call in info_log.call_args_list
+                        ),
+                        info_log.call_args_list,
+                    )
+                    if not fast_enabled:
+                        self.assertFalse(task._combat_stamina_deferred)
 
 
 class RepeatPreparationTests(unittest.TestCase):
@@ -559,6 +570,42 @@ class RepeatPreparationTests(unittest.TestCase):
         )
         replay.assert_retried(self, "PRIORITIZE_OWNED_STAMINA_OFF", 1)
         self.assertEqual(replay.task._repeat_combat_prepared_leif_count, 2)
+
+    def test_grayed_prioritize_stamina_off_fails_closed_for_strict_or_zero_leif(self):
+        frames = [
+            scene("REPEAT_COMBAT_MENU", seconds=0.2),
+            # Grayed-out PRIORITIZE_OWNED_STAMINA_OFF never switches to ON.
+            *[self.battle(priority=False, current=1, seconds=0.5) for _ in range(12)],
+            *[self.gear(mode="Extract", selected=True, otherworld=True, seconds=0.2) for _ in range(10)],
+        ]
+        # 1) Explicit prioritize_stamina=True (e.g. owned-stamina-only extra batch): Fail-Closed.
+        # 2) Configured RepeatCombatLeifCount<=0 even with explicit leif_count=1: Fail-Closed.
+        for configured, prioritize in ((2, True), (0, True), (-2, True), (0, None)):
+            with self.subTest(configured=configured, prioritize=prioritize):
+                replay = self.replay(frames)
+                replay.task.config.Combat_RepeatCombatLeifCount = configured
+                replay.task.config.Combat_RepeatCombatPrioritizeStamina = True
+                replay.task._ocr_repeat_remaining_duration = lambda: timedelta(seconds=600)
+                self.assertFalse(
+                    replay.task._prepare_repeat_combat(
+                        leif_count=1, prioritize_stamina=prioritize
+                    )
+                )
+                self.assertEqual(
+                    len(replay.clicks("PRIORITIZE_OWNED_STAMINA_OFF")),
+                    replay.task.REPEAT_STAMINA_TOGGLE_MAX_CLICKS,
+                )
+                self.assertEqual(replay.task._repeat_combat_prepared_leif_count, 0)
+                self.assertEqual(replay.clicks("TAB_AUTO_GEAR_SORT_SETTINGS"), [])
+
+        # 3) Configured RepeatCombatLeifCount<=0 with prioritize_stamina=False: immediate zero-click refusal.
+        replay = self.replay(frames)
+        replay.task.config.Combat_RepeatCombatLeifCount = 0
+        self.assertFalse(
+            replay.task._prepare_repeat_combat(leif_count=1, prioritize_stamina=False)
+        )
+        self.assertEqual(replay.actions, [])
+        self.assertEqual(replay.task._repeat_combat_prepared_leif_count, 0)
 
     def test_zero_leif_count_refuses_prepare_without_clicking_or_buying_leifs(self):
         frames = [

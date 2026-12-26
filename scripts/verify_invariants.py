@@ -259,7 +259,13 @@ def verify_i_r2(rng: random.Random) -> str:
         for bad_req in (-10, -s, 0):
             h._ocr_counter = (s, 50 * s)
             h._actions.clear()
-            if h._ensure_repeat_leif_count(requested=bad_req) is not False or h._actions:
+            if hasattr(h, "_repeat_combat_prepared_leif_count"):
+                delattr(h, "_repeat_combat_prepared_leif_count")
+            if (
+                h._ensure_repeat_leif_count(requested=bad_req) is not False
+                or h._actions
+                or hasattr(h, "_repeat_combat_prepared_leif_count")
+            ):
                 raise InvariantFailure(f"Non-positive requested={bad_req} (step={s}) was not refused cleanly")
             checked += 1
 

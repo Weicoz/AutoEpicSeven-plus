@@ -364,7 +364,7 @@ class CombatDailyBatchTests(DailyPlanningCase, unittest.TestCase):
         self.assertEqual(task._prepare_repeat_combat.call_args.kwargs["leif_count"], 1)
         self.assertEqual(task._daily_combat_budget.remaining("repeat"), 1)
 
-    def test_zero_repeat_leif_config_forbids_leif_spend_in_daily_batch_when_stamina_low(self):
+    def test_zero_repeat_leif_config_forbids_leif_spend_in_daily_batch_across_stamina(self):
         self.set("Arena.Scheduler.Enable", False)
         self.config.Combat_FastCombat = False
         self.set("Combat.Combat.FastCombat", False)
@@ -374,10 +374,11 @@ class CombatDailyBatchTests(DailyPlanningCase, unittest.TestCase):
         self.set("Combat.Combat.StaminaCap", 360)
         for configured in (0, -3):
             for points in (50, 100):
-                for stamina in (0, 40, 79):
+                for stamina in (0, 40, 79, 80, 160):
                     with self.subTest(configured=configured, points=points, stamina=stamina):
                         self.set("MissionReward.MissionReward.DailyBudget", {})
                         self.set("Combat.CombatRuntime.Session", {})
+                        self.set(RESOURCE_STATE_PATH, {})
                         self.snapshot(points=points, stamina=stamina)
                         self.config.Combat_RepeatCombatLeifCount = configured
                         self.set("Combat.Combat.RepeatCombatLeifCount", configured)
@@ -391,3 +392,9 @@ class CombatDailyBatchTests(DailyPlanningCase, unittest.TestCase):
                         )
                         task._prepare_repeat_combat.assert_not_called()
                         task._run_repeat_combat.assert_not_called()
+                        # Direct choose() on zero-limit repeat also refuses extra launch.
+                        decision = task._daily_combat_budget.choose("repeat", 2, stamina_per_unit=80)
+                        self.assertEqual(decision.count, 0)
+                        self.assertFalse(decision.extra)
+                        waits = deep_get(self.data, RESOURCE_STATE_PATH, {}).get("servers", {}).get("CN-Official", {}).get("waits", {})
+                        self.assertNotIn("Combat", waits)

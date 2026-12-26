@@ -744,7 +744,12 @@ class Combat(
                         and self._repeat_leif_step() == 1
                     )
                 ):
-                    logger.info("Combat: RepeatCombatLeifCount == 0, skip server repeat")
+                    raw_leif_count = getattr(
+                        self.config, "Combat_RepeatCombatLeifCount", 1
+                    )
+                    logger.info(
+                        f"Combat: RepeatCombatLeifCount={raw_leif_count} (<= 0), skip server repeat"
+                    )
                 else:
                     logger.info("Combat: less than one 80-stamina unit, skip server repeat")
                     if self._combat_server_repeat_should_defer(

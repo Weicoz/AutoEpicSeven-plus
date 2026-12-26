@@ -6,8 +6,8 @@
 
 | 编号 | 领域 | 不变量摘要 | 结论 | 验证方式 |
 | :--- | :--- | :--- | :--- | :--- |
-| `I-R1` | `repeat.py` | 步长对齐与预算双边界（`<=0` 恒返回 `0` 禁耗叶；正数 $s \le \text{out} \le 50s \land s \mid \text{out}$） | 已验证 | 穷举 + 随机 |
-| `I-R2` | `repeat.py` | OCR 计数器向下取整保序与目标值闭区间对齐 | 已验证 | 数论证明 + 79,071 迁移检查 |
+| `I-R1` | `repeat.py` | 步长对齐与预算双边界（`<=0` 恒返回 `0` 禁耗叶；正数 $s \le \text{out} \le 50s \land s \mid \text{out}$） | 已验证 | 穷举 + 随机（11,796 用例） |
+| `I-R2` | `repeat.py` | OCR 计数器向下取整保序、目标值闭区间对齐与 `requested <= 0` 拒绝 | 已验证 | 数论证明 + 61,597 迁移检查（正数代数穷举 + 非正值直检） |
 | `I-R3` | `repeat.py` | 快捷按钮路由点击最优性、二阶段终止与 `step <= 0` 守卫 | 已验证 | Lyapunov 证明 + 3,269 轨迹仿真 |
 | `I-R4` | `repeat.py` | 体力预算守恒 `reserved + fast == max(stamina, 0)` 与异界零扣体力 | 已验证 | 代数证明 + 1,083 用例（含负 `maximum` 回归） |
 | `I-R5` | `repeat.py` | 双上限解耦（配置预算 `50*s` vs OCR 计数 `100*s`）与异界不误拒 | 已验证 | 边界验证（`maximum=74/75/100/150/200` 及 `2200`） |
@@ -42,7 +42,7 @@
 
 ### `I-R1` 步长对齐与预算双边界定理
 
-**源码位置**：`tasks/dungeon/repeat.py:191-204`（`_repeat_combat_leif_count`）、`tasks/dungeon/prepare.py:69-84`（`_sanitize_combat_count`）。
+**源码位置**：`tasks/dungeon/repeat.py:193-210`（`_repeat_combat_leif_count`）、`tasks/dungeon/prepare.py:69-93`（`_sanitize_combat_count`）。
 
 **定理**：对任意正整数步长 $s \ge 1$ 及任意可由 `int()` 转换或触发 `(TypeError, ValueError)` 的配置值 $v$：
 - 若 `int(v) <= 0`（明确表示 0 生命之叶消耗，负数钳制至 `0`），输出恒满足 $\text{out} = 0$（绝不抬升为 `1` 或 $s$）；
@@ -64,9 +64,9 @@ $$s \le \text{out} \le 50s \quad \land \quad s \mid \text{out}$$
 
 ### `I-R2` 计数器向下取整保序定理
 
-**源码位置**：`tasks/dungeon/repeat.py:419-436`（`_ensure_repeat_leif_count`）。
+**源码位置**：`tasks/dungeon/repeat.py:484-532`（`_ensure_repeat_leif_count`）。
 
-**前置守卫**（`repeat.py:471-480`）：对任意 $\text{requested} \le 0$，立即返回 `False` 且零点击（严禁抬升至 $s$）；对 $\text{requested} \ge 1$，OCR 返回 `(current, maximum)` 记为 $(c, m)$，仅当满足
+**前置守卫**（`repeat.py:485-496`）：对任意 $\text{requested} \le 0$，立即返回 `False`、零点击且不写 `_repeat_combat_prepared_leif_count`（严禁抬升至 $s$，由 `verify_invariants.py` 的 `verify_i_r2` 直接执行负数/零值用例覆盖）；对 $\text{requested} \ge 1$，OCR 返回 `(current, maximum)` 记为 $(c, m)$，仅当满足
 $$s \le c \le m \le 100s \quad \land \quad s \mid c$$
 时继续执行；否则直接 `return False` 且不触发任何点击。
 
@@ -84,7 +84,7 @@ $$s \le c \le m \le 100s \quad \land \quad s \mid c$$
 
 ### `I-R3` 快捷按钮路由最优性与二阶段终止定理
 
-**源码位置**：`tasks/dungeon/repeat.py:126-140`（`plan_server_repeat_counter_action`）与 `repeat.py:442-462`。
+**源码位置**：`tasks/dungeon/repeat.py:126-140`（`plan_server_repeat_counter_action`）与 `repeat.py:512-532`。
 
 **历史反例已修复**：此前未校验 `step <= 0`，传入 `step=0` 触发 `ZeroDivisionError`，传入 `step < 0` 产生负代价与错误路由。现已在 `repeat.py:133-134` 增加守卫，对 `step <= 0` 显式抛出 `ValueError`。
 
@@ -96,7 +96,7 @@ $$s \le c \le m \le 100s \quad \land \quad s \mid c$$
 2. `min(costs, key=costs.get)` 选中全局点击数最小路由；且按字典插入顺序 `("adjust", "minimum", "maximum")` 打破平局，即仅当快捷按钮**严格少于**直调步数时才会选择 `"minimum"` 或 `"maximum"`。
 3. **二阶段终止（Lyapunov 势函数证明）**：定义势函数
    $$\Phi(c) = \min\bigl(C_{\text{adjust}}(c),\; C_{\text{min}},\; C_{\text{max}}\bigr) \in \mathbb{Z}_{\ge 0}$$
-   - 若 $c = t$：`_ensure_repeat_leif_count` 在 `repeat.py:433` 立即返回 `True`（0 次点击）。
+   - 若 $c = t$：`_ensure_repeat_leif_count` 在 `repeat.py:503` 立即返回 `True`（0 次点击）。
    - 若选 `"adjust"`：执行 `multi_click(+/-, n=|t-c|/s)`，一次批次直接跃迁 $c \to t$，$\Phi(t) = 0$ 终止。
    - 若选 `"minimum"`：由严格最优性必有 $C_{\text{min}} < C_{\text{adjust}}(c)$ 且 $C_{\text{min}} \le C_{\text{max}}$。点击 `MINIMUM` 耗时 1 次使 $c' = s$。新状态下：
      - $C_{\text{adjust}}(s) = (t - s)/s = C_{\text{min}} - 1 < C_{\text{min}} = \Phi(c)$；
@@ -143,7 +143,7 @@ $$0 \le \text{leifs} \le \max(\text{maximum}, 0) \quad \land \quad 80 \cdot \tex
 
 | 参数键（`Combat.Combat.*`） | `args.json` 类型 | 默认值 | 允许选项 `option` | `repeat.py` 读取入口与行号 |
 | :--- | :--- | :--- | :--- | :--- |
-| `RepeatCombatLeifCount` | `input` | `1` | 无（运行时钳制） | `_repeat_combat_leif_count` (`:191-204`) |
+| `RepeatCombatLeifCount` | `input` | `1` | 无（运行时钳制） | `_repeat_combat_leif_count` (`:193-210`) |
 | `RepeatCombatPrioritizeStamina` | `checkbox` | `true` | — | `_repeat_prioritize_stamina` (`:206-209`) |
 | `RepeatCombatGearMode` | `select` | `"Extract"` | `["Sell", "Extract"]` (2) | `_repeat_gear_mode` (`:240-247`) |
 | `RepeatCombatEquipmentScore` | `select` | `28` | `[22, 24, 26, 28, 30, 32]` (6) | `_repeat_equipment_score` (`:249-250`) |

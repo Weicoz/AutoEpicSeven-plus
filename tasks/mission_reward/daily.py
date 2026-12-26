@@ -88,6 +88,7 @@ class DailyMissionMixin:
         # drops the closing bracket such as "【每日 使用行动力!"), never that
         # unbracketed description substring.
         titles = []
+        logged_unmatched = getattr(self, "_daily_unmatched_titles_logged", None)
         for result in results:
             if result.box[0] >= 420:
                 continue
@@ -97,10 +98,14 @@ class DailyMissionMixin:
                 ("每日" in result.ocr_text or "登录" in result.ocr_text)
                 and re.sub(r"\s+", "", result.ocr_text) != "每日登录"
             ):
-                logger.info(
-                    f"Daily missions: unmatched candidate title box={result.box}, "
-                    f"text={result.ocr_text!r}"
-                )
+                key = (result.ocr_text, tuple(result.box))
+                if logged_unmatched is None or key not in logged_unmatched:
+                    if logged_unmatched is not None:
+                        logged_unmatched.add(key)
+                    logger.debug(
+                        f"Daily missions: unmatched candidate title box={result.box}, "
+                        f"text={result.ocr_text!r}"
+                    )
         titles.sort(key=lambda result: result.box[1])
         missions = []
         top, bottom = OCR_DAILY_MISSIONS.area[1], OCR_DAILY_MISSIONS.area[3]
@@ -183,6 +188,7 @@ class DailyMissionMixin:
         unreadable = 0
         down_swipes = 0
         collected = {}
+        self._daily_unmatched_titles_logged = set()
 
         for _ in range(self.DAILY_SCAN_MAX_FRAMES):
             if skip_first_screenshot:

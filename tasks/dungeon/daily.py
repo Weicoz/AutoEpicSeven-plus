@@ -113,25 +113,31 @@ class DailyCombatMixin:
         # Original repeat units may use the user's leaf allowance. Extra units
         # must fit wholly inside freshly observed owned stamina, and force the
         # owned-stamina toggle without modifying the saved user setting.
-        original = budget.remaining("repeat")
+        # When RepeatCombatLeifCount <= 0, server repeat is strictly disabled
+        # (0 Leifs): never launch extra repeat batches even when stamina >= 80.
+        repeat_allowed = self._repeat_combat_leif_count() > 0
+        original = budget.remaining("repeat") if repeat_allowed else 0
         # A configured allowance does not prove the resources exist. Publishing
         # zero capacity lets another executor stop waiting and fill the gap.
-        affordable = (
-            min(50, leif + (stamina // 80 if self._repeat_prioritize_stamina() else 0))
-            if original else stamina // 80
-        )
-        protected = (
-            world_boss_stamina_reserve(self.config) > 0
-            or stamina_reserve_floor(self.config, local_now()) > 0
-        )
-        if protected and original and self._repeat_prioritize_stamina():
-            # The game may take a partial owned-stamina unit before leaves.
-            # With a protected balance, choose a wholly affordable owned batch
-            # or a wholly leaf-funded batch; do not mix them and spend reserve.
-            affordable = min(50, max(leif, stamina // 80))
+        if not repeat_allowed:
+            affordable = 0
+        else:
+            affordable = (
+                min(50, leif + (stamina // 80 if self._repeat_prioritize_stamina() else 0))
+                if original else stamina // 80
+            )
+            protected = (
+                world_boss_stamina_reserve(self.config) > 0
+                or stamina_reserve_floor(self.config, local_now()) > 0
+            )
+            if protected and original and self._repeat_prioritize_stamina():
+                # The game may take a partial owned-stamina unit before leaves.
+                # With a protected balance, choose a wholly affordable owned batch
+                # or a wholly leaf-funded batch; do not mix them and spend reserve.
+                affordable = min(50, max(leif, stamina // 80))
         decision = budget.choose("repeat", affordable, stamina_per_unit=80)
         choices.append(decision.reason)
-        if decision.reason == "run":
+        if repeat_allowed and decision.reason == "run":
             prioritize_stamina = True if decision.extra else None
             if protected and not decision.extra and self._repeat_prioritize_stamina():
                 prioritize_stamina = decision.count <= stamina // 80
@@ -178,7 +184,8 @@ class DailyCombatMixin:
             if ((fast_reason == "wait" or budget.remaining("fast") > 0)
                     and cost and stamina < cost and self._combat_should_use_fast()):
                 needs.append(cost)
-            if ((decision.reason == "wait" or original > 0)
+            if (repeat_allowed
+                    and (decision.reason == "wait" or original > 0)
                     and (self._repeat_prioritize_stamina() or not original)
                     and stamina < 80):
                 needs.append(80)
