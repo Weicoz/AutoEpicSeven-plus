@@ -737,11 +737,20 @@ class Combat(
                     logger.attr("CombatRepeatReservedStamina", reserved_stamina)
                     logger.attr("CombatFastAvailableStamina", fast_stamina)
             else:
-                logger.info("Combat: less than one 80-stamina unit, skip server repeat")
-                if self._combat_server_repeat_should_defer(
-                    current_stamina, fast_combat_selected
+                if (
+                    self._repeat_combat_leif_count() <= 0
+                    and not (
+                        self._combat_burnout_enabled()
+                        and self._repeat_leif_step() == 1
+                    )
                 ):
-                    self._combat_stamina_deferred = True
+                    logger.info("Combat: RepeatCombatLeifCount == 0, skip server repeat")
+                else:
+                    logger.info("Combat: less than one 80-stamina unit, skip server repeat")
+                    if self._combat_server_repeat_should_defer(
+                        current_stamina, fast_combat_selected
+                    ):
+                        self._combat_stamina_deferred = True
 
             if success and fast_combat_selected and fast_stamina > 0:
                 fast_prepare, fast_combat_prepared_count = self._prepare_fast_combat(

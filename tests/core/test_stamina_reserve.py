@@ -484,6 +484,35 @@ class UrgentTasksReserveIntegrationTests(unittest.TestCase):
         self.assertEqual(daily._run_urgent_tasks_daily(), (False, 0))
         self.assertTrue(daily._combat_stamina_deferred)
 
+    def test_urgent_repeat_zero_leif_config_falls_back_to_foreground_and_stops_when_low(self):
+        from tests.support.history_urgent_tasks_first_clear import Daily
+
+        # Plenty of stamina + RepeatCombatLeifCount=0: skip server repeat, run foreground normal combat.
+        daily = Daily(gray=False, pet=True)
+        daily.fast_enabled = False
+        daily.stamina = 150
+        daily._repeat_combat_leif_count = lambda: 0
+        daily._combat_burnout_enabled = lambda: False
+        daily._repeat_leif_step = lambda: 1
+        daily._server_repeat_target_leif_count = lambda stamina: 0
+        self.assertEqual(daily._run_urgent_tasks_daily(), (True, 5))
+        self.assertNotIn("repeat_prepare", daily.steps)
+        self.assertNotIn("repeat", daily.steps)
+        self.assertIn("normal", daily.steps)
+
+        # Low stamina (<30) + RepeatCombatLeifCount=0: still defers with 0 repeat & 0 leifs.
+        low = Daily(gray=False, pet=True)
+        low.fast_enabled = False
+        low.stamina = 20
+        low._repeat_combat_leif_count = lambda: 0
+        low._combat_burnout_enabled = lambda: False
+        low._repeat_leif_step = lambda: 1
+        low._server_repeat_target_leif_count = lambda stamina: 0
+        self.assertEqual(low._run_urgent_tasks_daily(), (False, 0))
+        self.assertTrue(low._combat_stamina_deferred)
+        self.assertNotIn("repeat_prepare", low.steps)
+        self.assertNotIn("normal", low.steps)
+
 
 class CombatDeferRuleTests(unittest.TestCase):
     def test_small_server_repeat_unit_and_fixed_completion_helpers(self):

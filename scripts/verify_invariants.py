@@ -143,7 +143,7 @@ def _build_repeat_harness(
 
 
 def verify_i_r1(rng: random.Random) -> str:
-    """I-R1: Step alignment and dual budget bounds [s, 50*s] & s | out."""
+    """I-R1: Step alignment and dual budget bounds (0 for <=0, else [s, 50*s] & s | out)."""
     from tasks.dungeon.repeat import SERVER_REPEAT_LEIF_MAX
 
     edge_values: list[Any] = [
@@ -194,7 +194,16 @@ def verify_i_r1(rng: random.Random) -> str:
             if budget_max != SERVER_REPEAT_LEIF_MAX * step:
                 raise InvariantFailure(f"budget_max mismatch: {budget_max} != {50 * step}")
             out = h._repeat_combat_leif_count()
-            if not (step <= out <= 50 * step and out % step == 0):
+            try:
+                parsed_raw: int | None = int(raw)
+            except (TypeError, ValueError):
+                parsed_raw = None
+            if parsed_raw is not None and parsed_raw <= 0:
+                if out != 0:
+                    raise InvariantFailure(
+                        f"I-R1 violated: non-positive raw={raw!r} must yield 0, got {out}"
+                    )
+            elif not (step <= out <= 50 * step and out % step == 0):
                 raise InvariantFailure(
                     f"I-R1 violated: domain={domain}/{grade} step={step} raw={raw!r} -> out={out}"
                 )
@@ -234,7 +243,7 @@ def verify_i_r2(rng: random.Random) -> str:
             for c in range(s, m + 1, s):
                 if not (s <= c <= m_prime <= m and m_prime % s == 0):
                     raise InvariantFailure(f"Order lost: s={s}, c={c}, m={m}, m'={m_prime}")
-                for req in (-10, 0, 1, s, c, m_prime - 1, m_prime, m, counter_max + 50):
+                for req in (1, s, c, m_prime - 1, m_prime, m, counter_max + 50):
                     target = min(max(req, s), m_prime) // s * s
                     if not (s <= target <= m_prime and target % s == 0):
                         raise InvariantFailure(
@@ -246,6 +255,14 @@ def verify_i_r2(rng: random.Random) -> str:
     for domain, grade, s in (("Hunt", "Hell", 1), ("Hunt", "Dimensional", 2)):
         counter_max = 100 * s
         h = _build_repeat_harness(domain=domain, grade=grade)
+        # Non-positive requested counts must be refused with False and zero clicks
+        for bad_req in (-10, -s, 0):
+            h._ocr_counter = (s, 50 * s)
+            h._actions.clear()
+            if h._ensure_repeat_leif_count(requested=bad_req) is not False or h._actions:
+                raise InvariantFailure(f"Non-positive requested={bad_req} (step={s}) was not refused cleanly")
+            checked += 1
+
         # Invalid OCR counters must be rejected with False and zero clicks
         invalid_pairs = [
             (0, 50),
@@ -267,7 +284,7 @@ def verify_i_r2(rng: random.Random) -> str:
             m = rng.randint(s, counter_max)
             m_prime = m // s * s
             c = rng.randrange(s, m_prime + 1, s)
-            req = rng.randint(-5, counter_max + 20)
+            req = rng.randint(1, counter_max + 20)
             expected_target = min(max(req, s), m_prime) // s * s
             h._ocr_counter = (c, m)
             h._actions.clear()
@@ -621,11 +638,14 @@ def verify_i_c3(_rng: random.Random) -> str:
         prepared = _prepare_config_updates({"Combat.Combat.RepeatCombatLeifCount": extreme}, args_json)
         if prepared[0][1] != extreme:
             raise InvariantFailure(f"Unexpected coercion for RepeatCombatLeifCount={extreme}")
-        # Runtime layer MUST clamp and step-align any config-layer extreme safely
+        # Runtime layer MUST keep <=0 as 0 (no Leif spend) and clamp >50*step safely
         for domain, grade, step in (("Hunt", "Hell", 1), ("Hunt", "Dimensional", 2)):
             h = _build_repeat_harness(domain=domain, grade=grade, Combat_RepeatCombatLeifCount=extreme)
             out = h._repeat_combat_leif_count()
-            if not (step <= out <= 50 * step and out % step == 0):
+            if extreme <= 0:
+                if out != 0:
+                    raise InvariantFailure(f"Runtime failed to preserve zero-leif extreme={extreme} (step={step}) -> {out}")
+            elif not (step <= out <= 50 * step and out % step == 0):
                 raise InvariantFailure(f"Runtime failed to clamp extreme={extreme} (step={step}) -> {out}")
 
     # Runtime fallback for corrupted manually-edited GearMode / Speed

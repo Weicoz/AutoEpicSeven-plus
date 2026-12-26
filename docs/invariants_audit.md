@@ -6,7 +6,7 @@
 
 | 编号 | 领域 | 不变量摘要 | 结论 | 验证方式 |
 | :--- | :--- | :--- | :--- | :--- |
-| `I-R1` | `repeat.py` | 步长对齐与预算双边界 $s \le \text{out} \le 50s \land s \mid \text{out}$ | 已验证 | 穷举 + 随机（11,796 用例） |
+| `I-R1` | `repeat.py` | 步长对齐与预算双边界（`<=0` 恒返回 `0` 禁耗叶；正数 $s \le \text{out} \le 50s \land s \mid \text{out}$） | 已验证 | 穷举 + 随机 |
 | `I-R2` | `repeat.py` | OCR 计数器向下取整保序与目标值闭区间对齐 | 已验证 | 数论证明 + 79,071 迁移检查 |
 | `I-R3` | `repeat.py` | 快捷按钮路由点击最优性、二阶段终止与 `step <= 0` 守卫 | 已验证 | Lyapunov 证明 + 3,269 轨迹仿真 |
 | `I-R4` | `repeat.py` | 体力预算守恒 `reserved + fast == max(stamina, 0)` 与异界零扣体力 | 已验证 | 代数证明 + 1,083 用例（含负 `maximum` 回归） |
@@ -44,15 +44,17 @@
 
 **源码位置**：`tasks/dungeon/repeat.py:191-204`（`_repeat_combat_leif_count`）、`tasks/dungeon/prepare.py:69-84`（`_sanitize_combat_count`）。
 
-**定理**：对任意正整数步长 $s \ge 1$ 及任意可由 `int()` 转换或触发 `(TypeError, ValueError)` 的配置值 $v$，输出 $\text{out} = \lfloor \max(\text{count}, s) / s \rfloor \cdot s$ 恒满足：
+**定理**：对任意正整数步长 $s \ge 1$ 及任意可由 `int()` 转换或触发 `(TypeError, ValueError)` 的配置值 $v$：
+- 若 `int(v) <= 0`（明确表示 0 生命之叶消耗，负数钳制至 `0`），输出恒满足 $\text{out} = 0$（绝不抬升为 `1` 或 $s$）；
+- 若 `int(v) > 0` 或非整数回退默认值 `1`，输出 $\text{out} = \lfloor \max(\text{count}, s) / s \rfloor \cdot s$ 恒满足：
 $$s \le \text{out} \le 50s \quad \land \quad s \mid \text{out}$$
 
 **证明**：
-1. `_sanitize_combat_count(v, default=1, max_value=50s)` 处理三种分支：
+1. `_sanitize_combat_count(v, default=1, max_value=50s, min_value=0)` 处理四种分支：
    - `int(v)` 抛出 `TypeError` 或 `ValueError`：返回 $\text{count} = 1 \in [1, 50s]$；
-   - `int(v) <= 0`：钳制为 $\text{count} = 1 \in [1, 50s]$；
+   - `int(v) < 0`：钳制为 $\text{count} = 0$ 并记录告警；`int(v) == 0` 直接返回 `0`（无告警）；`_repeat_combat_leif_count` 在 `count <= 0` 时直接返回 `0`；
    - `int(v) > 50s`：钳制为 $\text{count} = 50s \in [1, 50s]$；
-   - 其余情况保持原整数，仍有 $1 \le \text{count} \le 50s$。
+   - 其余正整数保持原值，仍有 $1 \le \text{count} \le 50s$。
 2. 因 $s \ge 1$ 且 $s \le 50s$，记 $u = \max(\text{count}, s)$，必有 $s \le u \le 50s$。
 3. 对正整数 $s$ 做整数下取整除法，得 $1 = \lfloor s/s \rfloor \le \lfloor u/s \rfloor \le \lfloor 50s/s \rfloor = 50$。
 4. 两边同乘 $s > 0$，即得 $s \le \text{out} \le 50s$，且 $\text{out}$ 为 $s$ 的整数倍（$s \mid \text{out}$）。
@@ -64,11 +66,11 @@ $$s \le \text{out} \le 50s \quad \land \quad s \mid \text{out}$$
 
 **源码位置**：`tasks/dungeon/repeat.py:419-436`（`_ensure_repeat_leif_count`）。
 
-**前置守卫**（`repeat.py:422-426`）：OCR 返回 `(current, maximum)` 记为 $(c, m)$，仅当满足
+**前置守卫**（`repeat.py:471-480`）：对任意 $\text{requested} \le 0$，立即返回 `False` 且零点击（严禁抬升至 $s$）；对 $\text{requested} \ge 1$，OCR 返回 `(current, maximum)` 记为 $(c, m)$，仅当满足
 $$s \le c \le m \le 100s \quad \land \quad s \mid c$$
 时继续执行；否则直接 `return False` 且不触发任何点击。
 
-**定理**：在上述前置条件下，令 $m' = \lfloor m / s \rfloor \cdot s$，$\text{target} = \lfloor \min(\max(\text{requested}, s), m') / s \rfloor \cdot s$（对任意 $\text{requested} \in \mathbb{Z}$），必有：
+**定理**：在上述前置条件下（$\text{requested} \ge 1$），令 $m' = \lfloor m / s \rfloor \cdot s$，$\text{target} = \lfloor \min(\max(\text{requested}, s), m') / s \rfloor \cdot s$，必有：
 1. $s \le c \le m' \le m \le 100s$ 且 $s \mid m'$；
 2. $s \le \text{target} \le m'$ 且 $s \mid \text{target}$。
 

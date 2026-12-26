@@ -59,24 +59,34 @@ class KnightsDonateMixin:
             self.device.image
         )
 
-    def _donation_stock_at(self, center_y):
+    def _donation_stock_raw_at(self, center_y):
         area = (1030, center_y - 60, 1208, center_y - 30)
         # Check the field itself before cropping. A clipped icon can still have
         # a complete stock label, while a complete icon cannot rescue a label
         # hidden by the panel header. Zero is valid; unreadable is None.
         if area[1] < 133 or area[3] > 645:
-            return None
-        return parse_donation_stock(self._donation_text(area, 'OCR_DONATION_STOCK'))
+            return None, None, area
+        raw = self._donation_text(area, 'OCR_DONATION_STOCK')
+        return raw, parse_donation_stock(raw), area
+
+    def _donation_stock_at(self, center_y):
+        _, stock, _ = self._donation_stock_raw_at(center_y)
+        return stock
 
     def _donation_quote(self, item, button):
         center_y = round(self._button_center_y(button))
         area = (1060, center_y - 16, 1190, center_y + 17)
         if not self._donation_fields_visible(button):
             return None
-        stock = self._donation_stock_at(center_y)
-        quantity = parse_donation_quantity(self._donation_text(area, 'OCR_DONATION_QUANTITY'))
+        stock_raw, stock, stock_area = self._donation_stock_raw_at(center_y)
+        quantity_raw = self._donation_text(area, 'OCR_DONATION_QUANTITY')
+        quantity = parse_donation_quantity(quantity_raw)
         if stock is None or quantity is None:
-            logger.warning(f'Knights donation: unreadable quote for {item} at {button.area}')
+            logger.warning(
+                f'Knights donation: unreadable quote for {item} at {button.area} '
+                f'(stock={stock!r} raw={stock_raw!r} area={stock_area}, '
+                f'quantity={quantity!r} raw={quantity_raw!r} area={area})'
+            )
             return None
         return DonationQuote(item, button, stock, quantity, self._donation_identity(button))
 

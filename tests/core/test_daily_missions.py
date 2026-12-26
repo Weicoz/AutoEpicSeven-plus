@@ -210,3 +210,44 @@ class DailyScanTests(DailyCase):
         self.assertIsNone(replay.task._scan_daily_missions(skip_first_screenshot=True))
         self.assertLess(replay.index, 139)
         self.assertEqual(replay.actions, [])
+
+    def test_login_boundary_warnings_include_sanitized_diagnostics(self):
+        from unittest.mock import patch
+
+        from tasks.mission_reward import daily as daily_mod
+
+        # Activity mismatch logs expected, observed, inferred, down_swipes, control, collected.
+        panels = tuple(tuple(key for key in keys if key != 'gacha') for keys in VISIBLE_KEYS)
+        frames = scan_frames(panels)
+        replay = DailyScanReplay(frames, self.clock)
+        with patch.object(daily_mod.logger, 'warning') as warn:
+            self.assertIsNone(replay.task._scan_daily_missions(skip_first_screenshot=True))
+        messages = [str(call.args[0]) for call in warn.call_args_list]
+        self.assertTrue(
+            any(
+                'login boundary activity mismatch' in msg
+                and 'down_swipes=' in msg
+                and 'control=minitouch' in msg
+                and 'collected=' in msg
+                for msg in messages
+            ),
+            messages,
+        )
+
+        # Boundary not found logs down_swipes, stationary, control, collected.
+        frames = [mission_scene(VISIBLE_KEYS[0])] * 100
+        replay = DailyScanReplay(frames, self.clock)
+        with patch.object(daily_mod.logger, 'warning') as warn:
+            self.assertIsNone(replay.task._scan_daily_missions(skip_first_screenshot=True))
+        messages = [str(call.args[0]) for call in warn.call_args_list]
+        self.assertTrue(
+            any(
+                'completed login boundary not found' in msg
+                and 'down_swipes=' in msg
+                and 'stationary=' in msg
+                and 'control=minitouch' in msg
+                and 'collected=' in msg
+                for msg in messages
+            ),
+            messages,
+        )

@@ -87,8 +87,20 @@ class DailyMissionMixin:
         # contain at least one side of the bracketed category (OCR occasionally
         # drops the closing bracket such as "【每日 使用行动力!"), never that
         # unbracketed description substring.
-        titles = [result for result in results if result.box[0] < 420
-                  and re.search(r"(?:[【\[]\s*每日|每日\s*[】\]])", result.ocr_text)]
+        titles = []
+        for result in results:
+            if result.box[0] >= 420:
+                continue
+            if re.search(r"(?:[【\[]\s*每日|每日\s*[】\]])", result.ocr_text):
+                titles.append(result)
+            elif (
+                ("每日" in result.ocr_text or "登录" in result.ocr_text)
+                and re.sub(r"\s+", "", result.ocr_text) != "每日登录"
+            ):
+                logger.info(
+                    f"Daily missions: unmatched candidate title box={result.box}, "
+                    f"text={result.ocr_text!r}"
+                )
         titles.sort(key=lambda result: result.box[1])
         missions = []
         top, bottom = OCR_DAILY_MISSIONS.area[1], OCR_DAILY_MISSIONS.area[3]
@@ -231,16 +243,25 @@ class DailyMissionMixin:
                                            if mission.current == mission.total)
                     activity = self._read_daily_points()
                     if activity is None or completed_points != activity:
-                        logger.warning(f"Daily missions: login boundary activity mismatch, "
-                                       f"expected={completed_points}, observed={activity}, "
-                                       f"inferred={sorted(inferred)}")
+                        logger.warning(
+                            f"Daily missions: login boundary activity mismatch, "
+                            f"expected={completed_points}, observed={activity}, "
+                            f"inferred={sorted(inferred)}, down_swipes={down_swipes}, "
+                            f"control={self.config.Emulator_ControlMethod}, "
+                            f"collected={sorted(collected)}"
+                        )
                         return None
                     logger.info(f"Daily missions: completed login reached, {len(collected)} rows, "
                                 f"{len(inferred)} completed rows inferred; activity={activity}")
                     return tuple(collected.values())
 
                 if stationary >= 2 or down_swipes >= self.DAILY_SCAN_MAX_DOWN_SWIPES:
-                    logger.warning("Daily missions: completed login boundary not found")
+                    logger.warning(
+                        f"Daily missions: completed login boundary not found "
+                        f"(down_swipes={down_swipes}, stationary={stationary}, "
+                        f"control={self.config.Emulator_ControlMethod}, "
+                        f"collected={sorted(collected)})"
+                    )
                     return None
 
                 # Touch backends ignore swipe duration and release in motion.

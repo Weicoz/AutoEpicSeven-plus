@@ -198,7 +198,11 @@ class CombatRepeatMixin:
             default=1,
             max_value=self._repeat_leif_budget_max(),
             name="RepeatCombatLeifCount",
+            min_value=0,
         )
+        # <= 0 explicitly forbids Leif consumption; never bump 0 to 1 or step.
+        if count <= 0:
+            return 0
         # The configured value is a Leif budget, not a count of button clicks.
         # Dimensional Hunt starts at two and each +/-1 click changes it by two.
         # Honor the agreed minimum of two, but round larger odd budgets down
@@ -469,6 +473,11 @@ class CombatRepeatMixin:
         return current, total
 
     def _ensure_repeat_leif_count(self, requested: int) -> bool:
+        if requested <= 0:
+            logger.warning(
+                f"Combat: refuse to configure non-positive repeat leif count ({requested})"
+            )
+            return False
         current, maximum = self._ocr_repeat_leif_counter()
         step = self._repeat_leif_step()
         if (
@@ -672,6 +681,11 @@ class CombatRepeatMixin:
         requested_leif_count = (
             self._repeat_combat_leif_count() if leif_count is None else leif_count
         )
+        if requested_leif_count <= 0:
+            logger.info(
+                "Combat: requested repeat leif count <= 0, refuse to prepare server repeat"
+            )
+            return False
 
         while 1:
             if skip_first_screenshot:
@@ -713,12 +727,6 @@ class CombatRepeatMixin:
                     continue
 
             if stage == "stamina":
-                if requested_leif_count <= 0:
-                    logger.info(
-                        "Combat: requested repeat leif count <= 0, skip prioritize owned stamina toggle"
-                    )
-                    stage = "leif"
-                    continue
                 if self._ensure_repeat_toggle(
                     effective_prioritize_stamina,
                     PRIORITIZE_OWNED_STAMINA_ON,

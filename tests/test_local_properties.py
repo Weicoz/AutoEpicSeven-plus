@@ -525,13 +525,13 @@ class RepeatMaximumAndStepPropertyTests(unittest.TestCase):
             actual = harness._repeat_combat_leif_count()
             budget_max = 50 * step
 
-            # Always aligned in [step, 50 * step] and a multiple of step.
-            self.assertGreaterEqual(actual, step)
+            # <= 0 forbids Leif spend (returns 0); positive values stay aligned in [step, 50 * step].
+            self.assertGreaterEqual(actual, 0)
             self.assertLessEqual(actual, budget_max)
             self.assertEqual(actual % step, 0)
 
             if budget <= 0:
-                self.assertEqual(actual, step)
+                self.assertEqual(actual, 0)
             elif budget <= budget_max:
                 # Valid budget in (0, 50 * step] is never falsely clamped to 50.
                 expected = max(budget, step) // step * step
@@ -549,8 +549,8 @@ class RepeatMaximumAndStepPropertyTests(unittest.TestCase):
             name="repeat-budget-cap-50-times-step",
         )
 
-        # Explicit Dimensional Hunt regression checks (74 & 100 never misclamped).
-        for budget, expected in ((74, 74), (100, 100), (101, 100), (0, 2), (-5, 2), ("bad", 2), (None, 2)):
+        # Explicit Dimensional Hunt regression checks (<=0 -> 0, 74 & 100 never misclamped).
+        for budget, expected in ((74, 74), (100, 100), (101, 100), (0, 0), (-5, 0), ("bad", 2), (None, 2)):
             h = _RepeatStepHarness(step=None, domain="Hunt", grade="Dimensional", configured=budget)
             self.assertEqual(h._repeat_combat_leif_count(), expected)
 
@@ -592,6 +592,12 @@ class RepeatMaximumAndStepPropertyTests(unittest.TestCase):
         def prop(sample: tuple[int, int, int, int]) -> None:
             step, current, maximum, requested = sample
             harness = _RepeatStepHarness(step=step, ocr_counter=(current, maximum))
+            if requested <= 0:
+                self.assertFalse(harness._ensure_repeat_leif_count(requested))
+                self.assertFalse(hasattr(harness, "_repeat_combat_prepared_leif_count"))
+                self.assertEqual(harness.clicks, [])
+                return
+
             aligned_max = maximum // step * step
             expected_target = min(max(requested, step), aligned_max) // step * step
 

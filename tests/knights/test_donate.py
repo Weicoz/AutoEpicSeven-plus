@@ -228,6 +228,21 @@ class DonationCaptureTests(unittest.TestCase):
         self.assertIsNone(task._donation_quote(PENGUIN, ClickButton((1082, 160, 1123, 180))))
         self.assertIsNone(task._donation_quote(PENGUIN, ClickButton((1082, 620, 1123, 650))))
 
+    def test_unreadable_quote_warning_logs_sanitized_raw_ocr_and_roi(self):
+        from unittest.mock import patch
+
+        from tasks.knights import donate as donate_mod
+
+        task = pixel_task(BEFORE)
+        task._donation_text = Mock(side_effect=['持有：O', '支援2个'])
+        with patch.object(donate_mod.logger, 'warning') as warn:
+            self.assertIsNone(task._donation_quote(PENGUIN, ClickButton((1082, 318, 1123, 338))))
+        warn.assert_called_once()
+        message = str(warn.call_args.args[0])
+        self.assertIn('Knights donation: unreadable quote for beginner_penguin at (1082, 318, 1123, 338)', message)
+        self.assertIn("stock=None raw='持有：O' area=(1030, 268, 1208, 298)", message)
+        self.assertIn("quantity=2 raw='支援2个' area=(1060, 312, 1190, 345)", message)
+
     def test_recipient_change_is_list_movement_but_portrait_glow_is_not(self):
         task = pixel_task(BEFORE)
         before = task._donation_view()

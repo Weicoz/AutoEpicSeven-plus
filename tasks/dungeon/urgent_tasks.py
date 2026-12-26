@@ -684,11 +684,23 @@ class UrgentTasksNavigateMixin:
                         self._urgent_tasks_repeat_started = True
                         return True, completed
                     return False, completed
-                logger.info(
-                    "UrgentTasks: insufficient repeat stamina at reserve floor"
-                )
-                self._combat_stamina_deferred = True
-                return False, completed
+                repeat_leif_count = getattr(self, "_repeat_combat_leif_count", None)
+                burnout_enabled = getattr(self, "_combat_burnout_enabled", lambda: False)
+                leif_step = getattr(self, "_repeat_leif_step", lambda: 1)
+                if (
+                    callable(repeat_leif_count)
+                    and repeat_leif_count() <= 0
+                    and not (burnout_enabled() and leif_step() == 1)
+                ):
+                    logger.info(
+                        "UrgentTasks: RepeatCombatLeifCount == 0, skip server repeat"
+                    )
+                else:
+                    logger.info(
+                        "UrgentTasks: insufficient repeat stamina at reserve floor"
+                    )
+                    self._combat_stamina_deferred = True
+                    return False, completed
 
             if stamina is not None and stamina_cost is not None and stamina < stamina_cost:
                 logger.info(

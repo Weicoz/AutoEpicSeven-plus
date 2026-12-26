@@ -66,16 +66,25 @@ class CombatPrepare:
         return self.COMBAT_DEFAULT_REPEAT_COUNT
 
     @staticmethod
-    def _sanitize_combat_count(value, default: int, max_value: int, name: str) -> int:
+    def _sanitize_combat_count(
+        value,
+        default: int,
+        max_value: int,
+        name: str,
+        min_value: int = 1,
+    ) -> int:
         try:
             value = int(value)
         except (TypeError, ValueError):
             logger.warning(f"Combat: invalid {name}={value}, fallback to {default}")
             return default
 
-        if value <= 0:
-            logger.warning(f"Combat: {name} <= 0, clamp to 1")
-            return 1
+        if value < min_value:
+            if min_value == 1:
+                logger.warning(f"Combat: {name} <= 0, clamp to 1")
+            else:
+                logger.warning(f"Combat: {name} < {min_value}, clamp to {min_value}")
+            return min_value
 
         if value > max_value:
             logger.warning(f"Combat: {name}={value} exceeds max {max_value}, clamp to {max_value}")

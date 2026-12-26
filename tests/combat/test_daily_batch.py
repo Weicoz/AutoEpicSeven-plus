@@ -363,3 +363,31 @@ class CombatDailyBatchTests(DailyPlanningCase, unittest.TestCase):
         self.assertTrue(task._run_daily_combat_batch(task._daily_combat_budget, 80, leif=0))
         self.assertEqual(task._prepare_repeat_combat.call_args.kwargs["leif_count"], 1)
         self.assertEqual(task._daily_combat_budget.remaining("repeat"), 1)
+
+    def test_zero_repeat_leif_config_forbids_leif_spend_in_daily_batch_when_stamina_low(self):
+        self.set("Arena.Scheduler.Enable", False)
+        self.config.Combat_FastCombat = False
+        self.set("Combat.Combat.FastCombat", False)
+        self.config.Combat_RepeatCombatPrioritizeStamina = True
+        self.set("Combat.Combat.RepeatCombatPrioritizeStamina", True)
+        self.set("Combat.Combat.StaminaReserveNext0300", True)
+        self.set("Combat.Combat.StaminaCap", 360)
+        for configured in (0, -3):
+            for points in (50, 100):
+                for stamina in (0, 40, 79):
+                    with self.subTest(configured=configured, points=points, stamina=stamina):
+                        self.set("MissionReward.MissionReward.DailyBudget", {})
+                        self.set("Combat.CombatRuntime.Session", {})
+                        self.snapshot(points=points, stamina=stamina)
+                        self.config.Combat_RepeatCombatLeifCount = configured
+                        self.set("Combat.Combat.RepeatCombatLeifCount", configured)
+                        task = self.task(fast=0, repeat=0)
+                        task._daily_combat_budget = task._new_daily_combat_budget()
+                        self.assertEqual(task._daily_combat_budget.limits["repeat"], 0)
+                        self.assertTrue(
+                            task._run_daily_combat_batch(
+                                task._daily_combat_budget, stamina, leif=1375
+                            )
+                        )
+                        task._prepare_repeat_combat.assert_not_called()
+                        task._run_repeat_combat.assert_not_called()
