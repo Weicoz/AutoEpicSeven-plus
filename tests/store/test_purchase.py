@@ -676,6 +676,38 @@ class PurchaseReplayTests(unittest.TestCase):
                 self.assertEqual(r.clicks('DAILY_FREE_ITEM'), [1], r.actions)
                 self.assert_no_confirm(r)
 
+    def test_cn_insufficient_silver_skips_only_after_confirmed_cancellation(self):
+        from tasks.store.assets.assets_store_entries import (
+            INHERITANCE_STONE_STORE_CHECK,
+        )
+        from tasks.store.assets.assets_store_items import MOROGORA
+
+        self.store_config('cn')
+        item = ItemPurchasePlan('inheritance_morogora', MOROGORA, quantity_strategy='target')
+        tab = 'INHERITANCE_STONE_STORE_CHECK'
+        for cleared, final_tab in ((True, tab), (False, tab), (True, 'FREE_STORE_CHECK')):
+            with self.subTest(cleared=cleared, final_tab=final_tab):
+                r = self.replay([scene(tab, 'MOROGORA')] * 2 + [scene(final_tab, 'BUY_CONFIRM_MULTI', 'BUY_MAX')])
+                r.task._click_purchase_target = Mock(return_value=True)
+                with (patch('tasks.store.current.silver_purchase_affordable', return_value=False),
+                      patch('tasks.store.current.dismiss_store_purchase', return_value=cleared) as cancel):
+                    self.assertEqual(r.task._pay_and_settle(item, INHERITANCE_STONE_STORE_CHECK),
+                                     cleared and final_tab == tab)
+                cancel.assert_called_once_with(r)
+                self.assertEqual(r.actions, [])
+
+    def test_stalled_flag_purchase_cancels_without_repaying(self):
+        from tasks.store.assets.assets_store_entries import FREE_STORE_CHECK
+        from tasks.store.assets.assets_store_items import ARENA_FLAG
+
+        item = ItemPurchasePlan('free_arena_flag', ARENA_FLAG)
+        r = self.replay([shelf()] * 2 + [scene('BUY_CONFIRM_SINGLE')] * 30)
+        r.task._click_purchase_target = Mock(return_value=True)
+        with patch('tasks.store.current.dismiss_store_purchase', return_value=True) as cancel:
+            self.assertFalse(r.task._pay_and_settle(item, FREE_STORE_CHECK))
+        cancel.assert_called_once_with(r)
+        self.assertEqual(r.actions, [(2, 'BUY_CONFIRM_SINGLE')])
+
     def test_submitted_purchase_cannot_retry_after_dialog_disappears(self):
         r = self.replay([shelf(available=True)] * 2 + [
             scene('BUY_CONFIRM_SINGLE'), scene(), scene('BUY_CONFIRM_SINGLE'), shelf(),

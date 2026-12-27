@@ -34,12 +34,14 @@ from tasks.store.purchase import (
     PurchaseCounterPreset,
     PurchaseResult,
     counter_to_text,
+    dismiss_store_purchase,
     is_valid_purchase_counter,
     normalize_config_purchase_quantity,
     ocr_purchase_counter,
     ocr_remaining_buy_times,
     plan_purchase_selection,
     resolve_period_purchase_quantity,
+    silver_purchase_affordable,
 )
 from tasks.store.assets.assets_store_actions import (
     BUY_CONFIRM_MULTI,
@@ -651,6 +653,11 @@ class CurrentStore(FriendshipGiftMixin, UI):
             if timeout.reached():
                 logger.warning(f'Purchase {item.name} timeout')
                 self._log_purchase_debug(item.name, item.asset, 'timeout')
+                # A submitted tap is never replayed. Clear only a verified,
+                # still-open dialog before the next task takes over the UI.
+                if (clicked_confirm and receipt is not None and self._detect_purchase_popup_layout() != 'unknown'
+                        and not dismiss_store_purchase(self.device)):
+                    logger.warning(f'{item.name}: unable to verify the shelf after timeout')
                 return PurchaseResult(success=False)
 
             if clicked_target and item.requires_reward_popup and reward_timeout.reached():
@@ -789,6 +796,22 @@ class CurrentStore(FriendshipGiftMixin, UI):
             if item.quantity_strategy == 'once' and current_layout == 'multi':
                 logger.warning(f'{item.name}: unexpected quantity dialog for single purchase')
                 return PurchaseResult(success=False)
+
+            # CN shows 1/0 even when the weekly counter still says two remain.
+            # Check the wallet before attempting quantity changes, then recheck
+            # the total on each new quantity frame before authorizing payment.
+            if (receipt is not None and receipt.store_check is INHERITANCE_STONE_STORE_CHECK
+                    and server.lang == 'cn' and not skipping_purchase
+                    and item.asset in (MOROGORA, EQUIPMENT_REFORGING_STONE_SELECTION_CHEST)):
+                expected = '魔罗戈拉' if item.asset is MOROGORA else '装备炼制石选择箱'
+                affordable = silver_purchase_affordable(self.device, single=layout == 'single', expected=expected)
+                if affordable is None:
+                    continue
+                if not affordable:
+                    logger.info(f'{item.name}: insufficient silver transmit stones, cancelling')
+                    if dismiss_store_purchase(self.device) and self._on_purchase_shelf(receipt):
+                        return PurchaseResult(False, quantity_source='insufficient_silver')
+                    return PurchaseResult(False)
 
             if pending_target_resolution:
                 remaining_times, resolved_counter, remaining_source = self._resolve_remaining_purchase_times(
@@ -1129,7 +1152,7 @@ class CurrentStore(FriendshipGiftMixin, UI):
         receipt = _PurchaseReceipt(store_check, Timer(12))
         result = self._purchase_item(item, receipt=receipt)
         if not result.success:
-            return result.quantity_source == 'target_reached'
+            return result.quantity_source in ('target_reached', 'insufficient_silver')
         self._record_purchase_time()
         if not self._wait_store_ready_after_purchase(receipt=receipt):
             return False

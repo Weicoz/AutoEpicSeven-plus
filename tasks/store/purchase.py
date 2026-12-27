@@ -4,10 +4,12 @@ from copy import copy
 from dataclasses import dataclass
 from typing import Literal
 
+import cv2
+
 from module.base.button import ButtonWrapper, ClickButton
 from module.base.timer import Timer
 from module.ocr.language import resolve_ocr_lang as resolve_ocr_lang
-from module.ocr.ocr import Digit, DigitCounter, OcrWhiteLetterOnComplexBackground
+from module.ocr.ocr import Digit, DigitCounter, Ocr, OcrWhiteLetterOnComplexBackground
 
 PurchaseQuantityStrategy = Literal["once", "target", "max"]
 PurchaseAdjustAction = Literal["none", "min", "max", "plus", "minus"]
@@ -28,11 +30,57 @@ def _store_dialog_item(device, *, single=False) -> str | None:
         if read("StoreDialogTitle", (565, 132, 715, 180)) != "购买商品":
             return None
         item = read("StoreDialogItem", (637, 335, 850, 365))
-        return item if item in {"装备炼制石选择箱", "上级神器强化石"} else None
+        return item if item in {"装备炼制石选择箱", "上级神器强化石", "5面旗帜", "魔罗戈拉"} else None
     if read("StoreDialogTitle", (565, 102, 715, 149)) != "购买商品":
         return None
     item = read("StoreDialogItem", (644, 300, 815, 329))
     return item if item in {"混沌票券", "魔罗戈拉"} else None
+
+
+def silver_purchase_affordable(device, *, single: bool, expected: str) -> bool | None:
+    """Read the dimmed CN wallet and the selected quantity's total on this dialog."""
+    from module.logger import logger
+    from tasks.base.assets.assets_base_resource_bar import GOLD_ICON
+    from tasks.store.assets.assets_store_transmit import (
+        GOLD_TRANSMIT_BALANCE,
+        SILVER_TRANSMIT_BALANCE,
+        SILVER_TRANSMIT_PRICE,
+    )
+
+    if _store_dialog_item(device, single=single) != expected:
+        return None
+    image = device.image
+    y = 510 if single else 590
+    price = copy(SILVER_TRANSMIT_PRICE.buttons[0])
+    price.load_search((585, y - 40, 653, y + 40))
+    if not price.match_template_color(image):
+        return None
+    # Resource widths vary, especially while the background battle icon is
+    # present. Bound each number by the next icon so a leading digit cannot
+    # disappear or the gold balance be counted as transmit stones.
+    left = 300
+    fields = []
+    for asset in (GOLD_TRANSMIT_BALANCE, SILVER_TRANSMIT_BALANCE, GOLD_ICON):
+        icon = copy(asset.buttons[0])
+        icon.load_search((left, 0, 977, 58))
+        if not icon.match_template(image):
+            return None
+        if asset is not GOLD_TRANSMIT_BALANCE:
+            right = icon.button[0] - (5 if asset is SILVER_TRANSMIT_BALANCE else 0)
+            if right <= left:
+                return None
+            fields.append(cv2.convertScaleAbs(image[17:49, left:right], alpha=6))
+        left = icon.button[2] + 1
+    x = price.button[2]
+    fields.append(image[y - 14:y + 14, x + 14:x + 80])
+    reader = Ocr(SILVER_TRANSMIT_PRICE, lang='cn', name='TransmitBalancesAndCost')
+    readings = reader.ocr_multi_lines(fields)
+    if len(readings) != 3 or any(score < 0.85 or not re.fullmatch(r'[0-9]+(?:,[0-9]{3})*', text.strip())
+                                 for text, score in readings):
+        return None
+    gold, silver, cost = (int(text.replace(',', '')) for text, _ in readings)
+    logger.info(f'Transmit stones: gold={gold}, silver={silver}, silver cost={cost}')
+    return silver >= cost if cost else None
 
 
 def _store_shelf_has_content(image) -> bool:

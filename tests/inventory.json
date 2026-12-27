@@ -1119,6 +1119,24 @@
           "reason": "断线前未付款可重入，已付款或已领取则等下次刷新。"
         },
         {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_cn_insufficient_silver_skips_only_after_confirmed_cancellation",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "银光传承石不足时不付款，取消后须确认回到货架"
+        },
+        {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_stalled_flag_purchase_cancels_without_repaying",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "旗帜付款后弹窗未消失，只取消，不重付或记成交"
+        },
+        {
           "id": "tests.store.test_purchase.PurchaseReplayTests.test_submitted_purchase_cannot_retry_after_dialog_disappears",
           "category": "流程回放",
           "requires_device": false,
