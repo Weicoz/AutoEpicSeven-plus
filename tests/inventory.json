@@ -394,7 +394,7 @@
             "artena-intl-poor"
           ],
           "status": "已纳入",
-          "reason": "国际服简中铁匠活动实图、状态变化与操作边界"
+          "reason": "国际服简中铁匠活动实图，结合 12 月 27 日十亿级余额报价模拟低置信度、旧价闪动、延迟重排和连续升级"
         },
         {
           "id": "tests.activity.test_artena_forge.ArtenaTests.test_overseas_sale_and_daily_receipt",

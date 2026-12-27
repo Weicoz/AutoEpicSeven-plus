@@ -300,7 +300,61 @@ class ArtenaTests(unittest.TestCase):
         self.assertEqual(r.actions, [(0, "ARTENA_CLOSE_UPGRADES"), (1, "ARTENA_CHALLENGE"),
                                      (2, "ARTENA_BEGIN"), (4, "ARTENA_STRIKE"), (5, "ARTENA_SUCCESS_CONFIRM")])
 
+    def _replay_silver_rows(self):
+        # Dec 27 global logs supply amounts and clicked names, not confidence,
+        # post-click frames or the other card positions. Simulate those on
+        # the five real eligible slots, preserving priority and click order.
+        rows = (
+            ("59.31B 698.63M 656.67M 604.27M 399.48M 411.92M", "LIGHTNING_UP POWER PRECISION SPEED CRITICAL"),
+            ("58.61B 656.67M 604.27M 399.48M 411.92M 656.84M", "LIGHTNING_UP PRECISION CRITICAL SPEED FOOTWORK"),
+            ("57.95B 604.27M 399.48M 411.92M 382.07M 656.84M", "LIGHTNING_UP PRECISION CRITICAL BAG FOOTWORK"),
+            ("71.54B 720.24M 837.05M 716.39M 399.48M 411.92M", "FIRE_UP JUMP_UP POWER PRECISION CRITICAL"),
+            ("68.46B 741.86M 677.63M 358.19M 424.19M 436.65M", "POWER SPEED DOUBLE PRECISION CRITICAL"),
+        )
+        order = [title.name for title in ArtenaForge.UPGRADES]
+
+        def play(frames, delays, weak, expected):
+            r = self.overseas(*("moving" if row is None else "speed" for row in frames), "poor", "poor", "after")
+            for index, delay in delays.items():
+                r.frames[index]["seconds"] = delay
+            select = r.task._upgrade_choice
+
+            def choices(offset):
+                cards = select(offset)
+                if not cards:
+                    return cards
+                names = rows[frames[r.index]][1].split()
+                for card, name in zip(sorted(cards, key=lambda c: c.area[0]), names):
+                    card.name = "ARTENA_" + name
+                    # Move an arrow highlight across the edge of the price.
+                    x, y = card.area[:2]
+                    r.image[y + 6:y + 9, x + 2:x + 5] = 255 if r.index % 2 else 0
+                return sorted(cards, key=lambda c: order.index(c.name))
+
+            def read(fields):
+                values = rows[frames[r.index]][0].split()
+                self.assertEqual(len(fields), len(values))
+                return [(value, 0.80 if i == 5 and r.index in weak else 0.99) for i, value in enumerate(values)]
+
+            with patch.object(r.task, "_upgrade_choice", choices), patch.object(Ocr, "ocr_multi_lines", side_effect=read):
+                self.assertTrue(r.task.forge(sum(frame.get("seconds", 0.5) for frame in r.frames[1:]) - 0.1))
+            actions = [(index, "ARTENA_" + name) for index, names in expected for name in names.split()]
+            self.assertEqual(r.actions, actions + [(len(frames) + 1, "ARTENA_CLOSE_UPGRADES")])
+
+        # One untrusted price must not turn into five payments. Subsequent
+        # slides remove each of the first two skills. Re-read every new row.
+        play([0, 0, None, 1, 1, None, 2, 2], {}, range(8), [(1, "POWER"), (4, "SPEED"), (7, "LIGHTNING_UP")])
+        # A transient low score recovers on a fresh frame. Changing pixels
+        # alone never justify repeating the row, even after the tap interval.
+        play([0, 0, 0, 0, 0], {2: 2.1}, {0}, [(1, "CRITICAL SPEED PRECISION POWER LIGHTNING_UP")])
+        # The new prices first appear just before the 6s deadline. Finish
+        # verifying this row, then use its current coordinates for all taps.
+        play([3, None, 4, 4], {1: 5.2, 2: 0.6}, set(), [
+            (0, "CRITICAL PRECISION POWER JUMP_UP FIRE_UP"), (3, "CRITICAL PRECISION DOUBLE SPEED POWER"),
+        ])
+
     def test_overseas_upgrades_and_orders(self):
+        self._replay_silver_rows()
         for name, expected in (("power", "ARTENA_POWER"), ("arrow", "ARTENA_POWER"), ("speed", "ARTENA_SPEED")):
             with self.subTest(name=name):
                 self.assertEqual(self.overseas(name).task._upgrade_choice()[0].name, expected)
@@ -374,6 +428,8 @@ class ArtenaTests(unittest.TestCase):
         self.assertEqual(r.actions, [(0, "ARTENA_STORAGE"), (1, "ARTENA_SELL"), (3, "ARTENA_QUEST_READY")])
 
     def test_upgrade_batch_budget(self):
+        self.assertEqual(ArtenaForge._number("59.31B"), 59_310_000_000)
+        self.assertIsNone(ArtenaForge._number("59.31BB"))
         panel = self.replay("offers").task
         choices = panel._upgrade_choice()
         self.assertEqual([c.name for c in choices],
