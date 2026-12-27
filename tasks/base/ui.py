@@ -16,7 +16,7 @@ from module.base.button import ButtonWrapper
 from module.base.decorator import run_once
 from module.base.timer import Timer
 from module.base.utils import crop, extract_white_letters
-from module.exception import GameNotRunningError, GamePageUnknownError, SessionInterrupted
+from module.exception import GameNotRunningError, GamePageUnknownError, GameStuckError, SessionInterrupted
 from module.logger import logger
 from module.ocr.language import resolve_ocr_lang
 from module.ocr.ocr import Ocr, OcrWhiteLetterOnComplexBackground
@@ -72,6 +72,7 @@ class UI(ResourceBarMixin, MainPage):
     ui_main_confirm_timer = Timer(0.2, count=0)
     UI_SWITCH_RETRY_SECONDS = 2
     UI_ENTRY_MATCH_TIMEOUT_SECONDS = 8
+    UI_INITIAL_PAGE_TIMEOUT_SECONDS = 10
 
     def _ui_dynamic_origin_store(self) -> dict[str, Page]:
         if not hasattr(self, "_ui_dynamic_origins"):
@@ -367,6 +368,8 @@ class UI(ResourceBarMixin, MainPage):
         switch_retry = Timer(self.UI_SWITCH_RETRY_SECONDS, count=0)
         entry_wait_route = None
         entry_wait = Timer(self.UI_ENTRY_MATCH_TIMEOUT_SECONDS, count=4)
+        initial_wait = Timer(self.UI_INITIAL_PAGE_TIMEOUT_SECONDS, count=4)
+        unknown_frames = 0
         while 1:
             if skip_first_screenshot:
                 skip_first_screenshot = False
@@ -376,6 +379,7 @@ class UI(ResourceBarMixin, MainPage):
                 self.device.screenshot()
 
             if self.handle_ui_recovery():
+                unknown_frames = 0
                 continue
 
             if recover is not None:
@@ -389,6 +393,7 @@ class UI(ResourceBarMixin, MainPage):
                     # pending transition from before the handoff is now stale.
                     pending_source = pending_target = None
                     entry_wait_route = None
+                    initial_wait = None
 
             # Destination page
             if self.ui_page_appear(destination):
@@ -400,6 +405,7 @@ class UI(ResourceBarMixin, MainPage):
                 break
 
             if self.ui_additional():
+                unknown_frames = 0
                 continue
 
             # Other pages
@@ -418,6 +424,9 @@ class UI(ResourceBarMixin, MainPage):
                 if page.parent is None or page.check_button is None:
                     continue
                 if self.ui_page_appear(page):
+                    # Once a route has started, its own transition and entry
+                    # guards apply, including slow loading after a click.
+                    initial_wait = None
                     if pending_source is not None and page != pending_target and not switch_retry.reached():
                         break
                     # Keep ui_goto deterministic: do not mix opportunistic side actions
@@ -461,7 +470,21 @@ class UI(ResourceBarMixin, MainPage):
             # if self.handle_popup_single():
             #     continue
             if self.handle_popup_confirm():
+                unknown_frames = 0
                 continue
+
+            if initial_wait is not None:
+                if not unknown_frames:
+                    initial_wait.reset()
+                unknown_frames += 1
+                if initial_wait.reached():
+                    # Preserve the scheduler's recoverable stuck-page path.
+                    # Record only route state, never an unclassified screenshot.
+                    Page.clear_connection()
+                    raise GameStuckError(
+                        f'No initial page for {destination} after {unknown_frames} frames '
+                        f'({self.UI_INITIAL_PAGE_TIMEOUT_SECONDS}s without a route or handled popup)'
+                    )
 
         # Reset connection
         Page.clear_connection()

@@ -21670,6 +21670,24 @@
           "reason": "重复观察与假点击回归；使用受控时间和模拟画面，点击不改变输入"
         },
         {
+          "id": "tests.core.test_missed_clicks.NavigationCombatMissedClickTests.test_unknown_initial_page_restarts_without_clicking",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "初始页持续未知时不盲点，清理路径并请求重启"
+        },
+        {
+          "id": "tests.core.test_missed_clicks.NavigationCombatMissedClickTests.test_initial_page_deadline_excludes_recovery_and_slow_transition",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "已处理恢复和切页动画不占用初始页等待时间"
+        },
+        {
           "id": "tests.core.test_missed_clicks.NavigationCombatMissedClickTests.test_navigation_retries_source_and_exits_on_first_destination_frame",
           "category": "流程回放",
           "requires_device": false,

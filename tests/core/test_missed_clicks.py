@@ -468,6 +468,21 @@ class NavigationCombatMissedClickTests(MissedClickTests):
         self.stack.enter_context(patch.object(Page, 'iter_pages', side_effect=lambda: iter([source])))
         return r, destination
 
+    def test_unknown_initial_page_restarts_without_clicking(self):
+        r, dest = self.navigation([scene()] * 32)
+        self.assert_restarts(lambda: r.task.ui_goto(dest, skip_first_screenshot=False))
+        self.assertFalse(r.actions)
+        self.assertLess(r.index, 31)
+        Page.clear_connection.assert_called_once_with()
+
+    def test_initial_page_deadline_excludes_recovery_and_slow_transition(self):
+        r, dest = self.navigation([scene()] * 36 + [scene(page='source')] + [scene()] * 28
+                                  + [scene(page='destination')])
+        r.task.handle_ui_recovery = lambda: r.index == 18
+        r.task.ui_goto(dest, skip_first_screenshot=False)
+        self.assertEqual(r.actions, [(36, 'route')])
+        self.assertEqual(r.index, 65)
+
     def test_navigation_retries_source_and_exits_on_first_destination_frame(self):
         r, dest = self.navigation([scene(page='source')] * 8 + [scene(page='destination')])
         r.task.ui_goto(dest, skip_first_screenshot=False)
