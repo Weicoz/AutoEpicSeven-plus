@@ -78,6 +78,32 @@ class GachaMissedClickTests(MissedClickTests):
         self.assertEqual(r.index, 10)
         r.task._save_result.assert_called_once_with(tag='result')
 
+    def test_single_return_rechecks_only_a_fresh_free_ten(self):
+        pool = scene('EPIC_BOOKMARK', 'SUMMON_ONE_FREE', page='page_gacha')
+        ten = scene('EPIC_BOOKMARK', 'SUMMON_TEN_FREE', page='page_gacha')
+        both = scene('EPIC_BOOKMARK', 'SUMMON_ONE_FREE', 'SUMMON_TEN_FREE', page='page_gacha')
+        paid = scene('EPIC_BOOKMARK', 'SUMMON_FREE_UNAVAILABLE', page='page_gacha')
+        other = scene('SUMMON_TEN_FREE', page='page_gacha')
+        result = scene('SUMMON_RESULT_BACK')
+        for initial, extra, draws in (
+            (pool, [result, ten, ten, scene('SUMMON_SKIP'), result, paid], [1, 10]),
+            (pool, [ten, paid, other, pool, pool], [1]),
+            (pool, [paid] * 5, [1]),
+            (both, [], [10]),
+        ):
+            with self.subTest(draws=draws, extra=extra):
+                r = self.gacha([pool, initial, result, pool, *extra])
+                r.task._enter_gacha = Mock()
+                r.task._collect_golden_inheritance_full = Mock()
+                with patch('tasks.gacha.gacha.should_schedule_mission_reward', return_value=False), \
+                        patch('tasks.gacha.gacha.report_task_progress') as report:
+                    self.assertTrue(r.task.run())
+                self.assertEqual([name for _, name in r.actions if name.endswith('_FREE')],
+                                 ['SUMMON_ONE_FREE' if n == 1 else 'SUMMON_TEN_FREE' for n in draws])
+                self.assertEqual(report.call_args.kwargs['summons'], (sum(draws), sum(draws)))
+                self.assertEqual(len(r.clicks('SUMMON_RESULT_BACK')), len(draws))
+                r.task.config.task_delay.assert_called_once_with(server_update=True)
+
     def test_start_never_takes_effect_reaches_framework_restart(self):
         r = self.gacha([scene('EPIC_BOOKMARK', 'SUMMON_ONE_FREE', page='page_gacha')] * 280)
         r.index = 0

@@ -153,13 +153,28 @@ class Gacha(SummonResultRecorder, UI):
                 self._draw_free = True
                 return True
 
-    def _handle_summon_flow(self):
+    def _start_remaining_free_ten(self) -> bool:
+        # Returning from a single result can briefly expose the old pool.
+        # Require the standard pool and its free ten button on two new frames.
+        seen = False
+        for _ in range(5):
+            self.device.screenshot()
+            if (not self.ui_page_appear(page_gacha) or not self.appear(EPIC_BOOKMARK, similarity=0.8)
+                    or self.appear(SUMMON_RESULT_BACK) or self.appear(SUMMON_FREE_UNAVAILABLE)):
+                seen = False
+                continue
+            if seen and self.appear_then_click(SUMMON_TEN_FREE, interval=2, similarity=0.9):
+                self._draw_count = 10
+                return True
+            seen = self.appear(SUMMON_TEN_FREE, similarity=0.9)
+        return False
+
+    def _handle_summon_flow(self, completed=0) -> int:
         logger.info("Summon flow")
         timeout = Timer(120, count=240).start()
         capture = SummonResultCaptureGate()
         ten_pull_collector = None
         pending_draw_count = None
-        completed = 0
         target = None
         result_counted = False
         returning_to_gacha = False
@@ -180,7 +195,7 @@ class Gacha(SummonResultRecorder, UI):
 
                 if returning_to_gacha and self.ui_page_appear(page_gacha):
                     report_task_progress("Gacha", summons=(completed, target or completed))
-                    break
+                    return completed
 
                 new = self.appear(SUMMON_NEW)
                 skip = self.appear(SUMMON_SKIP)
@@ -343,7 +358,9 @@ class Gacha(SummonResultRecorder, UI):
                 self.config.task_delay(server_update=True)
                 return True
             return False
-        self._handle_summon_flow()
+        completed = self._handle_summon_flow()
+        if completed == 1 and self._start_remaining_free_ten():
+            self._handle_summon_flow(completed=completed)
         self._collect_golden_inheritance_full(skip_first_screenshot=True)
         if (
             self._should_schedule_mission_reward_after_free_summon(self._draw_free)

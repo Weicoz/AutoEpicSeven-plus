@@ -21400,6 +21400,15 @@
           "reason": "重复观察与假点击回归；使用受控时间和模拟画面，点击不改变输入"
         },
         {
+          "id": "tests.core.test_missed_clicks.GachaMissedClickTests.test_single_return_rechecks_only_a_fresh_free_ten",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "常驻池单抽返回后验证免费十连，付费、错池、残帧和已十连均不追加"
+        },
+        {
           "id": "tests.core.test_missed_clicks.GachaMissedClickTests.test_start_never_takes_effect_reaches_framework_restart",
           "category": "流程回放",
           "requires_device": false,
