@@ -185,6 +185,140 @@ class PurchaseReplayTests(unittest.TestCase):
         device.click.assert_called_once()
         self.assertEqual(device.click.call_args.args[0].file, POPUP_CANCEL.buttons[0].file)
 
+    def test_single_mobility40_dialog_cancels_without_item_whitelist(self):
+        from tasks.base.assets.assets_base_popup import POPUP_CANCEL
+        from tasks.store.assets.assets_store_actions import (
+            BUY_CONFIRM_MULTI,
+            BUY_CONFIRM_SINGLE,
+        )
+        from tasks.store.assets.assets_store_entries import STORE_CHECK
+        from tasks.store.purchase import _store_dialog_item, dismiss_store_purchase
+
+        manifest = Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json'
+        config = self.store_config('global_cn')
+        dialog = fixture_image(manifest, '20261228-031723-550')
+        shelf = fixture_image(manifest, '20261214-165440-270')
+        self.assertTrue(STORE_CHECK.match_template(dialog))
+        self.assertTrue(BUY_CONFIRM_SINGLE.match_template_color(dialog))
+        self.assertFalse(BUY_CONFIRM_MULTI.match_template(dialog))
+        probe = SimpleNamespace(config=config, image=dialog, click=Mock(), screenshot=Mock())
+        self.assertEqual(_store_dialog_item(probe, single=True), '40点行动力')
+        probe.screenshot.side_effect = lambda: setattr(
+            probe, 'image', shelf if probe.click.called else dialog
+        )
+        self.assertTrue(dismiss_store_purchase(probe))
+        probe.click.assert_called_once()
+        self.assertEqual(probe.click.call_args.args[0].file, POPUP_CANCEL.buttons[0].file)
+
+    def test_single_mobility40_dialog_rejects_wrong_title_or_changed_item(self):
+        from tasks.store.purchase import dismiss_store_purchase
+
+        manifest = Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json'
+        config = self.store_config('global_cn')
+        dialog = fixture_image(manifest, '20261228-031723-550')
+        donor = fixture_image(manifest, '20261214-162358-223')
+        wrong_title = dialog.copy()
+        # Unreadable or non-matching title must never authorize a cancel click.
+        wrong_title[132:180, 565:715] = 0
+        changed_item = dialog.copy()
+        # Synthetic identity replacement from an existing item capture.
+        changed_item[335:364, 637:808] = donor[300:329, 644:815]
+        hidden_item = dialog.copy()
+        hidden_item[335:365, 637:850] = 0
+        for label, first, fresh in (
+            ('dialog-to-wrong-title', dialog, wrong_title),
+            ('wrong-title', wrong_title, wrong_title),
+            ('changed-item', dialog, changed_item),
+            ('hidden-item', dialog, hidden_item),
+        ):
+            with self.subTest(case=label):
+                probe = SimpleNamespace(config=config, image=first, click=Mock())
+
+                def refresh(probe=probe, fresh=fresh):
+                    self.clock.advance(1)
+                    probe.image = fresh
+
+                probe.screenshot = refresh
+                self.assertFalse(dismiss_store_purchase(probe))
+                probe.click.assert_not_called()
+
+    def test_single_mobility40_cancel_is_bounded_without_safe_frame(self):
+        from tasks.base.assets.assets_base_popup import POPUP_CANCEL
+        from tasks.store.purchase import dismiss_store_purchase
+
+        manifest = Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json'
+        config = self.store_config('global_cn')
+        dialog = fixture_image(manifest, '20261228-031723-550')
+        probe = SimpleNamespace(config=config, image=dialog, click=Mock(), screenshot=Mock())
+
+        def refresh():
+            self.clock.advance(1)
+
+        probe.screenshot.side_effect = refresh
+        started = self.clock.now
+        self.assertFalse(dismiss_store_purchase(probe))
+        probe.click.assert_called_once()
+        self.assertEqual(probe.click.call_args.args[0].file, POPUP_CANCEL.buttons[0].file)
+        # One pre-click fresh frame plus the bounded post-cancel wait.
+        self.assertLessEqual(self.clock.now - started, 6)
+
+    def test_timeout_cancels_single_mobility40_dialog_without_second_confirm(self):
+        from tasks.base.assets.assets_base_popup import POPUP_CANCEL
+        from tasks.store.assets.assets_store_actions import BUY_CONFIRM_SINGLE
+        from tasks.store.assets.assets_store_items import MOBILITY_40
+        from tasks.store.current import CurrentStore
+
+        manifest = Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json'
+        config = self.store_config('global_cn')
+        dialog = fixture_image(manifest, '20261228-031723-550')
+        shelf = fixture_image(manifest, '20261214-165440-270')
+        r = self.replay([scene()])
+        task = r.task
+        task.config = config
+        task._click_purchase_target = CurrentStore._click_purchase_target.__get__(task)
+        task._match_purchaseable_item = lambda asset: task.device.image is shelf
+        task._is_on_any_store_page = lambda: task.device.image is shelf
+        task.ui_additional = Mock(return_value=False)
+        task._log_purchase_debug = Mock()
+        task.appear = CurrentStore.appear.__get__(task)
+        task.match_template_color = CurrentStore.match_template_color.__get__(task)
+        task.match_template_luma = CurrentStore.match_template_luma.__get__(task)
+        task.device.config = config
+        task.device.image = shelf
+        clicks = []
+
+        def click(button):
+            clicks.append(button)
+            name = getattr(button, 'name', None)
+            if name == MOBILITY_40.name:
+                task.device.image = dialog
+            elif getattr(button, 'file', None) == POPUP_CANCEL.buttons[0].file:
+                task.device.image = shelf
+
+        def screenshot():
+            self.clock.advance(1)
+
+        task.device.click = click
+        task.device.screenshot = screenshot
+        item = ItemPurchasePlan(
+            'free_mobility_40', MOBILITY_40, desired_quantity=1,
+            quantity_strategy='once', direct_click=True,
+        )
+        result = task._purchase_item(item)
+        self.assertEqual((result.success, result.quantity), (False, 0))
+        confirm_clicks = [
+            button for button in clicks
+            if getattr(button, 'name', None) == BUY_CONFIRM_SINGLE.name
+            or getattr(button, 'file', None) == BUY_CONFIRM_SINGLE.buttons[0].file
+        ]
+        self.assertEqual(len(confirm_clicks), 1, [getattr(b, 'name', getattr(b, 'file', b)) for b in clicks])
+        cancel_clicks = [
+            button for button in clicks
+            if getattr(button, 'file', None) == POPUP_CANCEL.buttons[0].file
+        ]
+        self.assertEqual(len(cancel_clicks), 1, [getattr(b, 'name', getattr(b, 'file', b)) for b in clicks])
+        self.assertIs(task.device.image, shelf)
+
     def _check_dashboard_route(self, config, full, frames, *, trusted=False):
         """Observe entry separately from the first navigation frame and its actual click request."""
         from tasks.base.page import Page, page_inventory_equipment, page_main

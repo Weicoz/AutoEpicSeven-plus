@@ -78,5 +78,21 @@
     "confidence": "high",
     "review_note": "已逐图核实为货架亮光遮挡，未见购买框。",
     "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0868",
+    "name": "store_purchase_mobility40_single_timeout_01.png",
+    "image": "tests/fixtures/store/global_cn/20261228-031723-550.png",
+    "sha256": "5613480cf30907ac3648726e9a7885ac445066bd646422c63bbf28b4ae332c39",
+    "description_zh": "商店购买商品弹窗为单商品布局，显示入场券 40点行动力，剩余可购买次数为 1 次。",
+    "visible_facts": [
+      "弹窗上方为购买商品",
+      "商品文字为入场券与40点行动力，没有数量滑块",
+      "下方左侧为取消，右侧购买区显示友情点和 100"
+    ],
+    "uncertain": [],
+    "confidence": "high",
+    "review_note": "已逐图核实单商品购买弹窗与商品文字。",
+    "review_status": "reviewed"
   }
 ]

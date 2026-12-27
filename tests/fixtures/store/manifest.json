@@ -144,6 +144,33 @@
         "tests.store.test_purchase.PurchaseReplayTests.test_dashboard_requires_shelf_content_below_an_active_store_header",
         "tests.store.test_purchase.PurchaseReplayTests.test_dashboard_mobility_only_shelf_requires_uncovered_item"
       ]
+    },
+    "20261228-031723-550": {
+      "path": "tests/fixtures/store/global_cn/20261228-031723-550.png",
+      "sha256": "5613480cf30907ac3648726e9a7885ac445066bd646422c63bbf28b4ae332c39",
+      "server": "global_cn",
+      "capture_type": "emulator_screenshot",
+      "scene": "free_mobility_40_single_timeout",
+      "source": "20261228_031723_550152_free_mobility_40_timeout.png",
+      "source_sha256": "fe004ff83568f9c836541e80919bfc46aeaf675ffdd114f7a65c0ba7b62cce56",
+      "privacy_redaction": [
+        [
+          300,
+          0,
+          1280,
+          72
+        ],
+        [
+          0,
+          667,
+          1280,
+          720
+        ]
+      ],
+      "used_by": [
+        "tests.store.test_purchase.PurchaseReplayTests.test_single_mobility40_dialog_cancels_without_item_whitelist",
+        "tests.store.test_purchase.PurchaseReplayTests.test_single_mobility40_dialog_rejects_wrong_title_or_changed_item"
+      ]
     }
   }
 }
