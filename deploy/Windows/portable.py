@@ -25,13 +25,14 @@ class PortableUpdate:
         self.metadata = json.loads((self.tools / 'portable.json').read_text(encoding='utf-8'))
         self.git = self.tools / 'Git/cmd/git.exe'
         self.repo = self.root / '.git'
-        # The v0.0.1 seed and deploy template live outside sparse updates.
-        # Translate only that seed's original setting, without rewriting user files.
-        legacy = self.metadata['branch'] == 'release/alas'
-        self.branch = 'master' if legacy and config.Branch == 'release/alas' else config.Branch
+        # A v0.0.1 deploy.yaml can travel to a fresh master installation.
+        # Resolve the retired default in memory and retain the seed's CDN policy.
+        seed_branch = self.metadata['branch']
+        self.official = seed_branch in ('master', 'release/alas')
+        self.branch = 'master' if self.official and config.Branch == 'release/alas' else config.Branch
         self.remote_ref = f'refs/remotes/origin/{self.branch}'
         self.use_cdn = self.branch == 'master' and (
-            config.GitOverCdn or (legacy and config.Repository == ConfigModel.Repository)
+            config.GitOverCdn or (seed_branch == 'release/alas' and config.Repository == ConfigModel.Repository)
         )
 
     def run(self, *args, data=None, offline=False, timeout=90):
@@ -95,7 +96,7 @@ class PortableUpdate:
         marker.write_text('ready')
 
     def target(self):
-        if self.metadata['branch'] in ('master', 'release/alas') and self.branch != 'master':
+        if self.official and self.branch != 'master':
             raise ExecutionError('This ALAS distribution only accepts updates from master')
         self.run('check-ref-format', '--branch', self.branch)
         logger.info(f'Checking branch {self.branch} for updates')
