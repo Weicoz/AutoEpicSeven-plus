@@ -14,7 +14,12 @@ PurchaseAdjustAction = Literal["none", "min", "max", "plus", "minus"]
 
 
 def _store_dialog_item(device, *, single=False) -> str | None:
-    """Only dismiss verified Simplified Chinese purchase dialogs."""
+    """Return the verified Simplified Chinese purchase dialog item identity.
+
+    The item name identifies this dialog across adjacent frames. It is not an
+    allowlist: any readable item under the verified title is a valid identity,
+    while an unreadable title or item must never authorize a cancel click.
+    """
     lang = resolve_ocr_lang(getattr(device, "config", None))
     if lang != "cn":
         return None
@@ -28,11 +33,11 @@ def _store_dialog_item(device, *, single=False) -> str | None:
         if read("StoreDialogTitle", (565, 132, 715, 180)) != "购买商品":
             return None
         item = read("StoreDialogItem", (637, 335, 850, 365))
-        return item if item in {"装备炼制石选择箱", "上级神器强化石"} else None
+        return item or None
     if read("StoreDialogTitle", (565, 102, 715, 149)) != "购买商品":
         return None
     item = read("StoreDialogItem", (644, 300, 815, 329))
-    return item if item in {"混沌票券", "魔罗戈拉"} else None
+    return item or None
 
 
 def _store_shelf_has_content(image) -> bool:
@@ -120,6 +125,13 @@ def dismiss_store_purchase(device, *, other_page: Callable[[], bool] | None = No
                 and (dimmed is None or title_brightness() > 2 * dimmed)
                 and _store_shelf_has_content(device.image))
 
+    def other_page_visible():
+        return (other_page is not None and not has_controls()
+                and not cancel.match_template(device.image) and other_page())
+
+    def clear_page(dimmed=None):
+        return shelf_visible(dimmed) or other_page_visible()
+
     if not STORE_CHECK.match_template(device.image) or not has_controls():
         # A missing marker does not establish a clear page. Never carry a cancel
         # across an unidentified frame, even if a dialog appears on a later one.
@@ -131,8 +143,7 @@ def dismiss_store_purchase(device, *, other_page: Callable[[], bool] | None = No
             if STORE_CHECK.match_template(device.image):
                 if shelf_visible():
                     return True
-            elif (other_page is not None and not has_controls()
-                  and not cancel.match_template(device.image) and other_page()):
+            elif other_page_visible():
                 return True
         return False
 
@@ -144,7 +155,7 @@ def dismiss_store_purchase(device, *, other_page: Callable[[], bool] | None = No
     if previous is None:
         return False
     device.screenshot()
-    if shelf_visible(dimmed):
+    if clear_page(dimmed):
         return True
     if not STORE_CHECK.match_template(device.image) or identify() != previous:
         return False
@@ -152,7 +163,7 @@ def dismiss_store_purchase(device, *, other_page: Callable[[], bool] | None = No
     timeout = Timer(4, count=4).start()
     while True:
         device.screenshot()
-        if shelf_visible(dimmed):
+        if clear_page(dimmed):
             return True
         if timeout.reached():
             return False
