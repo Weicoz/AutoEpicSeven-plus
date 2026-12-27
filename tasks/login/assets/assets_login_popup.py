@@ -53,6 +53,30 @@ CHECK_IN_CONFIRM = ButtonWrapper(
     ),
     global_en=None,
 )
+EPISODE_UPDATE = ButtonWrapper(
+    name='EPISODE_UPDATE',
+    cn=Button(
+        file='./assets/cn/login/popup/EPISODE_UPDATE.png',
+        area=(575, 539, 705, 567),
+        search=(555, 519, 725, 587),
+        color=(88, 92, 97),
+        button=(575, 539, 705, 567),
+    ),
+    global_cn=None,
+    global_en=None,
+)
+EPISODE_UPDATE_CLOSE = ButtonWrapper(
+    name='EPISODE_UPDATE_CLOSE',
+    cn=Button(
+        file='./assets/cn/login/popup/EPISODE_UPDATE_CLOSE.png',
+        area=(584, 679, 675, 701),
+        search=(564, 659, 695, 720),
+        color=(72, 88, 108),
+        button=(584, 679, 675, 701),
+    ),
+    global_cn=None,
+    global_en=None,
+)
 LOGIN_NETWORK_ERROR_10001 = ButtonWrapper(
     name='LOGIN_NETWORK_ERROR_10001',
     cn=None,
@@ -105,5 +129,89 @@ NEW_CHARACTER_CONFIRM = ButtonWrapper(
         color=(145, 137, 131),
         button=(1122, 651, 1164, 671),
     ),
+    global_en=None,
+)
+RETURN_ADVENTURE = ButtonWrapper(
+    name='RETURN_ADVENTURE',
+    cn=Button(
+        file='./assets/cn/login/popup/RETURN_ADVENTURE.png',
+        area=(22, 199, 205, 232),
+        search=(2, 179, 225, 252),
+        color=(91, 97, 115),
+        button=(22, 199, 205, 232),
+    ),
+    global_cn=None,
+    global_en=None,
+)
+RETURN_CHECK_IN = ButtonWrapper(
+    name='RETURN_CHECK_IN',
+    cn=Button(
+        file='./assets/cn/login/popup/RETURN_CHECK_IN.png',
+        area=(109, 45, 355, 83),
+        search=(89, 25, 375, 103),
+        color=(108, 108, 108),
+        button=(109, 45, 355, 83),
+    ),
+    global_cn=None,
+    global_en=None,
+)
+RETURN_CHECK_IN_CONFIRM = ButtonWrapper(
+    name='RETURN_CHECK_IN_CONFIRM',
+    cn=Button(
+        file='./assets/cn/login/popup/RETURN_CHECK_IN_CONFIRM.png',
+        area=(1006, 611, 1099, 652),
+        search=(986, 591, 1119, 672),
+        color=(50, 71, 99),
+        button=(1006, 611, 1099, 652),
+    ),
+    global_cn=None,
+    global_en=None,
+)
+RETURN_STORY = ButtonWrapper(
+    name='RETURN_STORY',
+    cn=Button(
+        file='./assets/cn/login/popup/RETURN_STORY.png',
+        area=(458, 589, 809, 623),
+        search=(438, 569, 829, 643),
+        color=(95, 100, 103),
+        button=(458, 589, 809, 623),
+    ),
+    global_cn=None,
+    global_en=None,
+)
+RETURN_STORY_SKIP = ButtonWrapper(
+    name='RETURN_STORY_SKIP',
+    cn=Button(
+        file='./assets/cn/login/popup/RETURN_STORY_SKIP.png',
+        area=(1185, 25, 1258, 54),
+        search=(1165, 5, 1278, 74),
+        color=(63, 75, 95),
+        button=(1185, 25, 1258, 54),
+    ),
+    global_cn=None,
+    global_en=None,
+)
+STORY_SKIP_CONFIRM = ButtonWrapper(
+    name='STORY_SKIP_CONFIRM',
+    cn=Button(
+        file='./assets/cn/login/popup/STORY_SKIP_CONFIRM.png',
+        area=(703, 437, 795, 481),
+        search=(683, 417, 815, 501),
+        color=(49, 73, 102),
+        button=(703, 437, 795, 481),
+    ),
+    global_cn=None,
+    global_en=None,
+)
+STORY_SKIP_PROMPT = ButtonWrapper(
+    name='STORY_SKIP_PROMPT',
+    cn=Button(
+        file='./assets/cn/login/popup/STORY_SKIP_PROMPT.png',
+        area=(556, 309, 724, 338),
+        search=(536, 289, 744, 358),
+        color=(60, 68, 76),
+        button=(556, 309, 724, 338),
+    ),
+    global_cn=None,
     global_en=None,
 )

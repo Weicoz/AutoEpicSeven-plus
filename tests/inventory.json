@@ -28471,6 +28471,22 @@
           "reason": "竞技场实图不调用启动识字；下一帧标题立即恢复；背景替换为明确模拟，完整文字与遮挡判断保持不变"
         },
         {
+          "id": "tests.core.test_login_update.UpdateReplayTests.test_cn_return_login_controls",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "20261224-213858-860",
+            "20261224-213901-402",
+            "20261224-213903-233",
+            "20261224-213905-176",
+            "20261224-213948-646",
+            "20261224-213950-495"
+          ],
+          "status": "已纳入",
+          "reason": "回归签到、剧情、活动及更新公告只点击对应控件，按钮被遮挡时等待"
+        },
+        {
           "id": "tests.core.test_login_update.UpdateReplayTests.test_cn_statue_ad_clicks_only_visible_button",
           "category": "截图识别",
           "requires_device": false,
