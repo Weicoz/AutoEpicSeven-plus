@@ -614,6 +614,7 @@
         ]
       ],
       "used_by": [
+        "tests.captured.test_main_navigation.MatchingTests.test_secret_shop_on_alternate_lobby_background",
         "tests.activity.test_artena_forge.ArtenaTests.test_story_and_time",
         "tests.captured.test_asset_crop.CapturePrivacyTest.test_scene_fields_and_unrelated_corners",
         "tests.captured.test_asset_crop.CapturePrivacyTest.test_geometry_transition_and_analysis_failure",
@@ -3635,6 +3636,7 @@
       ],
       "used_by": [
         "tests.captured.test_main_navigation.MatchingTests.test_real_super_rank_page_and_global_entries",
+        "tests.captured.test_main_navigation.MatchingTests.test_secret_shop_on_alternate_lobby_background",
         "tests.captured.test_main_navigation.RankTests.test_real_rank_and_super_rank_ocr_use_same_crop"
       ]
     },

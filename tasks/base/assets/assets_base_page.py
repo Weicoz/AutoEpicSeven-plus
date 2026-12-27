@@ -175,10 +175,10 @@ MAIN_GOTO_SECRET_SHOP = ButtonWrapper(
     global_cn=[
         Button(
             file='./assets/global_cn/base/page/MAIN_GOTO_SECRET_SHOP.png',
-            area=(36, 355, 72, 388),
-            search=(16, 335, 92, 408),
-            color=(129, 90, 98),
-            button=(36, 355, 72, 388),
+            area=(58, 317, 75, 335),
+            search=(38, 297, 95, 355),
+            color=(178, 171, 176),
+            button=(58, 317, 75, 335),
         ),
         Button(
             file='./assets/global_cn/base/page/MAIN_GOTO_SECRET_SHOP.2.png',

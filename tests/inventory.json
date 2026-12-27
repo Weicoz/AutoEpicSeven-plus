@@ -19727,6 +19727,15 @@
           "original_source": "test/test_main_navigation.py"
         },
         {
+          "id": "tests.captured.test_main_navigation.MatchingTests.test_secret_shop_on_alternate_lobby_background",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": ["legacy-main-navigation-srank20-20260919", "artena-home"],
+          "status": "新增",
+          "reason": "两服大厅截图模拟更换背景和遮挡问号，核对秘密商店点击区域及缺失时拒绝点击"
+        },
+        {
           "id": "tests.captured.test_main_navigation.MatchingTests.test_real_super_rank_page_and_global_entries",
           "original_id": "test.test_main_navigation.MatchingTests.test_real_super_rank_page_and_global_entries",
           "category": "截图识别",
