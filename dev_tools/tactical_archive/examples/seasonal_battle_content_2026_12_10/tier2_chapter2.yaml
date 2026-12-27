@@ -25,8 +25,8 @@ steps:
 orders:
   luoye: [opening, ascend, festival, tear, rescue, finish]
 # 赫尔赛蒂乱速：赛姬必须先普攻再变身，亚澜不能在变身前拉条。
-exchange: [[opening], [ascend], [festival], [tear], [rescue]]
-after: {ascend: opening, rescue: ascend}
+exchange: [[opening], [ascend], [festival], [tear], [rescue], [finish]]
+after: {ascend: opening, rescue: ascend, finish: ascend}
 video:
   id: BV1MzCJz8EVH
   size: [960, 676]

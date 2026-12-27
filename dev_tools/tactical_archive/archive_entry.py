@@ -22,7 +22,8 @@ def _visible(image, *assets):
 
 
 def season(image):
-    return _visible(image, entry.ARCHIVE_SEASON_TAB, entry.ARCHIVE_CARD)
+    return _visible(image, entry.ARCHIVE_SEASON_TAB) and (
+        _visible(image, entry.ARCHIVE_CARD) or oversea_season(image))
 
 
 def locked(image):
@@ -81,7 +82,7 @@ def open_archive(device, *, preview=None):
         raise PermissionError('未知区服，停止战术档案入口操作')
 
     checks = {'locked': is_locked, 'chapter_list': chapter_list, 'season': is_season}
-    if preview is not None and device.family == 'OVERSEA':
+    if preview is not None and (device.family == 'OVERSEA' or device.cn_trial):
         checks['preview'] = preview
     page = _wait_page(device, '战斗赛季页、战术档案锁定提示、章节列表或指定对阵页', **checks)
     if page == 'season':

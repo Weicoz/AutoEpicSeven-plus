@@ -32,7 +32,8 @@ def vacant_prompt(image):
 
 def _party(image):
     return (vision._score(image, party.ARCHIVE_PARTY_TITLE) > .92
-            and vision._score(image, party.ARCHIVE_OWN_TAB) > .92
+            and (vision._score(image, party.ARCHIVE_OWN_TAB) > .92
+                 or (image[655, 650].min() > 210 and label(image, (633, 637, 781, 688), '我的英雄')))
             and label(image, (59, 12, 177, 57), '战术档案'))
 
 

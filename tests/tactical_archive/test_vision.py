@@ -55,6 +55,15 @@ class TestArchiveVision(unittest.TestCase):
             changed[y : y + 54, left : left + 78] = 0
             self.assertFalse(vision.verify_lineup(changed), left)
 
+    def test_cn_preview_requires_chapter_number(self):
+        image = frame(hud.ARCHIVE_ALLIES, hud.ARCHIVE_ENEMIES)
+        title = hud.ARCHIVE_TITLE.data_buttons["cn"]
+        x, y, u, v = title.area
+        image[y:v, x:u] = title.image
+        self.assertTrue(vision.verify_lineup(image))
+        image[y:v, 686:707] = 0
+        self.assertFalse(vision.verify_lineup(image))
+
     def test_supervised_stable_preview(self):
         from hashlib import sha256
         from unittest.mock import patch

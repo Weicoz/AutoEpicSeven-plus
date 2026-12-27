@@ -41,7 +41,13 @@ ARCHIVE_OWN_TAB = ButtonWrapper(
 )
 ARCHIVE_PARTY_TITLE = ButtonWrapper(
     name='ARCHIVE_PARTY_TITLE',
-    cn=None,
+    cn=Button(
+        file='./assets/cn/tactical_archive/party/ARCHIVE_PARTY_TITLE.png',
+        area=(14, 87, 124, 117),
+        search=(0, 67, 144, 137),
+        color=(75, 95, 125),
+        button=(14, 87, 124, 117),
+    ),
     global_cn=Button(
         file='./assets/global_cn/tactical_archive/party/ARCHIVE_PARTY_TITLE.png',
         area=(14, 87, 124, 117),
@@ -137,7 +143,13 @@ TRIAL_EDA = ButtonWrapper(
 )
 TRIAL_EDA_NAME = ButtonWrapper(
     name='TRIAL_EDA_NAME',
-    cn=None,
+    cn=Button(
+        file='./assets/cn/tactical_archive/party/TRIAL_EDA_NAME.png',
+        area=(1032, 249, 1120, 276),
+        search=(1012, 229, 1140, 296),
+        color=(90, 113, 151),
+        button=(1032, 249, 1120, 276),
+    ),
     global_cn=Button(
         file='./assets/global_cn/tactical_archive/party/TRIAL_EDA_NAME.png',
         area=(1032, 249, 1120, 276),
@@ -173,7 +185,13 @@ TRIAL_SCHNIEL = ButtonWrapper(
 )
 TRIAL_SP = ButtonWrapper(
     name='TRIAL_SP',
-    cn=None,
+    cn=Button(
+        file='./assets/cn/tactical_archive/party/TRIAL_SP.png',
+        area=(365, 258, 388, 273),
+        search=(345, 238, 408, 293),
+        color=(128, 179, 100),
+        button=(365, 258, 388, 273),
+    ),
     global_cn=Button(
         file='./assets/global_cn/tactical_archive/party/TRIAL_SP.png',
         area=(243, 188, 268, 204),

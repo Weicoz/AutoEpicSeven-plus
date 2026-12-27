@@ -69,7 +69,8 @@ def is_preview(image, plan):
     prefix = image[118:138, left - 14:left]
     if cv2.countNonZero(cv2.inRange(prefix, (225, 225, 225), (255, 255, 255))) >= 20:
         return False
-    if not _bright(image, (left, 112, 1256, 146), name):
+    if not (_bright(image, (left, 112, 1256, 146), name)
+            or _bright(image, (left - 18, 118, 1255, 170), name)):
         return False
     if plan.turn_limit is None:
         return label(image, (53, 538, 198, 571), '该关卡无任务。', '该关卡无任务')

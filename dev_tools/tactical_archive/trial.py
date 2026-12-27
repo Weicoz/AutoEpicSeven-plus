@@ -43,8 +43,9 @@ def _support(image):
 def _deployed(image, slot):
     # Owned copies show a level instead. The badge follows the hero's height.
     x, y = _POINTS[slot]
-    badge = vision._button(party.TRIAL_SP).image
-    return vision._match(image[y - 182:y - 76, x - 45:x + 45], badge)[0] > .82
+    region = image[y - 182:y - 76, x - 45:x + 45]
+    return any(vision._match(region, party.TRIAL_SP.data_buttons[lang].image)[0] > .82
+               for lang in ('global_cn', 'cn'))
 
 
 def _selectable(image, slot):

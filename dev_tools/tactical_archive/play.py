@@ -1,4 +1,4 @@
-"""战术档案：国服核对入口，国际服简中按作业重打或使用游戏内自动战斗。"""
+"""战术档案：双服简中试用作业，国际服另支持个人策略和游戏内自动战斗。"""
 
 import argparse
 import os
@@ -48,7 +48,7 @@ def preview(image):
 def result_menu(image):
     return (vision._score(image, hud.ARCHIVE_RETURN) > .8
             and label(image, (139, 645, 188, 673), '返回')
-            and label(image, (1105, 645, 1195, 672), '重新进行'))
+            and label(image, (1091, 638, 1210, 679), '重新进行'))
 
 
 def _require_current(family='OVERSEA'):
@@ -63,7 +63,8 @@ def _require_current(family='OVERSEA'):
 class Device:
     """Use only an already connected foreground game under the caller's lease."""
 
-    def __init__(self, serial, lock_cli, *, server_name='OVERSEA-Play'):
+    def __init__(self, serial, lock_cli, *, server_name='OVERSEA-Play', cn_trial=False):
+        self.cn_trial = cn_trial
         self.package = server.VALID_SERVER[server_name]
         self.family = server.server_family(server_name)
         _require_current(self.family)
@@ -112,7 +113,7 @@ class Device:
     def page_chapters(self, earlier):
         self.check()
         _require_current(self.family)
-        if self.family != 'OVERSEA' or time.monotonic() - self.source > 1.5:
+        if (self.family != 'OVERSEA' and not self.cn_trial) or time.monotonic() - self.source > 1.5:
             raise PermissionError('不允许在当前页面滚动章节')
         start, end = (206, 659) if earlier else (659, 206)
         if self.shell(f'input swipe 1124 {start} 1124 {end} 320 && echo sent').strip() != 'sent':
@@ -121,7 +122,7 @@ class Device:
     def tap(self, kind, point):
         self.check()
         _require_current(self.family)
-        if self.family == 'CN' and kind not in ('archive_card', 'archive_lock_close'):
+        if self.family == 'CN' and not self.cn_trial and kind not in ('archive_card', 'archive_lock_close'):
             raise PermissionError('国服仅开放战术档案入口核对，未授权战斗控件')
         if time.monotonic() - self.source > 1.5:
             raise TimeoutError('Stale control')
@@ -178,7 +179,7 @@ _REASONS = {
 
 
 def fight(device, jobs):
-    _require_current()
+    _require_current(device.family)
     matchup = device.wait(lambda im: preview(im) or chapter_list(im), 'archive')
     if not preview(matchup):
         select_chapter(device, plans(1)[0])
@@ -313,18 +314,21 @@ def _native(device, jobs):
 
 
 def guided(device, job, attempts):
-    if device.family != 'OVERSEA':
-        raise PermissionError('作业执行仅支持国际服简中')
-    page = open_archive(device, preview=lambda im: is_preview(im, job))
+    if device.family != 'OVERSEA' and not (device.family == 'CN' and device.cn_trial and job.turn_limit):
+        raise PermissionError('国服须显式指定试用作业')
+    first = job.tier == 3 and job.chapter == 1
+    page = open_archive(device, preview=preview if first else lambda im: is_preview(im, job))
     if page == 'locked':
         return 2
-    if job.tier == 3 and job.chapter == 1:
+    if first and device.family == 'OVERSEA':
         return 0 if play(device, attempts) else 1
     for attempt in range(1, attempts + 1):
         print(f'{job.title}：尝试 {attempt}/{attempts}', flush=True)
         if page == 'chapter_list':
             select_chapter(device, job)
-        if job.turn_limit:
+        if first:
+            device.click(preview, 'enter', (640, 655))
+        elif job.turn_limit:
             prepare_trial(device, job)
         else:
             prepare(device, job)
@@ -341,7 +345,8 @@ def guided(device, job, attempts):
         if attempt < attempts:
             device.click(lambda a: result_menu(a) or settlement(a, job) is not None,
                          'return', (164, 659))
-            image = device.wait(lambda a: chapter_list(a) or is_preview(a, job), '重开前确认章节', timeout=45)
+            image = device.wait(lambda a: chapter_list(a) or (preview(a) if first else is_preview(a, job)),
+                                '重开前确认章节', timeout=45)
             page = 'chapter_list' if chapter_list(image) else 'preview'
     return 1
 
@@ -357,6 +362,8 @@ def main():
     mode.add_argument('--guide', choices=STAGES, help='执行单章作业，普通关使用试用阵容')
     parser.add_argument('--strategy', type=Path, help='特殊或禁忌章节的个人策略 YAML')
     mode.add_argument('--cn-entry', action='store_true', help='只核对国服官服入口和未解锁提示')
+    mode.add_argument('--cn-guide', choices=[key for key, (tier, _) in STAGES.items() if isinstance(tier, int)],
+                      help='国服官服普通章试用作业，例如 3-1')
     parser.add_argument('--through', choices=STAGES, help='连战至指定章节（含），默认只打起始章')
     args = parser.parse_args()
     if args.through and not args.auto:
@@ -366,18 +373,20 @@ def main():
     if args.attempts and (args.cn_entry or args.auto):
         parser.error('--attempts 只适用于作业执行')
     try:
-        if args.auto or args.guide:
-            jobs = stage_jobs(args.auto or args.guide, args.through, args.strategy)
+        if args.auto or args.guide or args.cn_guide:
+            jobs = stage_jobs(args.auto or args.guide or args.cn_guide, args.through, args.strategy)
     except ValueError as exc:
         parser.error(str(exc))
-    server.set_lang('cn' if args.cn_entry else 'global_cn')
+    cn = args.cn_entry or args.cn_guide
+    server.set_lang('cn' if cn else 'global_cn')
     cv2.setNumThreads(1)
-    device = Device(args.serial, args.lock_cli, server_name='CN-Official' if args.cn_entry else 'OVERSEA-Play')
+    device = Device(args.serial, args.lock_cli, server_name='CN-Official' if cn else 'OVERSEA-Play',
+                    cn_trial=bool(args.cn_guide))
     if args.cn_entry:
         return 2 if open_archive(device) == 'locked' else 0
     if args.auto:
         return _native(device, jobs)
-    if args.guide:
+    if args.guide or args.cn_guide:
         return guided(device, jobs[0], args.attempts or (5 if jobs[0].turn_limit else 1))
     if open_archive(device, preview=preview) == 'locked':
         return 2

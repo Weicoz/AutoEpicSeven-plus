@@ -24,6 +24,8 @@ steps:
   finish: {actor: psyche, form: transcendent, skill: 2, target: null, soulburn: true, caption: 光明激流, intent: 开启烧魂后收尾，不能沿用第一章目标, turn: 8, burn_ms: 68700, at_ms: 71000}
 orders:
   luoye: [ascend, snipe, cube, protect, finish]
+# 国服实机：保护后艾诺斯和修里可能先于赛姬行动。
+basics: {before: finish, cooling: [cube, snipe], target: diene}
 video:
   id: BV1MzCJz8EVH
   size: [960, 676]

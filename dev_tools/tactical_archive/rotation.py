@@ -46,10 +46,19 @@ def target_point(image, plan, target):
 
 
 def actor_key(image, plan):
-    for rect in ((281, 622, 435, 667), (290, 628, 405, 663), (213, 628, 405, 663), (146, 628, 427, 663)):
+    # The CN recognizer consistently reads 庆典艾妲 as 庆典艾姐.
+    if 'eda' in plan.lineup['allies']:
+        score, actor, offset = vision._actor(image)
+        if score >= .78 and abs(offset) <= 3 and actor in plan.lineup['allies']:
+            return actor
+        if plan.tier == 3 and plan.chapter == 1:
+            return None
+    for rect in ((281, 622, 435, 667), (290, 628, 405, 663), (241, 625, 410, 666),
+                 (213, 628, 405, 663), (146, 628, 427, 663)):
         name = read_label(image, rect)
         for key in plan.lineup['allies']:
-            if name == plan.names[key]:
+            if name == plan.names[key] or (key == 'cartuja' and plan.names[key] == '杀手卡尔图哈'
+                                           and name == '暗行者卡尔图哈'):
                 return key
     return None
 
@@ -79,6 +88,7 @@ def _send(device, name, point):
 
 
 def execute(device, plan):
+    first = plan.tier == 3 and plan.chapter == 1
     order = plan.order
     completed = 0
     last_turn = None
@@ -90,6 +100,8 @@ def execute(device, plan):
             raise ConnectionError('网络提示遮挡，停止作业')
         result = settlement(image, plan)
         if result:
+            if result.victory and plan.turn_limit and (result.turn is None or result.turn < (last_turn or 1)):
+                continue
             return result
         if vision._score(image, hud.MANUAL_TOGGLE) < .9:
             continue
@@ -107,6 +119,8 @@ def execute(device, plan):
             if completed == len(order):
                 raise OffAxis('作业已用尽，尚未结算')
             form = 'base'
+            if actor == 'tamarinne' and vision._score(image, hud.BAR_IDOL) > .75:
+                form = 'idol'
             if actor == 'psyche' and vision._score(image, hud.BAR_TRANSCENDENT) > .75:
                 form = 'transcendent'
             if plan.basic_skill(order, completed, actor) is not None:
@@ -119,7 +133,10 @@ def execute(device, plan):
                 since = time.monotonic()
                 continue
             if plan.turn_limit:
-                order, completed = _next(plan, order, completed, actor, form)
+                try:
+                    order, completed = _next(plan, order, completed, actor, form)
+                except OffAxis as exc:
+                    raise OffAxis(f'T{turn} {plan.names[actor]}（{form}）：{exc}') from exc
             elif actor != plan.steps[order[completed]]['actor']:
                 raise OffAxis(f'{plan.names[actor]}：个人策略下一手应为 {plan.describe(order[completed])}')
             step = plan.steps[order[completed]]
@@ -147,7 +164,14 @@ def execute(device, plan):
                 continue
         elif vision._glow(image, 1022 + 99 * (skill - 1)) < 190:
             continue
-        point = _target(image, plan, step)
+        # After transformation Psyche's badge sits above the clickable body.
+        if first and step['target'] == 'psyche' and actor != 'psyche':
+            obs = vision.observe(image, profile=vision.DEFAULT_PROFILE, t_ms=0)
+            if obs['actor'] != actor or obs['skill'] != skill:
+                continue
+            point = vision.live_position(image, obs, 'psyche')
+        else:
+            point = _target(image, plan, step)
         if point:
             _send(device, 'target', point)
             last_turn = turn

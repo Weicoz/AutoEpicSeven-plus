@@ -17,7 +17,13 @@ ACTOR_DORIS = ButtonWrapper(
 )
 ACTOR_EDA = ButtonWrapper(
     name='ACTOR_EDA',
-    cn=None,
+    cn=Button(
+        file='./assets/cn/tactical_archive/vision/ACTOR_EDA.png',
+        area=(306, 634, 402, 658),
+        search=(286, 614, 422, 678),
+        color=(145, 146, 149),
+        button=(306, 634, 402, 658),
+    ),
     global_cn=Button(
         file='./assets/global_cn/tactical_archive/vision/ACTOR_EDA.png',
         area=(306, 634, 402, 658),
@@ -41,7 +47,13 @@ ACTOR_LAIA = ButtonWrapper(
 )
 ACTOR_PSYCHE = ButtonWrapper(
     name='ACTOR_PSYCHE',
-    cn=None,
+    cn=Button(
+        file='./assets/cn/tactical_archive/vision/ACTOR_PSYCHE.png',
+        area=(356, 634, 404, 658),
+        search=(336, 614, 424, 678),
+        color=(160, 159, 161),
+        button=(356, 634, 404, 658),
+    ),
     global_cn=Button(
         file='./assets/global_cn/tactical_archive/vision/ACTOR_PSYCHE.png',
         area=(356, 634, 404, 658),
@@ -65,7 +77,13 @@ ACTOR_RAS = ButtonWrapper(
 )
 ACTOR_TAMARINNE = ButtonWrapper(
     name='ACTOR_TAMARINNE',
-    cn=None,
+    cn=Button(
+        file='./assets/cn/tactical_archive/vision/ACTOR_TAMARINNE.png',
+        area=(306, 634, 402, 658),
+        search=(286, 614, 422, 678),
+        color=(137, 137, 139),
+        button=(306, 634, 402, 658),
+    ),
     global_cn=Button(
         file='./assets/global_cn/tactical_archive/vision/ACTOR_TAMARINNE.png',
         area=(306, 634, 402, 658),
@@ -101,7 +119,13 @@ ARCHIVE_ENEMIES = ButtonWrapper(
 )
 ARCHIVE_RETURN = ButtonWrapper(
     name='ARCHIVE_RETURN',
-    cn=None,
+    cn=Button(
+        file='./assets/cn/tactical_archive/vision/ARCHIVE_RETURN.png',
+        area=(124, 645, 201, 675),
+        search=(104, 625, 221, 695),
+        color=(97, 84, 73),
+        button=(124, 645, 201, 675),
+    ),
     global_cn=Button(
         file='./assets/global_cn/tactical_archive/vision/ARCHIVE_RETURN.png',
         area=(124, 645, 201, 675),
@@ -113,7 +137,13 @@ ARCHIVE_RETURN = ButtonWrapper(
 )
 ARCHIVE_TITLE = ButtonWrapper(
     name='ARCHIVE_TITLE',
-    cn=None,
+    cn=Button(
+        file='./assets/cn/tactical_archive/vision/ARCHIVE_TITLE.png',
+        area=(545, 90, 736, 121),
+        search=(525, 70, 756, 141),
+        color=(118, 140, 191),
+        button=(545, 90, 736, 121),
+    ),
     global_cn=Button(
         file='./assets/global_cn/tactical_archive/vision/ARCHIVE_TITLE.png',
         area=(545, 90, 736, 121),
@@ -701,7 +731,13 @@ TURN_9 = ButtonWrapper(
 )
 TURN_LABEL = ButtonWrapper(
     name='TURN_LABEL',
-    cn=None,
+    cn=Button(
+        file='./assets/cn/tactical_archive/vision/TURN_LABEL.png',
+        area=(1116, 78, 1189, 97),
+        search=(1096, 58, 1209, 117),
+        color=(74, 74, 73),
+        button=(1116, 78, 1189, 97),
+    ),
     global_cn=Button(
         file='./assets/global_cn/tactical_archive/vision/TURN_LABEL.png',
         area=(1116, 78, 1189, 97),

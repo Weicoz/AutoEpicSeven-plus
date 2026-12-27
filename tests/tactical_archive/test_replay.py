@@ -337,7 +337,7 @@ class ChapterOneTests(unittest.TestCase):
 
         from dev_tools.tactical_archive import play
 
-        device = Mock()
+        device = Mock(family='OVERSEA')
         device.wait.return_value = lineup()
         device.tap.return_value = True
         device.screen.return_value = control(1, hud.ACTOR_EDA, hud.BAR_EDA)
@@ -392,6 +392,7 @@ class ChapterOneTests(unittest.TestCase):
 
         cn = next(p for p in info.periods if p.event_id == EVENT_ID and p.server_family == 'CN')
         device.family = 'CN'
+        device.cn_trial = False
         device.source = play.time.monotonic()
         device.reset_mock()
         with patch.object(play, 'aware_time', return_value=cn.start):
@@ -399,6 +400,9 @@ class ChapterOneTests(unittest.TestCase):
                 play.Device.tap(device, 'enter', (640, 655))
             device.shell.assert_not_called()
             self.assertTrue(play.Device.tap(device, 'archive_card', (431, 202)))
+            device.cn_trial = True
+            device.source = play.time.monotonic()
+            self.assertTrue(play.Device.tap(device, 'enter', (640, 655)))
         device.reset_mock()
         with patch.object(play, 'aware_time', return_value=cn.end):
             with self.assertRaises(PermissionError):
@@ -604,14 +608,15 @@ class ChapterOneTests(unittest.TestCase):
         from dev_tools.tactical_archive import play
         from tasks.tactical_archive.engine import EVENT_ID
 
-        for args in (['--guide', 'special-1'], ['--auto', 'forbidden-2'],
+        for args in (['--cn-guide', 'special-1'], ['--cn-guide', 'forbidden-3'],
+                     ['--guide', 'special-1'], ['--auto', 'forbidden-2'],
                      ['--auto', '1-3', '--through', 'special-1']):
             with (patch.object(sys, 'argv', ['play', '--serial', 'offline', '--lock-cli', 'offline', *args]),
                   patch.object(play, 'Device') as device, redirect_stderr(io.StringIO()) as message,
                   self.assertRaises(SystemExit) as error):
                 play.main()
             self.assertEqual(error.exception.code, 2)
-            self.assertIn('自行编队', message.getvalue())
+            self.assertIn('--cn-guide' if args[0] == '--cn-guide' else '自行编队', message.getvalue())
             device.assert_not_called()
 
         preset = play.plans(1, tier='special')[0]
@@ -645,6 +650,16 @@ class ChapterOneTests(unittest.TestCase):
         strict = plans(2, tier=2)[0]
         with self.assertRaises(OffAxis):
             strict.arrange(strict.order, 1, 'aran', 'base')
+        with self.assertRaises(OffAxis):
+            strict.arrange(strict.order, 1, 'psyche', 'transcendent')
+        pulled = strict.arrange(strict.order, 2, 'aran', 'base')
+        pulled = strict.arrange(pulled, 3, 'psyche', 'transcendent')
+        self.assertEqual(pulled, ('opening', 'ascend', 'rescue', 'finish', 'festival', 'tear'))
+        deployed = frame()
+        deployed[258:273, 365:388] = trial.party.TRIAL_SP.data_buttons['cn'].image
+        self.assertTrue(trial._deployed(deployed, 1))
+        self.assertFalse(trial._deployed(deployed, 0))
+        self.assertFalse(trial._deployed(deployed, 3))
         image = frame(trial.party.TRIAL_EDA)
         self.assertTrue(trial._portrait(image, 3, '庆典艾妲'))
         self.assertFalse(trial._portrait(image, 0, '庆典艾妲'))
@@ -721,6 +736,10 @@ class ChapterTwoTests(unittest.TestCase):
         with self.assertRaises(OffAxis):
             plan.arrange(plan.order, 0, 'schuri', 'base')
         self.assertIn('目标待核', plan.describe('protect'))
+        for actor in ('ainos', 'schuri'):
+            self.assertIsNone(plan.basic_skill(plan.order, 3, actor))
+            self.assertEqual(plan.basic_skill(plan.order, 4, actor), 3)
+        self.assertIsNone(plan.basic_skill(plan.order, 4, 'psyche'))
         with self.assertRaises(ValueError):
             rotations(plan.name)
 

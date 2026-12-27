@@ -18,12 +18,15 @@ names:
 steps:
   festival: {actor: eda, skill: 3, target: null, soulburn: null, caption: 我来试一试, intent: 群攻后等待结局已定自动施放, turn: 5, turn_ms: 30500, at_ms: 32400}
   sweep: {actor: schniel, skill: 3, target: null, soulburn: null, caption: 慢走不送, intent: 接续群攻压低敌方血量, turn: 6, at_ms: 49000}
-  strike: {actor: psyche, skill: 1, target: enemy_front, soulburn: null, caption: 破灭之光, intent: 用基础形态普攻敌方白衣前排, turn: 7, at_ms: 59500}
-  smite: {actor: corvus, skill: 3, target: enemy_front, soulburn: null, caption: 魔神降临, intent: 用第三技能击倒白衣前排, turn: 8, at_ms: 65000}
+  strike: {actor: psyche, skill: 1, target: enemy_front, alternatives: [rhianna], soulburn: null, caption: 破灭之光, intent: 用基础形态普攻敌方白衣前排, turn: 7, at_ms: 59500}
+  smite: {actor: corvus, skill: 3, target: enemy_front, alternatives: [rhianna], soulburn: null, caption: 魔神降临, intent: 用第三技能击倒白衣前排, turn: 8, at_ms: 65000}
   weaken: {actor: eda, skill: 1, target: rhianna, soulburn: null, caption: 好害羞, intent: 普攻仅剩的里安娜路西艾拉, turn: 10, at_ms: 79000}
   finish: {actor: psyche, skill: 1, target: rhianna, soulburn: null, caption: 破灭之光, intent: 保持基础形态普攻收尾，不变身, turn: 11, at_ms: 84500}
 orders:
   luoye: [festival, sweep, strike, smite, weaken, finish]
+# 两个群攻和两次前排攻击各自可能乱速，前排倒下后转向里安娜路西艾拉。
+exchange: [[festival], [sweep], [strike], [smite]]
+after: {strike: sweep, smite: festival}
 video:
   id: BV1MzCJz8EVH
   size: [960, 676]

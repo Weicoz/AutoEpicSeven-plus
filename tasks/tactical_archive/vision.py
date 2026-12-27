@@ -17,6 +17,7 @@ from tasks.dungeon.assets.assets_dungeon_state import (
     AUTO_COMBAT_SKILL_CLOSED,
     AUTO_COMBAT_SKILL_OPENED,
 )
+from tasks.tactical_archive.assets import assets_tactical_archive_party as party
 from tasks.tactical_archive.assets import assets_tactical_archive_vision as hud
 from tasks.tactical_archive.engine import STAGE as _STAGE
 
@@ -119,9 +120,11 @@ def _match(region, template):
 def _score(image, asset, pad=3):
     button = _button(asset)
     x, y, u, v = button.area
-    return _match(
-        image[max(0, y - pad) : v + pad, max(0, x - pad) : u + pad], button.image
-    )[0]
+    region = image[max(0, y - pad) : v + pad, max(0, x - pad) : u + pad]
+    score = _match(region, button.image)[0]
+    if score < 0.94 and asset in (hud.TURN_LABEL, hud.ARCHIVE_RETURN, party.ARCHIVE_PARTY_TITLE, party.TRIAL_EDA_NAME):
+        return max(score, _match(region, asset.data_buttons["cn"].image)[0])
+    return score
 
 
 def _field(image, asset, count):
@@ -157,8 +160,7 @@ def _normalize(image):
     )
 
 
-def _chapter_digit(image):
-    button = _button(hud.ARCHIVE_TITLE)
+def _chapter_digit(image, button):
     # Do not let the shared prefix or final glyph outvote a different
     # chapter number. The leading rank also has to match independently.
     # The blue ribbon sweeps across the title. Test the three distinct
@@ -175,10 +177,15 @@ def _chapter_digit(image):
 
 
 def _matchup(image):
+    button = _button(hud.ARCHIVE_TITLE)
     title = _score(image, hud.ARCHIVE_TITLE)
+    if title < 0.73:
+        button = hud.ARCHIVE_TITLE.data_buttons["cn"]
+        x, y, u, v = button.area
+        title = _match(image[y - 3:v + 3, x - 3:u + 3], button.image)[0]
     # Require the full title, the rank and chapter digits, and all eight
     # portraits independently despite the animated glow.
-    if title < 0.73 or _chapter_digit(image) < 0.66:
+    if title < 0.73 or _chapter_digit(image, button) < 0.66:
         return {"title": title}
     return {
         "title": title,
@@ -766,8 +773,13 @@ def _actor(image):
     for name, asset in _ACTORS.items():
         button = _button(asset)
         x, y, u, v = button.area
-        score, (dx, _) = _match(image[y - 4 : v + 4, x - 64 : u + 25], button.image)
+        region = image[y - 4 : v + 4, x - 64 : u + 25]
+        score, (dx, _) = _match(region, button.image)
         scores.append((score, name, dx - 64))
+        cn = asset.data_buttons.get("cn")
+        if cn is not None:
+            score, (dx, _) = _match(region, cn.image)
+            scores.append((score, name, dx - 64))
     stable = _score(image, hud.DORIS_NAME, 5)
     scores.append((stable, "doris", 0))
     return max(scores)

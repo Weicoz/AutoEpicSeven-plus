@@ -31,9 +31,12 @@ class Result:
 
 
 def _opponent(image, plan):
+    if plan.tier == 3 and plan.chapter == 1:
+        return min(vision._score(image, lead) for lead in (hud.LEAD_PSYCHE, hud.LEAD_CHARLOTTE)) > .78
     name = plan.names[plan.lineup['enemies'][0]]
     return (label(image, (690, 4, 870, 38), name)
-            or label(image, (688, 5, 700 + len(name) * 19, 35), name))
+            or label(image, (688, 5, 700 + len(name) * 19, 35), name)
+            or label(image, (682, 4, 710 + len(name) * 19, 32), name))
 
 
 def _turn(image):
@@ -54,7 +57,7 @@ def settlement(image, plan):
     advance = label(image, (1091, 638, 1210, 679), '下一场战斗')
     # The final archive has only Return, even on defeat. Require the
     # no-objective line as well as the result banner for that layout.
-    if (not advance and not label(image, (1105, 645, 1195, 672), '重新进行')
+    if (not advance and not label(image, (1091, 638, 1210, 679), '重新进行')
             and (plan.turn_limit is not None
                  or not label(image, (566, 488, 713, 525), '该关卡无任务。', '该关卡无任务'))):
         return None
