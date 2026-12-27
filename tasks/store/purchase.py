@@ -13,6 +13,14 @@ PurchaseQuantityStrategy = Literal["once", "target", "max"]
 PurchaseAdjustAction = Literal["none", "min", "max", "plus", "minus"]
 
 
+def _valid_store_dialog_item(text: str) -> str | None:
+    if not 2 <= len(text) <= 32:
+        return None
+    if not any(char.isalnum() for char in text):
+        return None
+    return text
+
+
 def _store_dialog_item(device, *, single=False) -> str | None:
     """Return the verified Simplified Chinese purchase dialog item identity.
 
@@ -33,11 +41,11 @@ def _store_dialog_item(device, *, single=False) -> str | None:
         if read("StoreDialogTitle", (565, 132, 715, 180)) != "购买商品":
             return None
         item = read("StoreDialogItem", (637, 335, 850, 365))
-        return item or None
+        return _valid_store_dialog_item(item)
     if read("StoreDialogTitle", (565, 102, 715, 149)) != "购买商品":
         return None
     item = read("StoreDialogItem", (644, 300, 815, 329))
-    return item or None
+    return _valid_store_dialog_item(item)
 
 
 def _store_shelf_has_content(image) -> bool:

@@ -262,6 +262,29 @@ class PurchaseReplayTests(unittest.TestCase):
         # One pre-click fresh frame plus the bounded post-cancel wait.
         self.assertLessEqual(self.clock.now - started, 6)
 
+    def test_single_mobility40_rejects_punctuation_only_item_text(self):
+        from tasks.store.purchase import _store_dialog_item, dismiss_store_purchase
+
+        manifest = Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json'
+        config = self.store_config('global_cn')
+        dialog = fixture_image(manifest, '20261228-031723-550')
+
+        class FakeOcr:
+            def __init__(self, button, *args, **kwargs):
+                self.name = button.name
+
+            def ocr_single_line(self, image):
+                return '购买商品' if self.name == 'StoreDialogTitle' else item_text
+
+        for item_text in ('.', '-', ':', '...', '！？'):
+            with self.subTest(item=item_text), patch(
+                'tasks.store.purchase.OcrWhiteLetterOnComplexBackground', FakeOcr
+            ):
+                probe = SimpleNamespace(config=config, image=dialog, click=Mock(), screenshot=Mock())
+                self.assertIsNone(_store_dialog_item(probe, single=True))
+                self.assertFalse(dismiss_store_purchase(probe))
+                probe.click.assert_not_called()
+
     def test_timeout_cancels_single_mobility40_dialog_without_second_confirm(self):
         from tasks.base.assets.assets_base_popup import POPUP_CANCEL
         from tasks.store.assets.assets_store_actions import BUY_CONFIRM_SINGLE
