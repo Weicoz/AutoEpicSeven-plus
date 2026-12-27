@@ -38,6 +38,65 @@ def shelf(*, available=False):
     return scene('FREE_STORE_CHECK', *(['DAILY_FREE_ITEM'] if available else []))
 
 
+class StoreDeviceDouble:
+    """Fake device boundary: frames, screenshots, clicks, and runtime state."""
+
+    def __init__(
+        self,
+        config,
+        image,
+        clock,
+        *,
+        on_click=None,
+        app_is_running=None,
+        screenshot_error=None,
+    ):
+        self.config = config
+        self.image = image
+        self.clock = clock
+        self.on_click = on_click
+        self._app_is_running = app_is_running
+        self.screenshot_error = screenshot_error
+        self.clicks = []
+        self.screenshots = 0
+
+    def app_is_running(self):
+        value = self._app_is_running
+        if isinstance(value, BaseException):
+            raise value
+        if callable(value):
+            return value()
+        return True if value is None else bool(value)
+
+    def screenshot(self):
+        self.screenshots += 1
+        if self.screenshot_error is not None:
+            raise self.screenshot_error
+        self.clock.advance(1)
+        return self.image
+
+    def click(self, button):
+        self.clicks.append(button)
+        if self.on_click is not None:
+            self.on_click(self, button)
+
+    def sleep(self, seconds):
+        self.clock.advance(seconds)
+
+    def swipe(self, *args, **kwargs):
+        return None
+
+    def stuck_record_add(self, button):
+        return None
+
+    def stuck_record_clear(self):
+        return None
+
+
+def click_identity(button):
+    return getattr(button, 'name', None) or getattr(button, 'file', None) or str(button)
+
+
 class PurchaseReplayTests(unittest.TestCase):
     def store_config(self, lang):
         from tests.support.resources import ResourceConfig
@@ -65,6 +124,19 @@ class PurchaseReplayTests(unittest.TestCase):
         self.assertEqual(coordinator.server, server.server)
         self.assertEqual(coordinator.language, 'cn')
         self.assertEqual(set(config.cross_get(RESOURCE_STATE_PATH)['servers']), {server.server})
+
+    def store_run_config(self):
+        config = self.store_config('global_cn')
+        for name, value in {
+            'StoreDaily_BuyDailyFreeItem': False,
+            'StoreDaily_BuyFriendshipMobility40': True,
+            'StoreDaily_BuyFriendshipArenaFlag': False,
+            'StoreWeekly_BuyFriendshipArtifactEnhancementStone': 0,
+            'StoreWeekly_BuyFriendshipGiftSelectionChest': 0,
+        }.items():
+            setattr(config, name, value)
+        config.task_delay = Mock(wraps=config.task_delay)
+        return config
 
     def test_dashboard_after_store_timeout_cancels_only_the_visible_dialog(self):
         from tasks.base.assets.assets_base_popup import POPUP_CANCEL
@@ -285,62 +357,159 @@ class PurchaseReplayTests(unittest.TestCase):
                 self.assertFalse(dismiss_store_purchase(probe))
                 probe.click.assert_not_called()
 
-    def test_timeout_cancels_single_mobility40_dialog_without_second_confirm(self):
+    def test_dismiss_store_purchase_accepts_verified_main_page_after_cancel(self):
+        from tasks.base.assets.assets_base_main_page import POPUP_OVERLAY, WHITE_STAR
+        from tasks.base.assets.assets_base_popup import POPUP_CANCEL
+        from tasks.store.purchase import dismiss_store_purchase
+
+        store_manifest = Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json'
+        historical_manifest = Path(__file__).resolve().parents[1] / 'fixtures/historical/manifest.json'
+        config = self.store_config('global_cn')
+        dialog = fixture_image(store_manifest, '20261228-031723-550')
+        main = fixture_image(historical_manifest, '20261017-004551-316')
+        probe = SimpleNamespace(config=config, image=dialog, click=Mock(), screenshot=Mock())
+
+        def main_without_overlay():
+            return (
+                WHITE_STAR.match_template_luma(probe.image)
+                and POPUP_OVERLAY.match_color(probe.image, threshold=30)
+            )
+
+        self.assertTrue(
+            WHITE_STAR.match_template_luma(main)
+            and POPUP_OVERLAY.match_color(main, threshold=30)
+        )
+        probe.screenshot.side_effect = lambda: setattr(
+            probe, 'image', main if probe.click.called else dialog
+        )
+        self.assertTrue(dismiss_store_purchase(probe, other_page=main_without_overlay))
+        probe.click.assert_called_once()
+        self.assertEqual(probe.click.call_args.args[0].file, POPUP_CANCEL.buttons[0].file)
+        self.assertIs(probe.image, main)
+
+    def test_store_run_timeout_cleans_single_mobility40_dialog_once(self):
         from tasks.base.assets.assets_base_popup import POPUP_CANCEL
         from tasks.store.assets.assets_store_actions import BUY_CONFIRM_SINGLE
         from tasks.store.assets.assets_store_items import MOBILITY_40
         from tasks.store.current import CurrentStore
 
-        manifest = Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json'
-        config = self.store_config('global_cn')
-        dialog = fixture_image(manifest, '20261228-031723-550')
-        shelf = fixture_image(manifest, '20261214-165440-270')
-        r = self.replay([scene()])
-        task = r.task
-        task.config = config
-        task._click_purchase_target = CurrentStore._click_purchase_target.__get__(task)
-        task._match_purchaseable_item = lambda asset: task.device.image is shelf
-        task._is_on_any_store_page = lambda: task.device.image is shelf
-        task.ui_additional = Mock(return_value=False)
-        task._log_purchase_debug = Mock()
-        task.appear = CurrentStore.appear.__get__(task)
-        task.match_template_color = CurrentStore.match_template_color.__get__(task)
-        task.match_template_luma = CurrentStore.match_template_luma.__get__(task)
-        task.device.config = config
-        task.device.image = shelf
-        clicks = []
+        store_manifest = Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json'
+        historical_manifest = Path(__file__).resolve().parents[1] / 'fixtures/historical/manifest.json'
+        config = self.store_run_config()
+        shelf = fixture_image(historical_manifest, 'store-daily-free-claimed-20261014')
+        dialog = fixture_image(store_manifest, '20261228-031723-550')
+        after_cancel = fixture_image(store_manifest, '20261214-165440-270')
 
-        def click(button):
-            clicks.append(button)
-            name = getattr(button, 'name', None)
-            if name == MOBILITY_40.name:
-                task.device.image = dialog
+        def on_click(device, button):
+            if getattr(button, 'name', None) == MOBILITY_40.name:
+                device.image = dialog
             elif getattr(button, 'file', None) == POPUP_CANCEL.buttons[0].file:
-                task.device.image = shelf
+                device.image = after_cancel
 
-        def screenshot():
-            self.clock.advance(1)
-
-        task.device.click = click
-        task.device.screenshot = screenshot
-        item = ItemPurchasePlan(
-            'free_mobility_40', MOBILITY_40, desired_quantity=1,
-            quantity_strategy='once', direct_click=True,
+        device = StoreDeviceDouble(config, shelf, self.clock, on_click=on_click)
+        task = CurrentStore(config, device=device)
+        self.assertFalse(task.run())
+        self.assertEqual(
+            [click_identity(button) for button in device.clicks],
+            [
+                MOBILITY_40.name,
+                BUY_CONFIRM_SINGLE.name,
+                POPUP_CANCEL.buttons[0].file,
+            ],
         )
-        result = task._purchase_item(item)
-        self.assertEqual((result.success, result.quantity), (False, 0))
-        confirm_clicks = [
-            button for button in clicks
-            if getattr(button, 'name', None) == BUY_CONFIRM_SINGLE.name
-            or getattr(button, 'file', None) == BUY_CONFIRM_SINGLE.buttons[0].file
-        ]
-        self.assertEqual(len(confirm_clicks), 1, [getattr(b, 'name', getattr(b, 'file', b)) for b in clicks])
-        cancel_clicks = [
-            button for button in clicks
-            if getattr(button, 'file', None) == POPUP_CANCEL.buttons[0].file
-        ]
-        self.assertEqual(len(cancel_clicks), 1, [getattr(b, 'name', getattr(b, 'file', b)) for b in clicks])
-        self.assertIs(task.device.image, shelf)
+        self.assertIs(device.image, after_cancel)
+        self.assertTrue(task._purchase_exit_cleanup_done)
+        self.assertTrue(task._purchase_exit_cleanup_ok)
+        config.task_delay.assert_called_once_with(success=False)
+
+    def test_store_run_cleanup_failure_does_not_navigate_across_pages(self):
+        from tasks.base.assets.assets_base_popup import POPUP_CANCEL
+        from tasks.store.assets.assets_store_actions import BUY_CONFIRM_SINGLE
+        from tasks.store.assets.assets_store_items import MOBILITY_40
+        from tasks.store.current import CurrentStore
+
+        store_manifest = Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json'
+        historical_manifest = Path(__file__).resolve().parents[1] / 'fixtures/historical/manifest.json'
+        config = self.store_run_config()
+        shelf = fixture_image(historical_manifest, 'store-daily-free-claimed-20261014')
+        dialog = fixture_image(store_manifest, '20261228-031723-550')
+
+        def on_click(device, button):
+            if getattr(button, 'name', None) == MOBILITY_40.name:
+                device.image = dialog
+
+        device = StoreDeviceDouble(config, shelf, self.clock, on_click=on_click)
+        task = CurrentStore(config, device=device)
+        self.assertFalse(task.run())
+        self.assertEqual(
+            [click_identity(button) for button in device.clicks],
+            [
+                MOBILITY_40.name,
+                BUY_CONFIRM_SINGLE.name,
+                POPUP_CANCEL.buttons[0].file,
+            ],
+        )
+        self.assertIs(device.image, dialog)
+        self.assertTrue(task._purchase_exit_cleanup_done)
+        self.assertFalse(task._purchase_exit_cleanup_ok)
+        config.task_delay.assert_called_once_with(success=False)
+        self.assertLess(device.screenshots, 30)
+
+    def test_store_run_terminal_errors_never_cleanup(self):
+        from module.config.config import TaskEnd
+        from module.exception import (
+            EmulatorNotRunningError,
+            GameNotRunningError,
+            GameTooManyClickError,
+            RequestHumanTakeover,
+        )
+        from tasks.store.current import CurrentStore
+
+        store_manifest = Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json'
+        dialog = fixture_image(store_manifest, '20261228-031723-550')
+        for error_type in (
+            TaskEnd,
+            RequestHumanTakeover,
+            GameTooManyClickError,
+            GameNotRunningError,
+            EmulatorNotRunningError,
+        ):
+            with self.subTest(error=error_type.__name__):
+                config = self.store_run_config()
+                error = error_type('stop store')
+                device = StoreDeviceDouble(config, dialog, self.clock, app_is_running=error)
+                task = CurrentStore(config, device=device)
+                with self.assertRaises(error_type) as caught:
+                    task.run()
+                self.assertIs(caught.exception, error)
+                self.assertEqual(device.screenshots, 0)
+                self.assertEqual(device.clicks, [])
+                self.assertFalse(task._purchase_exit_cleanup_done)
+                config.task_delay.assert_not_called()
+
+    def test_store_run_session_interrupted_checks_running_app_before_cleanup(self):
+        from module.exception import SessionInterrupted
+        from tasks.store.current import CurrentStore
+
+        config = self.store_run_config()
+        running = iter((True, False))
+        error = SessionInterrupted('lost session')
+        device = StoreDeviceDouble(
+            config,
+            None,
+            self.clock,
+            app_is_running=lambda: next(running),
+            screenshot_error=error,
+        )
+        task = CurrentStore(config, device=device)
+        with self.assertRaises(SessionInterrupted) as caught:
+            task.run()
+        self.assertIs(caught.exception, error)
+        self.assertTrue(caught.exception.retry_task)
+        self.assertEqual(device.screenshots, 1)
+        self.assertEqual(device.clicks, [])
+        self.assertFalse(task._purchase_exit_cleanup_done)
+        config.task_delay.assert_not_called()
 
     def _check_dashboard_route(self, config, full, frames, *, trusted=False):
         """Observe entry separately from the first navigation frame and its actual click request."""

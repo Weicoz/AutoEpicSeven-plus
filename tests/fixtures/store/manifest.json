@@ -168,8 +168,14 @@
         ]
       ],
       "used_by": [
+        "tests.store.test_purchase.PurchaseReplayTests.test_dismiss_store_purchase_accepts_verified_main_page_after_cancel",
+        "tests.store.test_purchase.PurchaseReplayTests.test_single_mobility40_cancel_is_bounded_without_safe_frame",
         "tests.store.test_purchase.PurchaseReplayTests.test_single_mobility40_dialog_cancels_without_item_whitelist",
-        "tests.store.test_purchase.PurchaseReplayTests.test_single_mobility40_dialog_rejects_wrong_title_or_changed_item"
+        "tests.store.test_purchase.PurchaseReplayTests.test_single_mobility40_dialog_rejects_wrong_title_or_changed_item",
+        "tests.store.test_purchase.PurchaseReplayTests.test_single_mobility40_rejects_punctuation_only_item_text",
+        "tests.store.test_purchase.PurchaseReplayTests.test_store_run_cleanup_failure_does_not_navigate_across_pages",
+        "tests.store.test_purchase.PurchaseReplayTests.test_store_run_terminal_errors_never_cleanup",
+        "tests.store.test_purchase.PurchaseReplayTests.test_store_run_timeout_cleans_single_mobility40_dialog_once"
       ]
     }
   }
