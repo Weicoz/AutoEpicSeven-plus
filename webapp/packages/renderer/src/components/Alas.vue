@@ -4,7 +4,7 @@
     class="alas"
     :src="webuiUrl"
     @load="onFrameLoad"
-    @error="clearProgress"
+    @error="clearProgress(); $emit('failed')"
   ></iframe>
 </template>
 
@@ -15,7 +15,8 @@ import {useAppStoreWithOut} from '/@/store/modules/app';
 
 export default defineComponent({
   name: 'AlasPage',
-  setup() {
+  emits: ['page-ready', 'login-required', 'failed'],
+  setup(_, {emit}) {
     const appStore = useAppStoreWithOut();
     const webuiUrl = computed(() => appStore.webuiUrl);
     const webuiFrame = ref<HTMLIFrameElement | null>(null);
@@ -58,7 +59,7 @@ export default defineComponent({
       if (!message) return;
       if (message.type === 'progress') {
         window.__electron_preload__runtimeSetProgress(message.progress);
-      } else {
+      } else if (message.type === 'notification') {
         window
           .__electron_preload__runtimeNotify(message.notification)
           .then(sent => {
@@ -73,6 +74,8 @@ export default defineComponent({
             sendHandshake();
             console.warn('Cannot forward desktop notification', error);
           });
+      } else {
+        emit(message.type);
       }
     }
 

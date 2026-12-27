@@ -4,6 +4,7 @@ export const ALAS_CONFIG = 'alas-config';
 export const WINDOW_READY = 'window-ready';
 export const INSTALLER_READY = 'installer-ready';
 export const ALAS_READY = 'alas-backend-listening';
+export const ALAS_FAILED = 'alas-launch-failed';
 export const ELECTRON_THEME = 'electron-theme';
 
 export const PAGE_ERROR = 'page-error';

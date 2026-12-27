@@ -1611,6 +1611,8 @@ def app():
         gui = AlasGUI()
         local.gui = gui
         gui.run()
+        if State.electron:
+            run_js("window.parent.postMessage({source: 'aes-runtime', type: 'page-ready'}, '*')")
 
     app = asgi_app(
         applications=[index],

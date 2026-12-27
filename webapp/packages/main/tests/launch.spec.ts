@@ -1,6 +1,6 @@
 import {EventEmitter} from 'node:events';
 import {beforeEach, expect, test, vi} from 'vitest';
-import {ALAS_READY} from '@common/constant/eventNames';
+import {ALAS_FAILED, ALAS_READY, INSTALLER_READY} from '@common/constant/eventNames';
 
 const processes: Shell[] = [];
 class Shell extends EventEmitter {
@@ -135,11 +135,43 @@ for (const route of ['button', 'tray', 'system']) {
   });
 }
 
+for (const result of ['Up to date: abc', 'Updated abc -> def']) {
+  test(result + ' waits for a clean exit before starting the service', () => {
+    const service = launch();
+    const installer = processes[0];
+    installer.emit('message', result);
+    installer.emit('message', 'Process: [ 100% ]');
+    expect(send).not.toHaveBeenCalledWith(INSTALLER_READY);
+    expect(processes).toHaveLength(1);
+    installer.finish(null, 0, null);
+    expect(send).toHaveBeenLastCalledWith(INSTALLER_READY);
+    send.mockClear();
+    service.start();
+    expect(send).toHaveBeenCalledWith(INSTALLER_READY);
+    expect(processes).toHaveLength(2);
+    expect(send).not.toHaveBeenCalledWith(ALAS_READY);
+    processes[1].emit('stderr', running);
+    expect(send).toHaveBeenLastCalledWith(ALAS_READY);
+  });
+}
+
+for (const error of ['error', 'pythonError']) {
+  test(error + ' stops installation even if the supervisor later closes normally', () => {
+    launch();
+    processes[0].emit(error, new Error('installer failed'));
+    processes[0].finish(null, 0, null);
+    expect(send).toHaveBeenCalledWith(ALAS_FAILED, expect.stringContaining('更新失败'));
+    expect(processes).toHaveLength(1);
+  });
+}
+
 test('An unsuccessful installer cannot start the backend, even after a progress log', () => {
   const service = launch();
   processes[0].emit('message', 'Process: [ 100% ]');
   processes[0].finish(new Error('failed'), 1, null);
   service.start();
+  expect(send).toHaveBeenLastCalledWith(ALAS_FAILED, expect.stringContaining('更新失败'));
+  expect(send).not.toHaveBeenCalledWith(INSTALLER_READY);
   expect(processes).toHaveLength(1);
   expect(send).not.toHaveBeenCalledWith(ALAS_READY);
 });
@@ -168,6 +200,8 @@ for (const reason of ['bind on address', 'early exit']) {
     else backend.emit('stderr', 'ERROR: [Errno 10048] error while attempting to bind on address');
     backend.emit('stderr', running);
     service.start();
+    expect(send).toHaveBeenLastCalledWith(ALAS_FAILED,
+      expect.stringContaining(reason === 'early exit' ? '已退出' : '端口被占用'));
     expect(send).not.toHaveBeenCalledWith(ALAS_READY);
     expect(processes).toHaveLength(2);
   });
