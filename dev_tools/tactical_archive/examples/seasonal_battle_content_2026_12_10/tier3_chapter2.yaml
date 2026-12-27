@@ -25,7 +25,9 @@ steps:
 orders:
   luoye: [ascend, snipe, cube, protect, finish]
 # 国服实机：保护后艾诺斯和修里可能先于赛姬行动。
-basics: {before: finish, cooling: [cube, snipe], target: diene}
+exchange: [[ascend], [snipe], [cube]]
+after: {snipe: ascend, cube: ascend}
+basics: {before: finish, cooling: [cube, snipe], target: diene, alternatives: [laia]}
 video:
   id: BV1MzCJz8EVH
   size: [960, 676]

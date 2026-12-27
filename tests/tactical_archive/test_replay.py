@@ -409,6 +409,23 @@ class ChapterOneTests(unittest.TestCase):
                 play.Device.tap(device, 'archive_card', (431, 202))
             device.shell.assert_not_called()
 
+    def test_archive_read_timeout_rechecks_authorization(self):
+        from dev_tools.tactical_archive import play
+
+        device = Mock(expiry=0, serial='offline')
+        device.check.side_effect = [play.AdbTimeout(), PermissionError('lost focus')]
+        with patch.object(play, 'raw_screenshot') as capture:
+            with self.assertRaisesRegex(PermissionError, 'lost focus'):
+                play.Device.screen(device)
+            capture.assert_not_called()
+            device.check.side_effect = [play.AdbTimeout(), None]
+            capture.return_value = victory()
+            self.assertIs(play.Device.screen(device), capture.return_value)
+            device.check.side_effect = play.AdbTimeout()
+            with self.assertRaises(play.AdbTimeout):
+                play.Device.screen(device)
+            capture.assert_called_once()
+
     def test_cn_archive_lock_stops_before_chapter(self):
         from dev_tools.tactical_archive import archive_entry, play
         from tasks.tactical_archive.assets import assets_tactical_archive_entry as entry
@@ -635,6 +652,74 @@ class ChapterOneTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 resolve(data | invalid)
 
+    def test_archive_delayed_transformation_and_missing_iseria(self):
+        from dev_tools.tactical_archive import rotation
+        from dev_tools.tactical_archive.plan import OffAxis, plans
+
+        job = plans(1, tier=1)[0]
+        order = job.order
+        with self.assertRaises(OffAxis):
+            job.arrange(order, 0, 'angelica', 'base')
+        for n, actor in enumerate(('politis', 'angelica', 'ludwig', 'psyche', 'politis', 'angelica', 'psyche', 'ludwig')):
+            order = job.arrange(order, n, actor, 'base')
+        self.assertEqual(order, ('dance', 'salvation', 'white_night', 'light', 'gesture', 'weaken',
+                                 'ascend', 'moonlight', 'finish'))
+        self.assertIsNone(job.basic_skill(order, 7, 'politis'))
+        self.assertEqual(job.basic_skill(order, 8, 'politis'), 3)
+        self.assertIsNone(job.basic_skill(order, 8, 'psyche'))
+        image = frame()
+        place(image, hud.BADGE_1, (934, 344))
+        self.assertEqual(rotation._target(image, job, job.steps['weaken']), (947, 355))
+        place(image, hud.BADGE_2, (1064, 251))
+        self.assertEqual(rotation._target(image, job, job.steps['weaken']), (1077, 262))
+    def test_transformed_icons_require_both_skills(self):
+        from dev_tools.tactical_archive import rotation
+
+        image = frame()
+        bar = vision._button(hud.BAR_TRANSCENDENT)
+        x, y, _, _ = bar.area
+        for i in (0, 100):
+            image[y + 12:y + 69, x + i + 12:x + i + 69] = bar.image[12:69, i + 12:i + 69]
+            self.assertEqual(rotation._transcendent(image), i == 100)
+
+    def test_disabled_burn_rejects_bright_prompt(self):
+        from dev_tools.tactical_archive import rotation
+
+        image = frame()
+        button = hud.BURN_DISABLED.data_buttons['cn']
+        x, y, u, v = button.area
+        image[y:v, x:u] = button.image
+        self.assertTrue(rotation._burn_disabled(image))
+        image[y:v, x:u] = np.clip(button.image.astype(float) * 2, 0, 255)
+        self.assertFalse(rotation._burn_disabled(image))
+
+    def test_aran_burn_requires_both_indicators(self):
+        from dev_tools.tactical_archive import rotation
+
+        image = frame()
+        for asset in (hud.ARAN_BURNING, hud.BURN_CANCEL):
+            button = asset.data_buttons['cn']
+            x, y, u, v = button.area
+            image[y:v, x:u] = button.image
+            self.assertEqual(rotation._burn_ready(image, 'aran', 1), asset is hud.BURN_CANCEL)
+        image[:, 960:] = 0
+        self.assertFalse(rotation._burn_ready(image, 'aran', 1))
+    def test_trial_retry_requires_all_four_portraits_in_order(self):
+        from dev_tools.tactical_archive import trial
+
+        image = frame()
+        faces = []
+        for slot, name in enumerate(('迪埃妮', '修尼尔', '亚澜', '庆典艾妲')):
+            place(image, trial.party.ARCHIVE_STARS, (137 + 86 * slot, 673))
+            face = vision._button(trial._FACES[name]).image
+            faces.append(face)
+            place(image, trial._FACES[name], (142 + 86 * slot, 631))
+        self.assertTrue(trial._same_team(image, faces))
+        self.assertFalse(trial._same_team(image, ()))
+        self.assertFalse(trial._same_team(image, faces[:2] + faces[2:][::-1]))
+        image[670:692, 390:460] = 0
+        self.assertFalse(trial._same_team(image, faces))
+
     def test_archive_trial_rotation(self):
         from dev_tools.tactical_archive import rotation, trial
         from dev_tools.tactical_archive.plan import OffAxis, plans
@@ -647,6 +732,12 @@ class ChapterOneTests(unittest.TestCase):
                                  'ascend', 'farewell_again', 'finish'))
         self.assertIsNone(job.basic_skill(order, 7, 'diene'))
         self.assertEqual(job.basic_skill(order, 8, 'diene'), 2)
+        rear = frame()
+        place(rear, hud.BADGE_1, (66, 235))
+        self.assertEqual(rotation._target(rear, job, job.steps['ascend']), (136, 370))
+        shifted = frame()
+        place(shifted, hud.BADGE_1, (66, 168))
+        self.assertIsNone(rotation._target(shifted, job, job.steps['ascend']))
         strict = plans(2, tier=2)[0]
         with self.assertRaises(OffAxis):
             strict.arrange(strict.order, 1, 'aran', 'base')
@@ -660,6 +751,9 @@ class ChapterOneTests(unittest.TestCase):
         self.assertTrue(trial._deployed(deployed, 1))
         self.assertFalse(trial._deployed(deployed, 0))
         self.assertFalse(trial._deployed(deployed, 3))
+        deployed[258:273, 365:388] = 0
+        deployed[241:253, 360:379] = vision._button(trial.party.TRIAL_SP).image[2:-2, 3:-3]
+        self.assertTrue(trial._deployed(deployed, 1))
         image = frame(trial.party.TRIAL_EDA)
         self.assertTrue(trial._portrait(image, 3, '庆典艾妲'))
         self.assertFalse(trial._portrait(image, 0, '庆典艾妲'))
@@ -667,6 +761,7 @@ class ChapterOneTests(unittest.TestCase):
         place(image, hud.BADGE_2, (772, 280))
         self.assertIsNone(rotation.target_point(image, strict, 'hwayoung'))
         self.assertEqual(rotation.target_point(image, strict, 'violet'), (785, 291))
+        self.assertEqual(rotation._target(image, strict, strict.steps['finish']), (785, 291))
         order = strict.order
         for n, actor in enumerate(('psyche', 'psyche', 'cartuja', 'eda')):
             order, index = rotation._next(strict, order, n, actor, 'base')

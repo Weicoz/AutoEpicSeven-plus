@@ -26,10 +26,18 @@ _FACES = {
 }
 
 
-def _portrait(image, slot, name):
+def _face(image, slot):
     x = 142 + slot * 86
-    face = vision._button(_FACES[name]).image
-    return vision._match(image[628:674, x - 3:x + 51], face)[0] > .9
+    return image[628:674, x - 3:x + 51]
+
+
+def _portrait(image, slot, name):
+    return vision._match(_face(image, slot), vision._button(_FACES[name]).image)[0] > .9
+
+
+def _same_team(image, verified):
+    return (members(image) == 4 and len(verified) == 4
+            and all(vision._match(_face(image, i), face)[0] > .94 for i, face in enumerate(verified)))
 
 
 def _support(image):
@@ -44,8 +52,10 @@ def _deployed(image, slot):
     # Owned copies show a level instead. The badge follows the hero's height.
     x, y = _POINTS[slot]
     region = image[y - 182:y - 76, x - 45:x + 45]
-    return any(vision._match(region, party.TRIAL_SP.data_buttons[lang].image)[0] > .82
-               for lang in ('global_cn', 'cn'))
+    # The translucent rim changes with the idle animation behind it.
+    glyph = vision._button(party.TRIAL_SP).image[2:-2, 3:-3]
+    return (vision._match(region, glyph)[0] > .85
+            or vision._match(region, party.TRIAL_SP.data_buttons['cn'].image)[0] > .82)
 
 
 def _selectable(image, slot):
@@ -117,7 +127,7 @@ def _place(device, slot, name):
                 f'未确认「{name}」支援标记')
 
 
-def prepare_trial(device, plan):
+def prepare_trial(device, plan, verified=()):
     """Start only the matching trial preview after confirming the optional slots."""
     if plan.tier not in _SLOTS:
         raise ValueError('特殊、禁忌档案请自行编队并指定策略')
@@ -132,7 +142,12 @@ def prepare_trial(device, plan):
         return (preview(image) and members(image) == 4
                 and all(_portrait(image, i, name) for i, name in supports.items()))
 
-    device.wait(preview, plan.title + ' 对阵与队伍', timeout=45)
+    image = device.wait(preview, plan.title + ' 对阵与队伍', timeout=45)
+    # Preview levels cannot distinguish owned heroes from trial copies. Reuse
+    # the four portraits only within this chapter's verified retry loop.
+    if verified and _same_team(image, verified):
+        device.click(lambda a: is_preview(a, plan) and _same_team(a, verified), 'archive_enter', (640, 655))
+        return verified
     if supports:
         before = device.click(lambda a: preview(a) and vision._score(a, party.ARCHIVE_TEAM) > .9,
                               'archive_party', (74, 656))
@@ -149,4 +164,5 @@ def prepare_trial(device, plan):
         device.click(lambda a: _support(a) and all(_deployed(a, i) and not _selectable(a, i)
                                                   for i in supports), 'archive_back', (38, 35))
         device.wait(ready, '未确认支援英雄站位')
-    device.click(ready, 'archive_enter', (640, 655))
+    image = device.click(ready, 'archive_enter', (640, 655))
+    return tuple(_face(image, i)[3:-3, 3:-3].copy() for i in range(4)) if supports else ()

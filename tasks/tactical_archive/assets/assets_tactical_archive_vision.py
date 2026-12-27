@@ -93,6 +93,18 @@ ACTOR_TAMARINNE = ButtonWrapper(
     ),
     global_en=None,
 )
+ARAN_BURNING = ButtonWrapper(
+    name='ARAN_BURNING',
+    cn=Button(
+        file='./assets/cn/tactical_archive/vision/ARAN_BURNING.png',
+        area=(973, 612, 1070, 718),
+        search=(953, 592, 1090, 720),
+        color=(200, 173, 151),
+        button=(973, 612, 1070, 718),
+    ),
+    global_cn=None,
+    global_en=None,
+)
 ARCHIVE_ALLIES = ButtonWrapper(
     name='ARCHIVE_ALLIES',
     cn=None,
@@ -299,7 +311,13 @@ BAR_TRANSCENDENT = ButtonWrapper(
 )
 BURN_CANCEL = ButtonWrapper(
     name='BURN_CANCEL',
-    cn=None,
+    cn=Button(
+        file='./assets/cn/tactical_archive/vision/BURN_CANCEL.png',
+        area=(611, 635, 773, 687),
+        search=(591, 615, 793, 707),
+        color=(89, 90, 93),
+        button=(611, 635, 773, 687),
+    ),
     global_cn=Button(
         file='./assets/global_cn/tactical_archive/vision/BURN_CANCEL.png',
         area=(611, 635, 773, 687),
@@ -307,6 +325,18 @@ BURN_CANCEL = ButtonWrapper(
         color=(136, 136, 137),
         button=(611, 635, 773, 687),
     ),
+    global_en=None,
+)
+BURN_DISABLED = ButtonWrapper(
+    name='BURN_DISABLED',
+    cn=Button(
+        file='./assets/cn/tactical_archive/vision/BURN_DISABLED.png',
+        area=(627, 624, 780, 686),
+        search=(607, 604, 800, 706),
+        color=(49, 63, 114),
+        button=(627, 624, 780, 686),
+    ),
+    global_cn=None,
     global_en=None,
 )
 BURN_PROMPT = ButtonWrapper(

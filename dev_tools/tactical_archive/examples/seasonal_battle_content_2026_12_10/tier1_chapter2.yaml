@@ -18,13 +18,15 @@ names:
 steps:
   ascend: {actor: psyche, skill: 3, target: psyche, soulburn: null, caption: 末日之时, intent: 开局反击后变身, turn: 3, at_ms: 25500}
   rescue: {actor: aran, skill: 3, target: corvus, soulburn: null, caption: 迅速打捞, intent: 选黑暗的科尔布思, turn: 5, at_ms: 47000}
-  strike: {actor: corvus, skill: 3, target: enemy_top, soulburn: null, caption: 魔神降临, intent: 攻击敌方上位黑发剑士, turn: 6, at_ms: 55500}
+  strike: {actor: corvus, skill: 3, target: enemy_top, alternatives: [notos], soulburn: null, caption: 魔神降临, intent: 攻击敌方上位黑发剑士, turn: 6, at_ms: 55500}
   cleave: {actor: axe, skill: 1, target: notos, soulburn: null, caption: 分离, intent: 普攻诺托斯, turn: 7, at_ms: 68500}
   light: {actor: psyche, form: transcendent, skill: 1, target: notos, soulburn: null, caption: 终焉之光, intent: 变身后普攻诺托斯, turn: 9, at_ms: 78000}
   stun: {actor: aran, skill: 1, target: notos, soulburn: true, caption: 别动！, intent: 开启烧魂后普攻诺托斯, turn: 10, burn_ms: 84633, at_ms: 86000}
   finish: {actor: axe, skill: 3, target: notos, soulburn: null, caption: 血气一击, intent: 三技能攻击诺托斯收尾, turn: 11, at_ms: 91000}
 orders:
   luoye: [ascend, rescue, strike, cleave, light, stun, finish]
+exchange: [[ascend, rescue], [strike], [cleave], [light]]
+after: {strike: rescue, cleave: rescue, light: strike}
 video:
   id: BV1MzCJz8EVH
   size: [960, 676]

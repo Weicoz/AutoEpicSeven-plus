@@ -21,7 +21,7 @@ steps:
   festival: {actor: eda, skill: 3, target: null, soulburn: null, caption: 我来试一试, intent: 群攻后等待和英行动及赛姬反击, turn: 5, at_ms: 49000}
   tear: {actor: cartuja, skill: 1, target: violet, alternatives: [hwayoung], soulburn: null, caption: 撕碎, intent: 普攻菲奥雷托，前排已退场则点和英, turn: 7, at_ms: 76000}
   rescue: {actor: aran, skill: 3, target: psyche, optional: true, soulburn: null, caption: 迅速打捞, intent: 拉变身后的赛姬；若已轮到她收尾则不必拉条, turn: 9, at_ms: 88500}
-  finish: {actor: psyche, form: transcendent, skill: 2, target: hwayoung, alternatives: [arowell], soulburn: true, caption: 光明激流, intent: 烧魂攻击和英，已退场则点雅洛薇, turn: 10, burn_ms: 95500, at_ms: 98000}
+  finish: {actor: psyche, form: transcendent, skill: 2, target: hwayoung, alternatives: [arowell, violet], soulburn: true, caption: 光明激流, intent: 烧魂攻击和英，已退场则点雅洛薇, turn: 10, burn_ms: 95500, at_ms: 98000}
 orders:
   luoye: [opening, ascend, festival, tear, rescue, finish]
 # 赫尔赛蒂乱速：赛姬必须先普攻再变身，亚澜不能在变身前拉条。

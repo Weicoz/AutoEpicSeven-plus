@@ -10,6 +10,7 @@ from pathlib import Path
 
 import cv2
 from adbutils import AdbClient, AdbDevice
+from adbutils.errors import AdbTimeout
 
 from module.config import server
 from module.game_info.catalog import aware_time, load_info
@@ -88,7 +89,6 @@ class Device:
         if (rc or state['status'] != 'busy' or state['device'] != self.serial
                 or state['lock']['agent'] != self.agent or state['remaining_sec'] < 30):
             raise PermissionError('No active device lease')
-        self.expiry = now + 3
         foreground = self.shell(f'pidof {self.package}; dumpsys window | grep mCurrentFocus')
         processes, _, window = foreground.partition('\n')
         pids = frozenset(processes.split())
@@ -96,17 +96,18 @@ class Device:
                 or f'{self.package}/{server.DICT_PACKAGE_TO_ACTIVITY[self.package]}' not in window):
             raise PermissionError('Game changed or lost focus')
         self.pids = pids
+        self.expiry = now + 3
 
     def screen(self):
         # A lost screenshot is replaceable. An input with a lost reply is not.
         for n in range(3):
-            if n or time.monotonic() >= self.expiry:
-                self.check()
-            self.source = time.monotonic()
             try:
+                if n or time.monotonic() >= self.expiry:
+                    self.check()
+                self.source = time.monotonic()
                 return raw_screenshot(self.serial, authorized=lambda s: s == self.serial
                                       and time.monotonic() < self.expiry + 1.5)
-            except TimeoutError:
+            except (TimeoutError, AdbTimeout):
                 if n == 2:
                     raise
 
@@ -322,6 +323,7 @@ def guided(device, job, attempts):
         return 2
     if first and device.family == 'OVERSEA':
         return 0 if play(device, attempts) else 1
+    verified = ()
     for attempt in range(1, attempts + 1):
         print(f'{job.title}：尝试 {attempt}/{attempts}', flush=True)
         if page == 'chapter_list':
@@ -329,7 +331,7 @@ def guided(device, job, attempts):
         if first:
             device.click(preview, 'enter', (640, 655))
         elif job.turn_limit:
-            prepare_trial(device, job)
+            verified = prepare_trial(device, job, verified)
         else:
             prepare(device, job)
         try:

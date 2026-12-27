@@ -18,8 +18,8 @@ names:
 steps:
   festival: {actor: eda, skill: 3, target: null, soulburn: null, caption: 我来试一试, intent: 群攻后等待维德瑞反击及艾妲追加技能, turn: 3, at_ms: 17000}
   ascend: {actor: psyche, skill: 3, target: psyche, soulburn: null, caption: 末日之时, intent: 满资源后变身, turn: 5, at_ms: 43000}
-  weaken: {actor: eda, skill: 1, target: purrgis, soulburn: null, caption: 好害羞, intent: 普攻前排大将法济斯, turn: 7, turn_ms: 59500, at_ms: 62000}
-  finish: {actor: charlotte, skill: 3, target: vildred, soulburn: true, caption: 拉马雷的意志, intent: 烧魂攻击仅剩的执行官维德瑞, turn: 9, burn_ms: 75000, at_ms: 76000}
+  weaken: {actor: eda, skill: 1, optional: true, target: purrgis, alternatives: [vildred], soulburn: null, caption: 好害羞, intent: 普攻大将法济斯或仅剩的维德瑞, turn: 7, turn_ms: 59500, at_ms: 62000}
+  finish: {actor: charlotte, skill: 3, target: vildred, soulburn: true, skip_burn: true, caption: 拉马雷的意志, intent: 不等烧魂，直接用三技能攻击执行官维德瑞, turn: 9, burn_ms: 75000, at_ms: 76000}
 orders:
   luoye: [festival, ascend, weaken, finish]
 video:

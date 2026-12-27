@@ -21,12 +21,15 @@ steps:
   salvation: {actor: angelica, skill: 3, target: null, soulburn: null, caption: 黑暗的救赎, intent: 强化队伍后等小泡芙行动, turn: 3, at_ms: 28000}
   light: {actor: psyche, skill: 1, target: null, soulburn: null, caption: 破灭之光, intent: 反击后在自己的回合普攻, turn: 5, at_ms: 44500}
   ascend: {actor: psyche, skill: 3, target: psyche, soulburn: null, caption: 末日之时, intent: 变身, turn: 6, at_ms: 56000}
-  gesture: {actor: politis, skill: 1, target: iseria, soulburn: null, caption: 优雅手势, intent: 普攻宝剑君主伊赛丽亚, turn: 8, at_ms: 73000}
-  moonlight: {actor: ludwig, skill: 1, target: iseria, soulburn: null, caption: 月光, intent: 继续集中攻击伊赛丽亚, turn: 9, at_ms: 84500}
-  weaken: {actor: angelica, skill: 1, target: iseria, soulburn: null, caption: 衰弱的强击, intent: 继续普攻伊赛丽亚, turn: 10, at_ms: 93000}
-  finish: {actor: psyche, form: transcendent, skill: 2, target: ruele, soulburn: true, caption: 光明激流, intent: 开启烧魂后点光之瑞儿收尾, turn: 14, burn_ms: 112400, at_ms: 113000}
+  gesture: {actor: politis, skill: 1, target: iseria, alternatives: [ruele, choux, yufine], soulburn: null, caption: 优雅手势, intent: 普攻宝剑君主伊赛丽亚, turn: 8, at_ms: 73000}
+  moonlight: {actor: ludwig, skill: 1, target: iseria, alternatives: [ruele, choux, yufine], soulburn: null, caption: 月光, intent: 继续集中攻击伊赛丽亚, turn: 9, at_ms: 84500}
+  weaken: {actor: angelica, skill: 1, target: iseria, alternatives: [ruele, choux, yufine], soulburn: null, caption: 衰弱的强击, intent: 继续普攻伊赛丽亚, turn: 10, at_ms: 93000}
+  finish: {actor: psyche, form: transcendent, skill: 2, target: ruele, alternatives: [choux, yufine, iseria], soulburn: true, caption: 光明激流, intent: 开启烧魂后点光之瑞儿收尾, turn: 14, burn_ms: 112400, at_ms: 113000}
 orders:
   luoye: [dance, white_night, salvation, light, ascend, gesture, moonlight, weaken, finish]
+exchange: [[dance], [white_night], [salvation], [light], [ascend], [gesture], [moonlight], [weaken]]
+after: {white_night: dance, salvation: dance, light: white_night, ascend: light, gesture: light, moonlight: gesture, weaken: gesture}
+basics: {before: finish, cooling: [dance, white_night, salvation], target: ruele}
 video:
   id: BV1MzCJz8EVH
   size: [768, 544]

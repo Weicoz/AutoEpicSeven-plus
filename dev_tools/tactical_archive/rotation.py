@@ -54,7 +54,7 @@ def actor_key(image, plan):
         if plan.tier == 3 and plan.chapter == 1:
             return None
     for rect in ((281, 622, 435, 667), (290, 628, 405, 663), (241, 625, 410, 666),
-                 (213, 628, 405, 663), (146, 628, 427, 663)):
+                 (213, 628, 405, 663), (146, 628, 427, 663), (200, 630, 410, 661)):
         name = read_label(image, rect)
         for key in plan.lineup['allies']:
             if name == plan.names[key] or (key == 'cartuja' and plan.names[key] == '杀手卡尔图哈'
@@ -78,6 +78,15 @@ def _target(image, plan, step):
     for key in (step['target'], *step.get('alternatives', ())):
         point = target_point(image, plan, key)
         if point:
+            # The rear badge overlaps the turn queue. Confirm the self-cast
+            # anchor before using the center of the fixed body rectangle.
+            if (key == 'psyche' and step.get('actor') == key and step['skill'] == 3
+                    and plan.lineup['allies'][3] == key):
+                x, y = vision._ACTIVE_MARKS[('psyche', 'base', 3)]
+                if abs(point[0] - x) > 3 or abs(point[1] - y) > 3:
+                    return None
+                (left, top, right, bottom), _ = vision._SLOTS[key]
+                return (left + right) // 2, (top + bottom) // 2
             return point
     return None
 
@@ -87,12 +96,42 @@ def _send(device, name, point):
         raise RuntimeError(f'{name} 回执不明，不重复点击')
 
 
+def _transcendent(image):
+    if vision._score(image, hud.BAR_TRANSCENDENT) > .75:
+        return True
+    # The lit rim and battlefield change behind the bar. Both icon centers
+    # must still match in their own slots, even while the rim is pulsing.
+    bar = vision._button(hud.BAR_TRANSCENDENT)
+    x, y, _, _ = bar.area
+    return all(vision._match(image[y + 8:y + 73, x + i:x + i + 81],
+                             bar.image[12:69, i + 12:i + 69])[0] > .9 for i in (0, 100))
+
+
+def _burn_disabled(image):
+    souls = vision._souls(image)
+    return ((souls is not None and souls < 10)
+            or hud.BURN_DISABLED.data_buttons['cn'].match_template_color(image, similarity=.93, threshold=32))
+
+
+def _burn_ready(image, actor, skill):
+    if vision._score(image, hud.BURN_CANCEL, 16) < .8:
+        cancel = hud.BURN_CANCEL.data_buttons['cn']
+        if not cancel.match_template(image, similarity=.8):
+            return False
+    if actor == 'psyche' and skill == 2:
+        return vision._score(image, hud.BAR_BURNING) >= .55
+    if actor == 'aran' and skill == 1:
+        return hud.ARAN_BURNING.data_buttons['cn'].match_template(image, similarity=.9)
+    return vision._glow(image, 1022 + 99 * (skill - 1)) >= 180
+
+
 def execute(device, plan):
     first = plan.tier == 3 and plan.chapter == 1
     order = plan.order
     completed = 0
     last_turn = None
     selected = None
+    disabled_since = None
     since = time.monotonic()
     while time.monotonic() - since < (15 if selected else 85):
         image = device.screen()
@@ -121,10 +160,10 @@ def execute(device, plan):
             form = 'base'
             if actor == 'tamarinne' and vision._score(image, hud.BAR_IDOL) > .75:
                 form = 'idol'
-            if actor == 'psyche' and vision._score(image, hud.BAR_TRANSCENDENT) > .75:
+            if actor == 'psyche' and _transcendent(image):
                 form = 'transcendent'
             if plan.basic_skill(order, completed, actor) is not None:
-                point = target_point(image, plan, plan.basics['target'])
+                point = _target(image, plan, plan.basics)
                 if not point:
                     raise OffAxis('收尾前补普攻目标不在场')
                 print(f'T{turn} {plan.names[actor]}：收尾前补普攻', flush=True)
@@ -142,10 +181,19 @@ def execute(device, plan):
             step = plan.steps[order[completed]]
             skill = step['skill']
             # The prompt pulses and slides into place after the bar appears.
-            if step.get('soulburn') and vision._score(image, hud.BURN_PROMPT, 12) < .8:
+            burn = step.get('soulburn') and not step.get('skip_burn')
+            if burn and vision._score(image, hud.BURN_PROMPT, 12) < .8:
+                if _burn_disabled(image):
+                    if disabled_since is None:
+                        disabled_since = time.monotonic()
+                    elif time.monotonic() - disabled_since >= 2:
+                        raise OffAxis(f'T{turn} {plan.names[actor]}：烧魂不可用')
+                else:
+                    disabled_since = None
                 continue
+            disabled_since = None
             print(f"T{turn} {plan.names[actor]} S{skill}：{step['intent']}", flush=True)
-            if step.get('soulburn'):
+            if burn:
                 _send(device, 'burn', (695, 656))
             elif skill != 1:
                 _send(device, 'skill', (1022 + 99 * (skill - 1), 663))
@@ -154,13 +202,8 @@ def execute(device, plan):
             continue
         if selected != (turn, actor):
             raise RuntimeError('选技后行动者变化，停止输入')
-        if step.get('soulburn'):
-            if vision._score(image, hud.BURN_CANCEL, 16) < .8:
-                continue
-            if actor == 'psyche' and skill == 2:
-                if vision._score(image, hud.BAR_BURNING) < .55:
-                    continue
-            elif vision._glow(image, 1022 + 99 * (skill - 1)) < 180:
+        if burn:
+            if not _burn_ready(image, actor, skill):
                 continue
         elif vision._glow(image, 1022 + 99 * (skill - 1)) < 190:
             continue
