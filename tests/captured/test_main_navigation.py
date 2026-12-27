@@ -51,4 +51,3 @@ class MatchingTests(unittest.TestCase):
                 click = ui._ui_match_route_entry(page_main, wrapper)
                 self.assertIsNotNone(click)
                 self.assertLessEqual(abs(click.button[1] - expected_y), 2)
-                self.assertEqual(ui.account_level, AccountLevel('srank', 20))

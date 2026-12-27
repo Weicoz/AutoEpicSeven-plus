@@ -166,16 +166,10 @@ class UI(ResourceBarMixin, MainPage):
         self._ui_set_dynamic_origin(target, source)
 
     def _ui_match_route_entry(self, page: Page, button: ButtonWrapper):
-        prefer_lower = None
-        if page == page_main:
-            # ui_page_confirm() can take newer screenshots. Recheck the usable
-            # main page before reading its rank or matching an entry on that frame.
-            if not self.is_in_main():
-                return None
-            level = self.read_main_account_level()
-            if level is not None:
-                prefer_lower = level.milestone_unlocked
-        return match_route_entry(button, self.device.image, prefer_lower=prefer_lower)
+        # ui_page_confirm() may have taken a new screenshot with an overlay.
+        if page == page_main and not self.is_in_main():
+            return None
+        return match_route_entry(button, self.device.image)
 
     def _login_network_error_code(self) -> int | None:
         # An Android Confirm button alone must never authorize a restart.

@@ -16638,7 +16638,7 @@
           "original_source": "test/test_main_navigation.py"
         },
         {
-          "id": "tests.core.test_main_navigation.MatchingTests.test_priority_is_geometry_based_for_each_server_and_rank",
+          "id": "tests.core.test_main_navigation.MatchingTests.test_shop_and_activity_rows_are_independent_at_the_same_rank",
           "original_id": "test.test_main_navigation.MatchingTests.test_priority_is_geometry_based_for_each_server_and_rank",
           "category": "规则测试",
           "requires_device": false,
