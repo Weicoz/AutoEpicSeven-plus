@@ -3,13 +3,16 @@
 import unittest
 from copy import deepcopy
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from module.config.deep import deep_get
 from tasks.base.resource_scheduling import RESOURCE_STATE_PATH
 from tasks.dungeon.dungeon import Combat
+from tasks.dungeon.prepare import CombatPrepareDigit
 from tasks.mission_reward.planning import DailyBudget, acknowledge_daily_review
 from tests.support.daily_planning import DailyPlanningCase
+from tests.support.interaction import InteractionReplay, scene
+from tests.support.offline import ControlledClock
 
 
 class CombatDailyBatchTests(DailyPlanningCase, unittest.TestCase):
@@ -255,24 +258,109 @@ class CombatDailyBatchTests(DailyPlanningCase, unittest.TestCase):
         self.assertEqual(task._daily_combat_budget.choose("repeat", 2, 80).reason, "review")
         self.assertEqual(task._run_repeat_combat.call_count, 1)
 
-    def test_burnout_fast_completion_reviews_daily_while_repeat_keeps_running(self):
+    def burnout_task(self, stamina):
         self.config.Combat_BurnoutMode = "Burnout"
         self.set("Combat.Combat.BurnoutMode", "Burnout")
+        self.set("Combat.CombatRuntime.Session", {})
+        self.config.task_call.reset_mock()
+        task = self.task()
+        task._prepare_background_repeat_check_context = Mock()
+        task._adopt_existing_background_repeat_combat = Mock()
+        task._urgent_tasks_enabled = lambda: False
+        task._is_in_dungeon_context = lambda: True
+        task._dungeon_navigate = Mock(return_value=True)
+        task._update_prepare_resource_snapshot = Mock(return_value={
+            "stamina": SimpleNamespace(value=stamina),
+        })
+        return task
+
+    def remaining_replay(self, task, readings, clock):
+        replay = InteractionReplay(Combat, [scene(raw=text) for text in readings], clock)
+        task.device = replay
+        task._handle_dungeon_additional = lambda: False
+        task._is_prepare_page = lambda: True
+        task._is_fast_combat_locked = lambda: False
+        task._ensure_fast_combat_state = lambda **kwargs: True
+        task._set_prepare_count = Mock(return_value=True)
+        del task._prepare_fast_combat
+        return replay
+
+    def test_unknown_fast_remaining_does_not_spend_daily_allowances(self):
+        task = self.task()
+        budget = task._daily_combat_budget
+        with ControlledClock() as clock:
+            replay = self.remaining_replay(task, [""] * 38, clock)
+            with patch.object(CombatPrepareDigit, "ocr_single_line", return_value=None):
+                self.assertFalse(task._run_daily_combat_batch(budget, 300, leif=1))
+        self.assertEqual(replay.index, 37)
+        self.assertEqual((budget.remaining("fast"), budget.remaining("repeat")), (5, 1))
+        self.assertIsNone(budget.pending)
+        task._set_prepare_count.assert_not_called()
+        task._run_fast_combat.assert_not_called()
+        task._prepare_repeat_combat.assert_not_called()
+        task._run_repeat_combat.assert_not_called()
+        self.config.task_delay.assert_called_once_with(success=False)
+
+    def test_fast_remaining_ocr_after_server_acceptance(self):
+        cases = (
+            ([""] * 4 + ["10"], "ready", 2),
+            (["0", "0", "0", "", "0", "1"], "ready", 1),
+            (["0"] * 4, "fallback", 0),
+            ([""] * 38, "failed", 0),
+        )
+        for readings, status, count in cases:
+            with self.subTest(status=status, count=count), ControlledClock() as clock:
+                task = self.burnout_task(123)
+                replay = self.remaining_replay(task, readings, clock)
+
+                def read(ocr, frame, task=task):
+                    self.assertTrue(task._combat_runtime_active())
+                    return ocr.format_result(ocr.after_process(frame["raw"]))
+
+                def prepare(task=task, expected=(status, count), **kwargs):
+                    result = Combat._prepare_fast_combat(task, **kwargs)
+                    self.assertEqual(result, expected)
+                    return result
+
+                task._prepare_fast_combat = Mock(side_effect=prepare)
+                with patch.object(CombatPrepareDigit, "ocr_single_line", read):
+                    self.assertTrue(task.run())
+                self.assertEqual(replay.index, len(readings) - 1)
+                self.assertEqual(replay.actions, [])
+                task._run_repeat_combat.assert_called_once()
+                task._prepare_fast_combat.assert_called_once_with(
+                    stamina=43, use_max=False, skip_first_screenshot=True,
+                )
+                task._leave_to_main.assert_called_once()
+                task._delay_running_repeat_combat.assert_called_once()
+                self.assertTrue(task._combat_runtime_active())
+                if count:
+                    self.assertEqual(task._set_prepare_count.call_args.args[0], count)
+                    task._run_fast_combat.assert_called_once()
+                else:
+                    task._set_prepare_count.assert_not_called()
+                    task._run_fast_combat.assert_not_called()
+                    self.config.task_call.assert_not_called()
+
+    def test_failed_return_after_fast_prepare_keeps_accepted_repeat(self):
+        task = self.burnout_task(123)
+        task._prepare_fast_combat.return_value = ("failed", 0)
+        task._prepare_fast_combat.side_effect = None
+        task._leave_to_main.return_value = False
+        self.assertFalse(task.run())
+        self.assertTrue(task._combat_runtime_active())
+        task._run_repeat_combat.assert_called_once()
+        task._run_fast_combat.assert_not_called()
+        task._leave_to_main.assert_called_once()
+        task._delay_running_repeat_combat.assert_called_once()
+        self.config.task_call.assert_not_called()
+
+    def test_burnout_fast_completion_reviews_daily_while_repeat_keeps_running(self):
         observed = deepcopy(deep_get(self.data, "MissionReward.MissionReward.DailyPlan"))
         for status, count in (("ready", 3), ("no_stamina", 0), ("fallback", 0)):
             with self.subTest(fast_prepare=status):
-                self.set("Combat.CombatRuntime.Session", {})
-                self.config.task_call.reset_mock()
                 events = []
-                task = self.task()
-                task._prepare_background_repeat_check_context = Mock()
-                task._adopt_existing_background_repeat_combat = Mock()
-                task._urgent_tasks_enabled = lambda: False
-                task._is_in_dungeon_context = lambda: True
-                task._dungeon_navigate = Mock(return_value=True)
-                task._update_prepare_resource_snapshot = Mock(return_value={
-                    "stamina": SimpleNamespace(value=300),
-                })
+                task = self.burnout_task(300)
                 task._prepare_fast_combat = Mock(return_value=(status, count))
                 task._run_repeat_combat.side_effect = lambda events=events, **kwargs: events.append("repeat") or True
                 task._run_fast_combat.side_effect = lambda events=events, **kwargs: events.append("fast") or True

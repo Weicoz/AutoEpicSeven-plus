@@ -17473,7 +17473,7 @@
           ],
           "status": "已纳入",
           "capture_server": "global_cn",
-          "reason": "保留原识别和动作断言；截图来源与资产分派范围分开记录",
+          "reason": "实图核对已选和剩余次数。遮住十位保留零字形，再遮住整栏，区分零与无读数",
           "input_kind": "registered_capture",
           "original_source": "test/test_fast_combat_counter.py"
         },
@@ -27131,6 +27131,33 @@
           "fixtures": [],
           "status": "已纳入",
           "reason": "托管启动及运行期间只保留额度预留；结算确认后才允许回查每日，不能预加体力或活跃"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_unknown_fast_remaining_does_not_spend_daily_allowances",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "模拟每日快战剩余次数持续无读数，超时后两种战斗均不启动，保留原额度"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_failed_return_after_fast_prepare_keeps_accepted_repeat",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "模拟快战备战和回厅失败，核对已接受托管的状态与排期"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_fast_remaining_ocr_after_server_acceptance",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "模拟托管已接受后快战剩余次数空白、恢复、零值确认和超时，核对剩余体力、开战及托管排期"
         },
         {
           "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_burnout_fast_completion_reviews_daily_while_repeat_keeps_running",

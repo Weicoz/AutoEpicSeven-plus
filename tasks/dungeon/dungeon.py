@@ -701,6 +701,8 @@ class Combat(
                     repeat_combat_started = success
 
                 if success:
+                    # Server acceptance survives a later fast-mode OCR or navigation failure.
+                    self._combat_runtime_set(self._combat_runtime_build())
                     prepared_leif_count = getattr(
                         self, "_repeat_combat_prepared_leif_count", target_leif_count
                     )
@@ -729,6 +731,8 @@ class Combat(
                     fast_combat_selected = False
                 elif fast_prepare == "no_stamina":
                     logger.info("Combat: remaining stamina cannot start fast combat")
+                elif repeat_combat_started:
+                    logger.warning("Combat: fast preparation failed, keep tracking accepted server repeat")
                 else:
                     success = False
 
@@ -809,7 +813,12 @@ class Combat(
 
         if completed_sessions:
             ResourceCoordinator(self.config).request("Combat", keys=("stamina",))
-        if success and (not repeat_combat_started or server_repeat_requested):
+        if server_repeat_requested and repeat_combat_started:
+            returned = self._leave_to_main(skip_first_screenshot=True)
+            if not success or not returned:
+                self._delay_running_repeat_combat()
+                return False
+        elif success and not repeat_combat_started:
             success = self._leave_to_main(skip_first_screenshot=True)
 
         logger.attr("CombatRepeatCombatStarted", repeat_combat_started)
@@ -827,7 +836,8 @@ class Combat(
                     self.config.task_call("MissionReward", force_call=False)
                 schedule_activity_after_battle(self.config)
             if repeat_combat_started:
-                self._combat_runtime_set(self._combat_runtime_build())
+                if not server_repeat_requested:
+                    self._combat_runtime_set(self._combat_runtime_build())
                 self._delay_running_repeat_combat()
             else:
                 self._combat_runtime_clear()
