@@ -231,21 +231,13 @@ PATCH_PERCENT_SIGN = ButtonWrapper(
 )
 UNDER_MAINTENANCE = ButtonWrapper(
     name='UNDER_MAINTENANCE',
-    cn=Button(
-        file='./assets/cn/login/UNDER_MAINTENANCE.png',
+    share=Button(
+        file='./assets/share/login/UNDER_MAINTENANCE.png',
         area=(613, 601, 649, 612),
         search=(593, 581, 669, 632),
         color=(47, 36, 33),
         button=(613, 601, 649, 612),
     ),
-    global_cn=Button(
-        file='./assets/global_cn/login/UNDER_MAINTENANCE.png',
-        area=(613, 601, 649, 612),
-        search=(593, 581, 669, 632),
-        color=(47, 36, 33),
-        button=(613, 601, 649, 612),
-    ),
-    global_en=None,
 )
 VERIFYING = ButtonWrapper(
     name='VERIFYING',

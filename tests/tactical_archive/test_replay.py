@@ -686,7 +686,7 @@ class ChapterOneTests(unittest.TestCase):
         from dev_tools.tactical_archive import rotation
 
         image = frame()
-        button = hud.BURN_DISABLED.data_buttons['cn']
+        button = vision._button(hud.BURN_DISABLED)
         x, y, u, v = button.area
         image[y:v, x:u] = button.image
         self.assertTrue(rotation._burn_disabled(image))
@@ -696,12 +696,12 @@ class ChapterOneTests(unittest.TestCase):
     def test_aran_burn_requires_both_indicators(self):
         from dev_tools.tactical_archive import rotation
 
-        image = frame()
-        for asset in (hud.ARAN_BURNING, hud.BURN_CANCEL):
-            button = asset.data_buttons['cn']
-            x, y, u, v = button.area
-            image[y:v, x:u] = button.image
-            self.assertEqual(rotation._burn_ready(image, 'aran', 1), asset is hud.BURN_CANCEL)
+        image = frame(hud.ARAN_BURNING)
+        self.assertFalse(rotation._burn_ready(image, 'aran', 1))
+        cancel = hud.BURN_CANCEL.data_buttons['cn']
+        x, y, u, v = cancel.area
+        image[y:v, x:u] = cancel.image
+        self.assertTrue(rotation._burn_ready(image, 'aran', 1))
         image[:, 960:] = 0
         self.assertFalse(rotation._burn_ready(image, 'aran', 1))
     def test_trial_retry_requires_all_four_portraits_in_order(self):
@@ -4579,7 +4579,7 @@ class ArchiveReplayTests(unittest.TestCase):
         preview = lineup()
         shifted = frame(hud.ARCHIVE_TITLE)
         for asset in (hud.ARCHIVE_ALLIES, hud.ARCHIVE_ENEMIES):
-            x, y, _, _ = asset.data_buttons["global_cn"].area
+            x, y, _, _ = vision._button(asset).area
             place(shifted, asset, (x + 2, y))
         origin = 600_000_000
         opening = _Opening()
@@ -4727,7 +4727,7 @@ class ArchiveReplayTests(unittest.TestCase):
         original = lineup()
         shifted = frame(hud.ARCHIVE_TITLE)
         for asset in (hud.ARCHIVE_ALLIES, hud.ARCHIVE_ENEMIES):
-            x, y, _, _ = asset.data_buttons["global_cn"].area
+            x, y, _, _ = vision._button(asset).area
             place(shifted, asset, (x + 2, y))
         self.assertTrue(vision.verify_lineup(shifted))
         unrelated = original.copy()

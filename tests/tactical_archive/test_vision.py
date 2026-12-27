@@ -11,7 +11,7 @@ from tasks.tactical_archive.assets import assets_tactical_archive_vision as hud
 
 
 def place(image, asset, at=None):
-    button = asset.data_buttons["global_cn"]
+    button = vision._button(asset)
     x, y = at or button.area[:2]
     h, w = button.image.shape[:2]
     image[y : y + h, x : x + w] = button.image

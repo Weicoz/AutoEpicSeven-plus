@@ -60,21 +60,19 @@ class MatchingTests(unittest.TestCase):
         self.assertTrue(34 <= left < right <= 80 and 313 <= top < bottom <= 351)
 
     def test_secret_shop_on_alternate_lobby_background(self):
-        server.set_lang('global_cn')
-        lobby = load_image(SAMPLE)
-        # Simulate the lower row using the upper-row shop from a different lobby.
-        alternate = fixture_image(MANIFEST, 'artena-home')
-        lobby[300:390, :110] = alternate[222:312, :110]
-        nav = Route([frame(0, lobby), frame(.2, pages=[page_secret_shop])])
-        nav.run_route(page_secret_shop)
-        self.assertEqual(len(nav.clicks), 1)
-        left, top, right, bottom = nav.clicks[0][2]
-        self.assertTrue(34 <= left < right <= 80 and 313 <= top < bottom <= 351)
-        self.assertEqual(nav.index, 1)
-
-        # Keep the original caption and background, but remove the question marks.
-        hidden = load_image(SAMPLE)
+        lower = load_image(SAMPLE)
+        upper = fixture_image(MANIFEST, 'artena-home')
+        # Occlude the icon between two real layouts, leaving the caption visible.
+        hidden = lower.copy()
         hidden[310:352, 30:83] = 0
-        retry = Route([frame(0, hidden), frame(.2, lobby), frame(.4, pages=[page_secret_shop])])
-        retry.run_route(page_secret_shop)
-        self.assertEqual([(at, box) for at, _, box in retry.clicks], [(.2, nav.clicks[0][2])])
+        for lang in ('cn', 'global_cn'):
+            with self.subTest(lang=lang):
+                server.set_lang(lang)
+                nav = Route([frame(0, lower), frame(2.1, hidden), frame(2.4, upper),
+                             frame(2.6, pages=[page_secret_shop])])
+                nav.run_route(page_secret_shop)
+                self.assertEqual([at for at, _, _ in nav.clicks], [0, 2.4])
+                for (_, _, box), y in zip(nav.clicks, (313, 235)):
+                    left, top, right, bottom = box
+                    self.assertTrue(34 <= left < right <= 80 and y <= top < bottom <= y + 38)
+                self.assertEqual(nav.index, 3)

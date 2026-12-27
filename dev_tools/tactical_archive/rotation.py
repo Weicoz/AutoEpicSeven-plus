@@ -110,7 +110,7 @@ def _transcendent(image):
 def _burn_disabled(image):
     souls = vision._souls(image)
     return ((souls is not None and souls < 10)
-            or hud.BURN_DISABLED.data_buttons['cn'].match_template_color(image, similarity=.93, threshold=32))
+            or vision._button(hud.BURN_DISABLED).match_template_color(image, similarity=.93, threshold=32))
 
 
 def _burn_ready(image, actor, skill):
@@ -121,7 +121,7 @@ def _burn_ready(image, actor, skill):
     if actor == 'psyche' and skill == 2:
         return vision._score(image, hud.BAR_BURNING) >= .55
     if actor == 'aran' and skill == 1:
-        return hud.ARAN_BURNING.data_buttons['cn'].match_template(image, similarity=.9)
+        return vision._button(hud.ARAN_BURNING).match_template(image, similarity=.9)
     return vision._glow(image, 1022 + 99 * (skill - 1)) >= 180
 
 
