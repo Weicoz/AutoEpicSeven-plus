@@ -27462,6 +27462,15 @@
           "reason": "真实花截图验证单次支援1个、8474至8473扣减与完成请求；重复帧和延迟刷新为显式回放安排"
         },
         {
+          "id": "tests.knights.test_donate.DonationReplayTests.test_winter_recheck_only_after_first_confirmed_donation",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两笔确认支援只唤醒一次冬日奖励，扣量不符不唤醒"
+        },
+        {
           "id": "tests.knights.test_donate.DonationReplayTests.test_entry_scans_top_without_swiping_before_donation",
           "category": "流程回放",
           "requires_device": false,
@@ -28438,6 +28447,15 @@
           ],
           "status": "已纳入",
           "reason": "用侧栏截图验证相同裁区复用文字和位置，像素变化或导航中断时重新识别"
+        },
+        {
+          "id": "tests.activity.test_activity_navigation.ActivityNavigationRecognitionTests.test_winter_sidebar_missing_character_keeps_stable_target",
+          "category": "规则测试",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "冬日标题漏字可恢复，位置移动和兑换所仍不能确认为同一目标"
         },
         {
           "id": "tests.activity.test_activity_navigation.ActivityNavigationRecognitionTests.test_winter_claim_retries_and_verifies_each_card",

@@ -54,6 +54,7 @@ class DonationReplay(InteractionReplay):
         super().__init__(DonationTask, frames, clock, guards=False)
         self.task.config.Knights_SupportLowerLevelFairyFlower = flower
         self.task.config.Knights_SupportBeginnerPenguin = penguin
+        self.task.config.is_task_enabled = lambda task: False
         self.task._prepare_support_search_area()
         self.task.is_in_main = Mock(return_value=False)
         self.task.handle_network_error = self.network
