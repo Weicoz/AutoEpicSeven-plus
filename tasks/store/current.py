@@ -34,6 +34,7 @@ from tasks.store.purchase import (
     PurchaseCounterPreset,
     PurchaseResult,
     counter_to_text,
+    dismiss_store_purchase,
     is_valid_purchase_counter,
     normalize_config_purchase_quantity,
     ocr_purchase_counter,
@@ -625,6 +626,38 @@ class CurrentStore(FriendshipGiftMixin, UI):
             return self._is_on_any_store_page()
         return self.match_template_color(receipt.store_check, threshold=30)
 
+    def _is_on_main_page_without_overlay(self) -> bool:
+        from tasks.base.assets.assets_base_main_page import POPUP_OVERLAY, WHITE_STAR
+
+        return (
+            WHITE_STAR.match_template_luma(self.device.image)
+            and POPUP_OVERLAY.match_color(self.device.image, threshold=30)
+        )
+
+    def _cleanup_purchase_popup_for_exit(self, reason: str) -> bool:
+        """Cancel a verified purchase dialog once before leaving the store task."""
+        if getattr(self, '_purchase_exit_cleanup_done', False):
+            return getattr(self, '_purchase_exit_cleanup_ok', False)
+        self._purchase_exit_cleanup_done = True
+        self._purchase_exit_cleanup_ok = False
+        image = getattr(self.device, 'image', None)
+        if image is None or not hasattr(image, 'any'):
+            logger.warning(f'Store: cannot verify purchase popup cleanup ({reason})')
+            return False
+        logger.info(f'Store: verify purchase popup cleanup ({reason})')
+        try:
+            ok = dismiss_store_purchase(
+                self.device,
+                other_page=self._is_on_main_page_without_overlay,
+            )
+        except Exception as error:  # noqa: BLE001 - cleanup must not mask the original failure
+            logger.error(f'Store: purchase popup cleanup error ({reason}): {error!r}')
+            return False
+        if not ok:
+            logger.error(f'Store: purchase popup cleanup could not confirm a safe page ({reason})')
+        self._purchase_exit_cleanup_ok = ok
+        return ok
+
     def _purchase_item(self, item: ItemPurchasePlan, *, receipt: _PurchaseReceipt | None = None) -> PurchaseResult:
         from tasks.base.resource_scheduling import ResourceCoordinator
 
@@ -666,10 +699,12 @@ class CurrentStore(FriendshipGiftMixin, UI):
             if timeout.reached():
                 logger.warning(f'Purchase {item.name} timeout')
                 self._log_purchase_debug(item.name, item.asset, 'timeout')
+                self._cleanup_purchase_popup_for_exit(f'{item.name} timeout')
                 return PurchaseResult(success=False)
 
             if clicked_target and item.requires_reward_popup and reward_timeout.reached():
                 logger.warning(f'{item.name}: reward popup did not settle')
+                self._cleanup_purchase_popup_for_exit(f'{item.name} reward timeout')
                 return PurchaseResult(success=False)
 
             if self.appear(NETWORK_ERROR_DISCONNECT) or self.appear(NETWORK_ERROR_ABNORMAL):
@@ -726,6 +761,7 @@ class CurrentStore(FriendshipGiftMixin, UI):
                 if current_layout != 'unknown':
                     if receipt is None and (purchase_interrupted or current_layout != layout):
                         logger.warning(f'{item.name}: purchase dialog replaced without a verified return')
+                        self._cleanup_purchase_popup_for_exit(f'{item.name} replaced dialog')
                         return PurchaseResult(success=False)
                     continue
                 if not self.ui_additional() and self._on_purchase_shelf(receipt):
@@ -759,6 +795,7 @@ class CurrentStore(FriendshipGiftMixin, UI):
                 if clicked_cancel and not popup_active:
                     continue
                 logger.warning(f'{item.name}: purchase dialog interrupted')
+                self._cleanup_purchase_popup_for_exit(f'{item.name} interrupted')
                 return PurchaseResult(success=False)
 
             if not clicked_target:
@@ -803,6 +840,7 @@ class CurrentStore(FriendshipGiftMixin, UI):
 
             if item.quantity_strategy == 'once' and current_layout == 'multi':
                 logger.warning(f'{item.name}: unexpected quantity dialog for single purchase')
+                self._cleanup_purchase_popup_for_exit(f'{item.name} unexpected quantity dialog')
                 return PurchaseResult(success=False)
 
             if pending_target_resolution:
@@ -1275,9 +1313,12 @@ class CurrentStore(FriendshipGiftMixin, UI):
 
     def run(self):
         self._purchase_submitted = False
+        self._purchase_exit_cleanup_done = False
+        self._purchase_exit_cleanup_ok = False
         try:
-            return self._run_store()
+            result = self._run_store()
         except SessionInterrupted as error:
+            self._cleanup_purchase_popup_for_exit('session interrupted')
             error.retry_task = not self._purchase_submitted
             if self._purchase_submitted:
                 # Starting over could repeat an earlier purchase even if the
@@ -1285,6 +1326,12 @@ class CurrentStore(FriendshipGiftMixin, UI):
                 logger.warning('Store: purchase submitted before disconnect; wait for the next store reset')
                 self.config.task_delay(server_update=True)
             raise
+        except BaseException:
+            self._cleanup_purchase_popup_for_exit('task error')
+            raise
+        if not result:
+            self._cleanup_purchase_popup_for_exit('store failure')
+        return result
 
     def _run_store(self):
         logger.hr('Store', level=1)
