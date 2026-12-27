@@ -8,7 +8,7 @@ from tests.support.history_fixtures import input_root, read_input as load_image
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 ORIGINAL_REPO = Path(__import__("subprocess").check_output(["git","rev-parse","--git-common-dir"],text=True).strip()).resolve().parent
 WORKTREE = Path(__file__).resolve().parents[2]
@@ -212,10 +212,15 @@ class StoreInheritanceCooldownTest(unittest.TestCase):
 
     def test_inheritance_confirmation_timeout_stops_before_the_next_item(self):
         for multi in (False, True):
-            with self.subTest(multi=multi), ControlledClock() as clock:
-                popup = scene('BUY_CONFIRM_MULTI' if multi else 'BUY_CONFIRM_SINGLE', seconds=1.1)
-                replay = self.order_replay(clock, multi, [popup] * 16)
-                self.assert_unsettled_order(replay, multi)
+            for cleared in (False, True):
+                with self.subTest(multi=multi, cleared=cleared), ControlledClock() as clock:
+                    popup = scene('BUY_CONFIRM_MULTI' if multi else 'BUY_CONFIRM_SINGLE', seconds=1.1)
+                    replay = self.order_replay(clock, multi, [popup] * 16)
+                    # The synthetic controls carry no dialog pixels. Even a
+                    # verified cancellation cannot settle an outstanding order.
+                    with patch('tasks.store.current.dismiss_store_purchase', return_value=cleared) as dismiss:
+                        self.assert_unsettled_order(replay, multi)
+                    dismiss.assert_called_once_with(replay)
 
     def test_inheritance_return_must_settle_within_the_original_deadline(self):
         shelf = scene(fixture='shelf', seconds=1.1)
