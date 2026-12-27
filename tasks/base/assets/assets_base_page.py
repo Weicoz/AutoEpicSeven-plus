@@ -1,7 +1,7 @@
 from module.base.button import Button, ButtonWrapper
 
 # This file was auto-generated, do not modify it manually. To generate:
-# ``` python -m dev_tools.button_extract ```
+# ``` python -m dev_tools.assets.button_extract ```
 
 BACK = ButtonWrapper(
     name='BACK',
@@ -175,10 +175,10 @@ MAIN_GOTO_SECRET_SHOP = ButtonWrapper(
     global_cn=[
         Button(
             file='./assets/global_cn/base/page/MAIN_GOTO_SECRET_SHOP.png',
-            area=(23, 340, 39, 355),
-            search=(3, 320, 59, 375),
-            color=(123, 126, 128),
-            button=(23, 340, 39, 355),
+            area=(36, 355, 72, 388),
+            search=(16, 335, 92, 408),
+            color=(129, 90, 98),
+            button=(36, 355, 72, 388),
         ),
         Button(
             file='./assets/global_cn/base/page/MAIN_GOTO_SECRET_SHOP.2.png',
