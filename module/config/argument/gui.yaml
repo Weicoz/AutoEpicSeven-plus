@@ -95,6 +95,8 @@ AddAlas:
   CopyFrom:
   Confirm:
   FileExist:
+  SourceUnavailable:
+  CopyFailed:
   InvalidChar:
   InvalidPrefixTemplate:
 

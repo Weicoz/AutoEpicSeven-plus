@@ -146,8 +146,7 @@ class AlasGUI(Frame):
 
     def __init__(self) -> None:
         super().__init__()
-        # modified keys, return values of pin_wait_change()
-        self.modified_config_queue = queue.Queue()
+        self._init_config_edits()
         # alas config name
         self.alas_name = ""
         self.alas_mod = "alas"
@@ -159,9 +158,9 @@ class AlasGUI(Frame):
         # rendered state cache
         self.rendered_cache = []
         self.inst_cache = []
-        self.load_home = False
         self.af_flag = False
 
+    @page_transition
     @use_scope("aside", clear=True)
     def set_aside(self) -> None:
         # TODO: update put_icon_buttons()
@@ -172,10 +171,8 @@ class AlasGUI(Frame):
             ],
             onclick=[self.ui_develop],
         ),
-        put_scope("aside_instance",[
-            put_scope(f"alas-instance-{i}",[])
-            for i, _ in enumerate(alas_instance())
-        ])
+        put_scope("aside_instance")
+        self.rendered_cache.clear()
         self.set_aside_status()
         put_icon_buttons(
             Icon.ADD,
@@ -206,10 +203,8 @@ class AlasGUI(Frame):
                 )
             return rendered_state
 
-        if not len(self.rendered_cache) or self.load_home:
-            # Reload when add/delete new instance | first start app.py | go to HomePage (HomePage load call force reload)
+        if not self.rendered_cache:
             flag = False
-            self.inst_cache.clear()
             self.inst_cache = alas_instance()
         if flag:
             for index, inst in enumerate(self.inst_cache):
@@ -223,7 +218,6 @@ class AlasGUI(Frame):
             clear("aside_instance")
             for index, inst in enumerate(self.inst_cache):
                 self.rendered_cache.append(update(inst, index))
-            self.load_home = False
         if not flag:
             # Redraw lost focus, now focus on aside button
             self.active_button("aside", self.alas_name or "Home")
@@ -599,13 +593,23 @@ class AlasGUI(Frame):
         if log is not None and isinstance(request, dict) and request.get("id") == log.id:
             log.request_batch(request.get("generation"), request.get("cursor"))
 
+    def _init_config_edits(self) -> None:
+        # Queue wakeups only. A copy must be able to flush even the batch the
+        # save thread has already dequeued and is waiting to coalesce.
+        self.modified_config_queue = queue.Queue()
+        self._pending_config = {}
+        self._config_lock = threading.Lock()
+
     def _init_alas_config_watcher(self) -> None:
         if not self.alas_name:
             return
         owner = self.alas_config
 
         def put_queue(path, value):
-            self.modified_config_queue.put((owner, path, value))
+            with self._config_lock:
+                changes = self._pending_config.setdefault(owner.config_name, (owner, {}))[1]
+                changes[path] = value
+                self.modified_config_queue.put(owner.config_name)
 
         for path in get_alas_config_listen_path(self.ALAS_ARGS):
             pin_on_change(
@@ -613,31 +617,38 @@ class AlasGUI(Frame):
             )
         logger.info("Init config watcher done.")
 
+    def _flush_config(self, name: str) -> bool:
+        with self._config_lock:
+            if name not in self._pending_config:
+                return True
+            owner, changes = self._pending_config[name]
+            if not self._save_config(changes, name, owner):
+                return False
+            del self._pending_config[name]
+            return True
+
     def _alas_thread_update_config(self) -> None:
         while self.alive:
             try:
-                owner, path, value = self.modified_config_queue.get(timeout=10)
+                name = self.modified_config_queue.get(timeout=10)
             except queue.Empty:
                 continue
-            changes = {path: value}
             while True:
                 try:
-                    next_owner, path, value = self.modified_config_queue.get(timeout=1)
+                    next_name = self.modified_config_queue.get(timeout=1)
                 except queue.Empty:
-                    self._save_config(changes, owner.config_name, owner)
+                    self._flush_config(name)
                     break
-                if next_owner is not owner:
-                    self._save_config(changes, owner.config_name, owner)
-                    owner = next_owner
-                    changes = {}
-                changes[path] = value
+                if next_name != name:
+                    self._flush_config(name)
+                    name = next_name
 
     def _save_config(
             self,
             modified: Dict[str, str],
             config_name: str,
             config_updater: AzurLaneConfig = State.config_updater,
-    ) -> None:
+    ) -> bool:
         try:
             changes = {}
             pin_values = {}
@@ -664,11 +675,11 @@ class AlasGUI(Frame):
                 logger.info(f"Save config {filepath_config(config_name)}, {dict_to_kv(changes)}")
 
             if self.alas_name != config_name or self.alas_config is not config_updater:
-                return
+                return True
             self.pin_remove_invalid_mark(list(changes))
             self.pin_set_invalid_mark(invalid)
             if not changes:
-                return
+                return True
             for path, value in pin_values.items():
                 pin[path.replace(".", "_")] = value
             new_hidden_args = config_updater.get_hidden_args(config)
@@ -679,8 +690,10 @@ class AlasGUI(Frame):
             self.alas_config_hidden = new_hidden_args
             self._update_select_options(config, config_updater, changes)
             toast(t("Gui.Toast.ConfigSaved"), duration=1, color="success")
+            return True
         except Exception as e:
             logger.exception(e)
+            return False
 
     def _update_select_options(self, config, config_updater, modified):
         """Refresh dependent candidates after the normal configuration save debounce."""
@@ -1271,22 +1284,35 @@ class AlasGUI(Frame):
         self.initial()
         self.alas_set_menu()
 
-    @staticmethod
-    def _create_instance(name: str, origin: str) -> Optional[str]:
+    def _create_instance(self, name: str, origin: str) -> Optional[str]:
         if not name.strip() or set(name) & set(".\\/:*?\"'<>|"):
             return "Gui.AddAlas.InvalidChar"
         if name.casefold().startswith("template"):
             return "Gui.AddAlas.InvalidPrefixTemplate"
 
+        if not origin:
+            return "Gui.AddAlas.SourceUnavailable"
         mod = get_config_mod(origin)
-        with config_file_lock(name, mod):
-            # Check inside the destination lock so two browser sessions cannot
-            # both pass the check before either one publishes its copy.
-            if (any(existing.casefold() == name.casefold() for existing in alas_instance(include_default=False))
-                    or Path(filepath_config(name, mod)).exists()):
-                return "Gui.AddAlas.FileExist"
-            data = State.config_updater.read_file(origin)
-            State.config_updater.write_file(name, data, mod)
+        try:
+            with config_file_lock(name, mod):
+                # Two sessions must not both publish under the same name.
+                instances = alas_instance(include_default=False)
+                if (any(existing.casefold() == name.casefold() for existing in instances)
+                        or Path(filepath_config(name, mod)).exists()):
+                    return "Gui.AddAlas.FileExist"
+                if origin != "template" and origin not in instances:
+                    return "Gui.AddAlas.SourceUnavailable"
+                if not self._flush_config(origin):
+                    return "Gui.AddAlas.CopyFailed"
+                # Runtime loading applies schema defaults and drops unknown fields.
+                # Copy the persisted values, including hidden and legacy settings.
+                data = read_file(filepath_config(origin, mod))
+                if not isinstance(data, dict) or not data:
+                    return "Gui.AddAlas.SourceUnavailable"
+                State.config_updater.write_file(name, data, mod)
+        except (OSError, ValueError) as exc:
+            logger.exception(exc)
+            return "Gui.AddAlas.CopyFailed"
         return None
 
     def ui_add_alas(self) -> None:
@@ -1306,37 +1332,32 @@ class AlasGUI(Frame):
 
                 err = self._create_instance(name, origin)
                 if err:
-                    clear(s)
-                    put(name, origin)
-                    put_error(t(err), scope=s)
+                    clear("AddAlas_error")
+                    put_error(t(err), scope="AddAlas_error")
                     return
 
                 self.set_aside()
-                self.active_button("aside", self.alas_name)
                 close_popup()
 
-            def put(name=None, origin=None):
-                put_input(
-                    name="AddAlas_name",
-                    label=t("Gui.AddAlas.NewName"),
-                    value=name or get_unused_name(),
-                    scope=s,
-                ),
-                put_select(
-                    name="AddAlas_copyfrom",
-                    label=t("Gui.AddAlas.CopyFrom"),
-                    options=alas_template() + alas_instance(),
-                    value=origin or "template-aes",
-                    scope=s,
-                ),
-                put_button(label=t("Gui.AddAlas.Confirm"), onclick=add, scope=s)
-
-            put()
+            put_input(
+                name="AddAlas_name",
+                label=t("Gui.AddAlas.NewName"),
+                value=get_unused_name(),
+                scope=s,
+            )
+            put_select(
+                name="AddAlas_copyfrom",
+                label=t("Gui.AddAlas.CopyFrom"),
+                options=alas_template() + alas_instance(include_default=False),
+                value="template",
+                scope=s,
+            )
+            put_button(label=t("Gui.AddAlas.Confirm"), onclick=add, scope=s)
+            put_scope("AddAlas_error", scope=s)
 
     @page_transition
     def show(self) -> None:
         self._show()
-        self.load_home = True
         self.set_aside()
         self.init_aside(name="Home")
         self.dev_set_menu()

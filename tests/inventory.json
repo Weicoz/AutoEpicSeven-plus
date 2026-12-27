@@ -25471,6 +25471,33 @@
           "reason": "切换配置后延迟回调仍写回原实例，两个实例的保存与界面反馈各自独立"
         },
         {
+          "id": "tests.core.test_runtime_ui.ConfigCreationUITests.test_selected_source_and_template_preserve_raw_flags",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "复制非当前配置与模板均保留源文件开关及旧字段"
+        },
+        {
+          "id": "tests.core.test_runtime_ui.ConfigCreationUITests.test_copy_flushes_selected_profile_and_retries_failed_save",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "只提交所选源的待保存修改，写入失败后保留修改供重试，立即与稍后复制结果一致"
+        },
+        {
+          "id": "tests.core.test_runtime_ui.ConfigCreationUITests.test_missing_or_broken_source_does_not_create_defaults",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "普通源或模板缺失与源文件损坏时不生成默认副本，源修复后可按原名重试"
+        },
+        {
           "id": "tests.core.test_runtime_ui.ConfigCreationUITests.test_case_variants_share_one_creation",
           "category": "规则",
           "requires_device": false,

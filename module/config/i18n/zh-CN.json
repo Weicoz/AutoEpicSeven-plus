@@ -1481,6 +1481,8 @@
       "CopyFrom": "从现有的配置中复制",
       "Confirm": "添加",
       "FileExist": "存在同名的配置文件，请重新输入一个",
+      "SourceUnavailable": "源配置不存在或为空，请重新选择。",
+      "CopyFailed": "保存或复制配置失败，请检查配置文件后重试。",
       "InvalidChar": "配置文件名不能包含下列任何字符：.\\/:*?\"<>|",
       "InvalidPrefixTemplate": "配置文件名不能以 template 开头"
     },

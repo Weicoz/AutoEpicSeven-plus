@@ -7,6 +7,8 @@ from contextlib import nullcontext
 from copy import deepcopy
 from datetime import datetime, timedelta
 from inspect import unwrap
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -596,7 +598,7 @@ class MaterialSelectUITests(unittest.TestCase):
 
         field = 'Combat.Combat.FastCombatCount'
         self.updater.config_name = self.gui.alas_name
-        self.gui.modified_config_queue = queue.Queue()
+        self.gui._init_config_edits()
         listen = self.start_patch('module.webui.app.pin_on_change')
         self.start_patch('module.webui.app.get_alas_config_listen_path', return_value=[field.split('.')])
         self.gui._init_alas_config_watcher()
@@ -944,12 +946,7 @@ class ConfigSelectionUITests(unittest.TestCase):
 
 
 class ConfigCreationUITests(unittest.TestCase):
-    def test_case_variants_share_one_creation(self):
-        from concurrent.futures import ThreadPoolExecutor
-        from pathlib import Path
-        from tempfile import TemporaryDirectory
-        from threading import Barrier
-
+    def setUp(self):
         from module.config.config_updater import ConfigUpdater
         from module.config.utils import read_file
 
@@ -958,29 +955,91 @@ class ConfigCreationUITests(unittest.TestCase):
               patch('module.webui.patch.patch_mimetype')):
             from module.webui import app
 
+        self.app = app
+        self.gui = app.AlasGUI.__new__(app.AlasGUI)
+        self.gui._init_config_edits()
+        self.gui.alas_name = 'current'
+        self.owner = ConfigUpdater()
+        self.owner.config_name = 'other'
+        self.gui.ALAS_ARGS = self.owner.args
+        self.read = lambda name: read_file(f'config/{name}.json')
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(directory.name)
+        Path('config').mkdir()
+        self.owner.write_file('current', {'Mail': {'Scheduler': {'Enable': True}}})
+        self.owner.write_file('other', {'Mail': {'Scheduler': {'Enable': False}},
+                                        'Restart': {'Scheduler': {'Enable': False}},
+                                        'Legacy': {'Flag': True}})
+
+    def test_selected_source_and_template_preserve_raw_flags(self):
+        selected = self.read('other')
+        self.assertIsNone(self.gui._create_instance('copy', 'other'))
+        self.assertEqual(self.read('copy'), selected)
+        self.assertEqual(self.read('other'), selected)
+        template = {'Mail': {'Scheduler': {'Enable': False}}, 'Legacy': {'Flag': False}}
+        self.owner.write_file('template', template)
+        choices = dict(self.app.alas_template())
+        self.assertIsNone(self.gui._create_instance('new', choices['template-aes']))
+        self.assertEqual(self.read('new'), template)
+
+    def test_copy_flushes_selected_profile_and_retries_failed_save(self):
+        self.gui.alas_name = self.owner.config_name
+        self.gui.alas_config = self.owner
+        with (patch.object(self.app, 'get_alas_config_listen_path', return_value=[['Mail', 'Scheduler', 'Enable']]),
+              patch.object(self.app, 'pin_on_change') as watch):
+            self.gui._init_alas_config_watcher()
+        watch.call_args.kwargs['onchange']([True])
+        # The worker has already taken the edit but its debounce interval is still open.
+        self.gui.modified_config_queue.get_nowait()
+        self.gui.alas_name = 'current'
+        self.assertIsNone(self.gui._create_instance('unrelated', 'current'))
+        self.assertEqual(self.read('unrelated'), self.read('current'))
+        self.assertFalse(self.read('other')['Mail']['Scheduler']['Enable'])
+        with (patch.object(self.owner, 'write_file', side_effect=OSError('disk full')),
+              patch.object(self.app.logger, 'exception')):
+            self.assertEqual(self.gui._create_instance('copy', 'other'), 'Gui.AddAlas.CopyFailed')
+        self.assertFalse(Path('config/copy.json').exists())
+        self.assertIsNone(self.gui._create_instance('copy', 'other'))
+        saved = self.read('other')
+        self.assertTrue(saved['Mail']['Scheduler']['Enable'])
+        self.assertEqual(self.read('copy'), saved)
+        self.assertIsNone(self.gui._create_instance('later', 'other'))
+        self.assertEqual(self.read('later'), saved)
+
+    def test_missing_or_broken_source_does_not_create_defaults(self):
+        for source in ('missing', 'template'):
+            with self.subTest(source=source):
+                self.assertEqual(self.gui._create_instance('copy', source), 'Gui.AddAlas.SourceUnavailable')
+                self.assertFalse(Path('config/copy.json').exists())
+        Path('config/other.json').write_text('{', encoding='utf-8')
+        with patch.object(self.app.logger, 'exception'):
+            self.assertEqual(self.gui._create_instance('copy', 'other'), 'Gui.AddAlas.CopyFailed')
+        self.assertFalse(Path('config/copy.json').exists())
+        self.owner.write_file('other', {'Mail': {'Scheduler': {'Enable': False}}})
+        self.assertIsNone(self.gui._create_instance('copy', 'other'))
+        self.assertEqual(self.read('copy'), self.read('other'))
+
+    def test_case_variants_share_one_creation(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
         barrier = Barrier(2)
+        sources = {'Alpha': 'current', 'alpha': 'other'}
 
         def create(name):
             barrier.wait(timeout=10)
-            return app.AlasGUI._create_instance(name, name + '-source')
+            return self.gui._create_instance(name, sources[name])
 
-        original_cwd = Path.cwd()
-        with TemporaryDirectory() as directory:
-            try:
-                os.chdir(directory)
-                Path('config').mkdir()
-                with (patch.object(ConfigUpdater, 'read_file', side_effect=lambda name: {'source': name}),
-                      ThreadPoolExecutor(max_workers=2) as pool):
-                    names = ['Alpha', 'alpha']
-                    results = list(pool.map(create, names))
-                self.assertCountEqual(results, [None, 'Gui.AddAlas.FileExist'])
-                winner = names[results.index(None)]
-                configs = list(Path('config').glob('*.json'))
-                self.assertEqual([path.stem for path in configs], [winner])
-                self.assertEqual(read_file(str(configs[0])), {'source': winner + '-source'})
-                self.assertEqual(app.AlasGUI._create_instance('ALPHA', 'another'), 'Gui.AddAlas.FileExist')
-            finally:
-                os.chdir(original_cwd)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(create, sources))
+        self.assertCountEqual(results, [None, 'Gui.AddAlas.FileExist'])
+        winner = list(sources)[results.index(None)]
+        configs = [path.stem for path in Path('config').glob('*.json')]
+        self.assertCountEqual(configs, ['current', 'other', winner])
+        self.assertEqual(self.read(winner), self.read(sources[winner]))
+        self.assertEqual(self.gui._create_instance('ALPHA', 'another'), 'Gui.AddAlas.FileExist')
 
 
 class RichLogUITests(unittest.TestCase):

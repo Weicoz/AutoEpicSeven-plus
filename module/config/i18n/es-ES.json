@@ -1481,6 +1481,8 @@
       "CopyFrom": "Copiar configuración existente",
       "Confirm": "Añadir",
       "FileExist": "Ya existe uan configuración con ese nombre, elige otro por favor.",
+      "SourceUnavailable": "La configuración de origen no existe o está vacía. Selecciona otra.",
+      "CopyFailed": "No se pudo guardar o copiar la configuración. Revisa los archivos y vuelve a intentarlo.",
       "InvalidChar": "El nombre de la configuración no puede tener los siguientes caracteres: .\\/:*?\"<>|",
       "InvalidPrefixTemplate": "El nombre de la configuración no puede empezar por 'template'"
     },
