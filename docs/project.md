@@ -100,7 +100,8 @@
 26. 商店单购弹窗超时残留修复（2026-12-28，`tasks/store/purchase.py`、`tasks/store/current.py`）：
     - 根因：友情商店 `free_mobility_40`（`40点行动力`）为单商品弹窗布局，`_store_dialog_item()` 对单/多布局分别硬编码 4 个商品名白名单，非白名单商品 OCR 返回 `None` 导致 `dismiss_store_purchase()` 拒绝点击 `POPUP_CANCEL`；`Store` 购买超时后未清理弹窗并直接失败退出，下一任务识别到残留遮罩触发 `Game page unknown`。
     - 修复：`_store_dialog_item()` 改为在 `购买商品` 标题、对应布局确认控件与 `POPUP_CANCEL` 同时命中且商品文字可读时返回归一化商品身份（跨境丢字/替换帧仍拒绝），取消只点 `POPUP_CANCEL` 绝不点确认；`dismiss_store_purchase()` 取消后允许回读到货架/商店页或已验证主界面；`CurrentStore` 新增一次性有界退出清理，覆盖 `_purchase_item` 超时/奖励超时/弹窗替换/中断/异常数量弹窗以及 `run()` 失败或异常退出，保留「确认点击后绝不二次确认购买」防双买铁律，清理无法确认安全页面时记录错误且不盲目跨页点击。
-    - 验证：新增离线单测覆盖 `40点行动力` single 弹窗取消、错标题/跨帧商品身份变化拒绝点击、取消等待有界、超时路径仅一次确认点击且成功回读货架；`tests/store` 80 项全部通过，`tests.core.test_missed_clicks.StoreMissedClickTests`、`tests.core.test_september_runtime_fixes`、`tests.core.test_data_update` 与 `tests/captured/test_store_inheritance_*` 79 项全部通过；新增夹具 `tests/fixtures/store/global_cn/20261228-031723-550.png` 已按既有隐私遮罩脱敏并登记 manifest/annotations。
+    - 验证：新增离线单测覆盖 `40点行动力` single 弹窗取消、错标题/跨帧商品身份变化拒绝点击、取消等待有界、纯标点商品文字拒绝点击、取消后经 `other_page` 验证主界面无遮罩、公开 `CurrentStore.run()` 超时仅清理一次且无二次确认、清理失败不跨页导航、`TaskEnd`/`RequestHumanTakeover`/`GameTooManyClickError`/`GameNotRunningError`/`EmulatorNotRunningError` 不触发清理；`Store.run()` 的异常捕获收窄为 `Exception` 并显式透传终止/接管类异常，`SessionInterrupted` 仅在设备运行状态可确认时清理，`__init__` 显式初始化清理标志；夹具 `tests/fixtures/store/global_cn/20261228-031723-550.png` 已按既有隐私遮罩脱敏并登记 manifest/annotations 且 `used_by` 与引用测试一一对应。
+    - 回归结果：`tests.store.test_purchase` 与 `tests/store` 全量 discover（`python -B -m unittest`）全部通过；关联 core/captured 回归单测通过。
 
 ## 相关文档
 
