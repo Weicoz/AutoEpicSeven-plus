@@ -1425,8 +1425,9 @@ class AlasGUI(Frame):
         # setup gui
         set_env(title="AES", output_animation=False)
         self._log_callback = output_register_callback(self._request_log_batch, serial_mode=True)
-        log_script = Path(__file__).with_name("assets") / "js" / "log.js"
-        run_js(log_script.read_text(encoding="utf-8"))
+        scripts = Path(__file__).with_name("assets") / "js"
+        run_js((scripts / "log.js").read_text(encoding="utf-8"))
+        run_js((scripts / "session.js").read_text(encoding="utf-8"))
         add_css(filepath_css("alas"))
         if self.is_mobile:
             add_css(filepath_css("alas-mobile"))
@@ -1437,25 +1438,6 @@ class AlasGUI(Frame):
             add_css(filepath_css("dark-alas"))
         else:
             add_css(filepath_css("light-alas"))
-
-        # Auto refresh when lost connection
-        # [For develop] Disable by run `reload=0` in console
-        run_js(
-            """
-        reload = 1;
-        WebIO._state.CurrentSession.on_session_close(
-            ()=>{
-                setTimeout(
-                    ()=>{
-                        if (reload == 1){
-                            location.reload();
-                        }
-                    }, 4000
-                )
-            }
-        );
-        """
-        )
 
         aside = get_localstorage("aside")
         self.show()
