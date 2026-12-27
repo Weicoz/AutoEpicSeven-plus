@@ -18,7 +18,14 @@ from module.base.button import ButtonWrapper, ClickButton
 from module.base.timer import Timer
 from module.base.utils import save_image
 from module.config import server
-from module.exception import RequestHumanTakeover, SessionInterrupted
+from module.config.config import TaskEnd
+from module.exception import (
+    EmulatorNotRunningError,
+    GameNotRunningError,
+    GameTooManyClickError,
+    RequestHumanTakeover,
+    SessionInterrupted,
+)
 from module.logger import logger
 from tasks.base.assets.assets_base_popup import (
     NETWORK_ERROR_ABNORMAL,
@@ -120,6 +127,8 @@ class CurrentStore(FriendshipGiftMixin, UI):
         self.buy_times_plus_asset: ButtonWrapper = BUY_TIMES_PLUS
         self._purchase_switch_cooldown = Timer(self.PURCHASE_SWITCH_COOLDOWN_SECONDS, count=0)
         self.purchase_stats: dict[str, int] = {}
+        self._purchase_exit_cleanup_done = False
+        self._purchase_exit_cleanup_ok = False
 
     def _build_free_store_items(self) -> list[ItemPurchasePlan]:
         return [
@@ -657,6 +666,12 @@ class CurrentStore(FriendshipGiftMixin, UI):
             logger.error(f'Store: purchase popup cleanup could not confirm a safe page ({reason})')
         self._purchase_exit_cleanup_ok = ok
         return ok
+
+    def _app_is_running_for_cleanup(self) -> bool:
+        try:
+            return bool(self.device.app_is_running())
+        except Exception:  # noqa: BLE001 - missing runtime state must not mask the original error
+            return True
 
     def _purchase_item(self, item: ItemPurchasePlan, *, receipt: _PurchaseReceipt | None = None) -> PurchaseResult:
         from tasks.base.resource_scheduling import ResourceCoordinator
@@ -1317,8 +1332,12 @@ class CurrentStore(FriendshipGiftMixin, UI):
         self._purchase_exit_cleanup_ok = False
         try:
             result = self._run_store()
+        except (TaskEnd, RequestHumanTakeover, GameTooManyClickError,
+                GameNotRunningError, EmulatorNotRunningError):
+            raise
         except SessionInterrupted as error:
-            self._cleanup_purchase_popup_for_exit('session interrupted')
+            if self._app_is_running_for_cleanup():
+                self._cleanup_purchase_popup_for_exit('session interrupted')
             error.retry_task = not self._purchase_submitted
             if self._purchase_submitted:
                 # Starting over could repeat an earlier purchase even if the
@@ -1326,7 +1345,7 @@ class CurrentStore(FriendshipGiftMixin, UI):
                 logger.warning('Store: purchase submitted before disconnect; wait for the next store reset')
                 self.config.task_delay(server_update=True)
             raise
-        except BaseException:
+        except Exception:
             self._cleanup_purchase_popup_for_exit('task error')
             raise
         if not result:
