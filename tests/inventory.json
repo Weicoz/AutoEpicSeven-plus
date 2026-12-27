@@ -1110,6 +1110,36 @@
       "reason": "免费商品领奖状态确认与局部超时",
       "cases": [
         {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_conquest_entry_tracks_visible_sidebar_and_waits_for_selection",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/store/global_cn/20261227-020250-147.png",
+            "tests/fixtures/store/global_cn/20261214-162358-223.png"
+          ],
+          "status": "已纳入",
+          "reason": "交易所入口随菜单移动，仅在无遮挡的商店中点击当前图标并等待目标选中。"
+        },
+        {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_conquest_sidebar_scroll_is_bounded_when_entry_stays_hidden",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "交易所入口持续在屏外时只上滑左侧菜单，限定次数并超时退出。"
+        },
+        {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_conquest_page_switch_cannot_resubmit_payment",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "切到征服点数商店后，短暂错页及旧购买框重现不会导致重复提交。"
+        },
+        {
           "id": "tests.store.test_purchase.PurchaseReplayTests.test_disconnect_only_replays_store_before_any_claim_or_payment",
           "category": "流程回放",
           "requires_device": false,

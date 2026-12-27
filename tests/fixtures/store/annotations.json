@@ -78,5 +78,21 @@
     "confidence": "high",
     "review_note": "已逐图核实为货架亮光遮挡，未见购买框。",
     "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0868",
+    "name": "store_inheritance_exchange_at_bottom_01.png",
+    "image": "tests/fixtures/store/global_cn/20261227-020250-147.png",
+    "sha256": "0558ac94acd09bcbbf805149faf5e8a8cc7a986e70662d03ab32b715d0019b9b",
+    "description_zh": "传承石货架左侧选中商店，交易所图标和文字位于画面下沿。",
+    "visible_facts": [
+      "顶部传承石标签高亮",
+      "左侧商店一行有蓝色高亮，下方为灰色交易所入口",
+      "货架可见不完整的灵魂融合体和老练企鹅"
+    ],
+    "uncertain": [],
+    "confidence": "high",
+    "review_note": "已核对交易所入口完整可见，顶部资源栏已遮盖。",
+    "review_status": "reviewed"
   }
 ]

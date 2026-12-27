@@ -716,6 +716,79 @@ class PurchaseReplayTests(unittest.TestCase):
         self.assertFalse(result.success)
         self.assertEqual(r.clicks('BUY_CONFIRM_SINGLE'), [2], r.actions)
 
+    def test_conquest_entry_tracks_visible_sidebar_and_waits_for_selection(self):
+        from tasks.store.assets.assets_store_entries import CONQUEST_POINTS_STORE_CHECK
+
+        manifest = Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json'
+        bottom = '20261227-020250-147'
+        popup = '20261214-162358-223'
+        shelf = fixture_image(manifest, bottom)
+        # Only the bottom position and the obstructed dialog were captured.
+        shifted = shelf.copy()
+        shifted[70:649, :290] = shelf[141:, :290]
+        shifted[649:, :290] = 0
+        hidden = shelf.copy()
+        hidden[660:, :290] = 0
+        selected = shelf.copy()
+        selected[70:, :290] = 0
+        selected[682:714, 25:57] = CONQUEST_POINTS_STORE_CHECK.buttons[0].image
+        r = self.replay([
+            scene(), captured_frame(popup), captured_frame('hidden'), captured_frame('hidden'),
+            captured_frame(bottom), captured_frame(bottom), scene('CONQUEST_POINTS_STORE_CHECK'),
+            scene('STORE_CHECK', 'INHERITANCE_STONE_STORE_CHECK'),
+            scene(fixture='shifted', seconds=1.2), captured_frame('selected'),
+        ])
+        r.images.update({bottom: shelf, popup: fixture_image(manifest, popup), 'hidden': hidden,
+                         'shifted': shifted, 'selected': selected})
+        r.task._load_sub_store_entry_search()
+        positions = []
+        click = r.click
+
+        def track(button):
+            positions.append(button.button)
+            click(button)
+
+        r.click = track
+        self.assertTrue(r.task._enter_conquest_points_store(skip_first_screenshot=False))
+        self.assertEqual(r.index, 9)
+        self.assertEqual(r.actions, [(2, 'swipe'), (4, 'CONQUEST_POINTS_STORE_ENTRY'),
+                                     (8, 'CONQUEST_POINTS_STORE_ENTRY')])
+        self.assertEqual(positions, [(27, 686, 51, 710), (27, 615, 51, 639)])
+
+    def test_conquest_sidebar_scroll_is_bounded_when_entry_stays_hidden(self):
+        from module.exception import RequestHumanTakeover
+
+        r = self.replay([scene('STORE_CHECK', 'COMMON_STORE_CHECK')] * 34)
+        r.task._save_debug_image = Mock()
+        with patch.object(r, 'swipe', wraps=r.swipe) as swipes, self.assertRaises(RequestHumanTakeover):
+            r.task._enter_conquest_points_store()
+        self.assertEqual(r.actions, [(0, 'swipe'), (5, 'swipe')])
+        for swipe in swipes.call_args_list:
+            (x1, y1), (x2, y2) = swipe.args
+            self.assertTrue(0 < x1 < 290 and 0 < x2 < 290 and 70 < y2 < y1 < 720)
+
+    def test_conquest_page_switch_cannot_resubmit_payment(self):
+        from tasks.store.assets.assets_store_entries import CONQUEST_POINTS_STORE_CHECK
+
+        common = scene('STORE_CHECK', 'COMMON_STORE_CHECK', 'CONQUEST_POINTS_STORE_ENTRY', 'MOROGORA')
+        exchange = scene('STORE_CHECK', 'CONQUEST_POINTS_STORE_CHECK', 'MOROGORA')
+        payment = scene('BUY_CONFIRM_SINGLE')
+        r = self.replay([common, common, exchange, exchange, exchange, payment, common, payment,
+                         exchange, exchange, exchange])
+        task = r.task
+        task._purchase_switch_cooldown = Timer(1)
+        task.purchase_stats = {}
+        task.config.StoreWeekly_BuyConquestMorogora = True
+        task.config.StoreDaily_BuyConquestMobility40 = 0
+        self.assertTrue(task._run_store_page_items(
+            'conquest points store', task._enter_conquest_points_store, task._build_conquest_store_items(),
+            store_check=CONQUEST_POINTS_STORE_CHECK,
+        ))
+        self.assertEqual(r.index, len(r.frames) - 1)
+        self.assertEqual(r.actions, [(0, 'CONQUEST_POINTS_STORE_ENTRY'), (4, 'MOROGORA'),
+                                     (5, 'BUY_CONFIRM_SINGLE')])
+        self.assertEqual(task.purchase_stats, {'conquest_morogora': 1})
+
     def test_free_store_multi_payment_requires_same_shelf_before_next_item(self):
         available = scene('FREE_STORE_CHECK', 'LESSER_ARTIFACT_CHARM', seconds=1.3)
         multi = scene('BUY_CONFIRM_MULTI', 'BUY_MAX', count=(3, 0, 3), seconds=1.3)

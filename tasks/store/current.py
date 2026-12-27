@@ -999,6 +999,9 @@ class CurrentStore(FriendshipGiftMixin, UI):
         """
         logger.info(f'Store: enter {name}')
         timeout = Timer(15, count=30).start()
+        exchange = check_button is CONQUEST_POINTS_STORE_CHECK
+        scrolls = 0
+        scroll_retry = Timer(2)
 
         while 1:
             if skip_first_screenshot:
@@ -1006,7 +1009,13 @@ class CurrentStore(FriendshipGiftMixin, UI):
             else:
                 self.device.screenshot()
 
-            if self.appear(check_button):
+            if exchange:
+                # A purchase overlay preserves the sidebar silhouettes. Require
+                # the active title and selected row before accepting either page.
+                store_active = self.match_template_color(STORE_CHECK)
+                if store_active and self.match_template_color(check_button):
+                    return True
+            elif self.appear(check_button):
                 return True
 
             if timeout.reached():
@@ -1014,7 +1023,21 @@ class CurrentStore(FriendshipGiftMixin, UI):
                 self._save_debug_image(f'enter_{name}_timeout')
                 raise RequestHumanTakeover
 
+            if exchange:
+                if not store_active or not self.match_template_color(COMMON_STORE_CHECK):
+                    self.ui_additional()
+                    continue
+                # A click in cooldown is not evidence of a missing row.
+                if not self.interval_is_reached(entry_button, interval=2):
+                    continue
             if self.appear_then_click(entry_button, interval=2):
+                continue
+            if exchange and scrolls < 2 and scroll_retry.reached():
+                # Exchange follows the common store. Swipe only the category
+                # column, leaving the item shelf and its payment flow alone.
+                self.device.swipe((155, 575), (155, 340), duration=(0.3, 0.35))
+                scrolls += 1
+                scroll_retry.reset()
                 continue
             if parent_entry_button is not None and self.appear_then_click(
                 parent_entry_button,
