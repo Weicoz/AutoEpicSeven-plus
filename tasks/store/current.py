@@ -670,8 +670,9 @@ class CurrentStore(FriendshipGiftMixin, UI):
     def _app_is_running_for_cleanup(self) -> bool:
         try:
             return bool(self.device.app_is_running())
-        except Exception:  # noqa: BLE001 - missing runtime state must not mask the original error
-            return True
+        except Exception as error:  # noqa: BLE001 - missing runtime state must not mask the original error
+            logger.warning(f'Store: cannot confirm app is running for cleanup: {error!r}')
+            return False
 
     def _purchase_item(self, item: ItemPurchasePlan, *, receipt: _PurchaseReceipt | None = None) -> PurchaseResult:
         from tasks.base.resource_scheduling import ResourceCoordinator

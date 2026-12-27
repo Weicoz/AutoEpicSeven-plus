@@ -491,25 +491,36 @@ class PurchaseReplayTests(unittest.TestCase):
         from module.exception import SessionInterrupted
         from tasks.store.current import CurrentStore
 
-        config = self.store_run_config()
-        running = iter((True, False))
-        error = SessionInterrupted('lost session')
-        device = StoreDeviceDouble(
-            config,
-            None,
-            self.clock,
-            app_is_running=lambda: next(running),
-            screenshot_error=error,
-        )
-        task = CurrentStore(config, device=device)
-        with self.assertRaises(SessionInterrupted) as caught:
-            task.run()
-        self.assertIs(caught.exception, error)
-        self.assertTrue(caught.exception.retry_task)
-        self.assertEqual(device.screenshots, 1)
-        self.assertEqual(device.clicks, [])
-        self.assertFalse(task._purchase_exit_cleanup_done)
-        config.task_delay.assert_not_called()
+        for second_result in (False, RuntimeError('adb down')):
+            with self.subTest(second_result=second_result):
+                config = self.store_run_config()
+                calls = []
+
+                def app_is_running(second_result=second_result, calls=calls):
+                    calls.append(second_result)
+                    if len(calls) == 1:
+                        return True
+                    if isinstance(second_result, BaseException):
+                        raise second_result
+                    return second_result
+
+                error = SessionInterrupted('lost session')
+                device = StoreDeviceDouble(
+                    config,
+                    None,
+                    self.clock,
+                    app_is_running=app_is_running,
+                    screenshot_error=error,
+                )
+                task = CurrentStore(config, device=device)
+                with self.assertRaises(SessionInterrupted) as caught:
+                    task.run()
+                self.assertIs(caught.exception, error)
+                self.assertTrue(caught.exception.retry_task)
+                self.assertEqual(device.screenshots, 1)
+                self.assertEqual(device.clicks, [])
+                self.assertFalse(task._purchase_exit_cleanup_done)
+                config.task_delay.assert_not_called()
 
     def _check_dashboard_route(self, config, full, frames, *, trusted=False):
         """Observe entry separately from the first navigation frame and its actual click request."""
