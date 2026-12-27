@@ -218,6 +218,27 @@ class MailMissedClickTests(MissedClickTests):
         self.assertTrue(all(i < 10 for i in r.clicks('RECEIVE')))
         self.assertGreaterEqual(r.index, 16)
 
+    def test_equipment_overlay_blocks_inbox_until_verified_return(self):
+        overlay = scene('MAIL_EQUIPMENT_OBTAINED', 'RECEIVE', 'RECEIVE_CONFIRM', page='page_mail', count=1)
+        r = self.mail([scene('RECEIVE', page='page_mail')] + [overlay] * 6
+                      + [scene('RECEIVE', page='page_mail', count=1)] * 8)
+        r.task._button_available = Mail._button_available
+        self.assertTrue(self.claim(r))
+        r.assert_retried(self, 'MAIL_EQUIPMENT_OBTAINED', 1)
+        self.assertEqual(r.clicks('RECEIVE'), [0])
+        self.assertFalse(r.clicks('RECEIVE_CONFIRM'))
+        self.assertGreater(r.index, 6)
+
+    def test_equipment_title_alone_is_not_a_mail_receipt(self):
+        r = self.mail([scene('RECEIVE', page='page_mail'), scene('MAIL_EQUIPMENT_OBTAINED')]
+                      + [scene('RECEIVE', page='page_mail')] * 7
+                      + [scene(page='page_mail', count=1)] * 8)
+        r.task._button_available = Mail._button_available
+        self.assertTrue(self.claim(r))
+        self.assertEqual(r.clicks('MAIL_EQUIPMENT_OBTAINED'), [1])
+        self.assertGreater(len(r.clicks('RECEIVE')), 1)
+        self.assertGreaterEqual(r.index, 9)
+
     def test_mail_confirmation_stays_visible_until_second_click(self):
         r = self.mail([scene('RECEIVE', page='page_mail')]
                       + [scene('RECEIVE_CONFIRM')] * 8 + [scene(page='page_mail', count=1)] * 8)
