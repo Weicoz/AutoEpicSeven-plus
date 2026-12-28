@@ -2,14 +2,14 @@
 
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from module.config import server
 
 server.set_lang('global_cn')
 
 from tasks.base.assets.assets_base_popup import AD_BUFF_X_CLOSE
-from tasks.base.page import Page, page_knights, page_knights_weekly_task
+from tasks.base.page import Page, page_knights, page_knights_support, page_knights_weekly_task
 from tasks.knights.assets.assets_knights_activity_weekly_task_entry import (
     WEEKLY_TASK_CHECK,
 )
@@ -56,6 +56,33 @@ class KnightsWeeklyPageTests(unittest.TestCase):
 
         self.assertTrue(task.ui_page_appear(page_knights_weekly_task))
         self.assertEqual(WEEKLY_TASK_CHECK.button, (364, 192, 390, 216))
+
+    def test_cn_support_to_weekly_skips_ad_close_even_with_visible_cross(self):
+        # Exercise CN routing with the shared markers from registered captures.
+        server.set_lang('cn')
+        support = fixture_image(MANIFEST, '20261002-160820-406')
+        weekly = fixture_image(MANIFEST, CAPTURES[0])
+        task = CapturedRoute([frame(0, support), frame(0.2, weekly)])
+        task.config.Emulator_PackageName = server.to_package('CN-Official')
+        task.handle_ad_buff_x_close = Mock(side_effect=AssertionError('support closed as an ad'))
+        # This module imports the global page registry. Only scan the three
+        # guild pages also registered in a fresh CN process.
+        pages = (page_knights, page_knights_support, page_knights_weekly_task)
+        with patch.object(Page, 'iter_pages', side_effect=lambda: iter(pages)):
+            task.run_route(page_knights_weekly_task)
+        self.assertEqual([button.name for _, button, _ in task.clicks], ['WEEKLY_TASK_ENTRY'])
+        self.assertFalse(task.ui_additional())
+        task.handle_ad_buff_x_close.assert_not_called()
+
+    def test_cn_dimmed_support_still_allows_popup_recovery(self):
+        server.set_lang('cn')
+        task = CapturedRoute([frame(0, fixture_image(MANIFEST, '20261018-142109-419'))])
+        task.appear_then_click = Mock(return_value=False)
+        task.handle_broadcast = Mock(return_value=False)
+        task.handle_skip_tutorial = Mock(return_value=False)
+        task.handle_ad_buff_x_close = Mock(return_value=True)
+        self.assertTrue(task.ui_additional())
+        task.handle_ad_buff_x_close.assert_called_once()
 
     def test_weekly_return_retries_visible_close_until_home_arrives(self):
         current = fixture_image(MANIFEST, CAPTURES[0])

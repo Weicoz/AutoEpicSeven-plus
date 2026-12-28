@@ -42,6 +42,8 @@ from tasks.base.route_entry import match_route_entry
 from tasks.base.resource_bar import ResourceBarMixin
 from tasks.knights.assets.assets_knights_gvg import KNIGHTS_CREST, KNIGHTS_NOT_ENOUGH_PEOPLE
 from tasks.knights.assets.assets_knights_activity_entries import ACTIVITY_PANEL_CHECK
+from tasks.knights.assets.assets_knights_activity_support_entry import SUPPORT_CHECK
+from tasks.knights.assets.assets_knights_activity_weekly_task_entry import WEEKLY_TASK_CHECK
 from tasks.login.assets.assets_login import (
     LOGGED_OUT,
     LOGIN_AGE_RATING,
@@ -731,9 +733,13 @@ class UI(ResourceBarMixin, MainPage):
         # The guild activity panel uses the same bottom close artwork as ads.
         # A usable panel belongs to the page graph: generic popup handlers must
         # not close it before ui_goto can follow a sibling-tab edge. Check color
-        # as well as the title, so a dimmed panel behind a real modal does not
-        # suppress that modal's normal recovery handlers.
-        if server_.lang == 'global_cn' and ACTIVITY_PANEL_CHECK.match_template_color(
+        # as well as shape, so a dimmed panel still allows popup recovery.
+        # CN has no localized panel title. Its two routed tabs use shared icons.
+        if server_.lang == 'cn':
+            if (SUPPORT_CHECK.match_template_color(self.device.image, threshold=25)
+                    or WEEKLY_TASK_CHECK.match_template_color(self.device.image, threshold=25)):
+                return False
+        elif server_.lang == 'global_cn' and ACTIVITY_PANEL_CHECK.match_template_color(
             self.device.image, threshold=25
         ):
             return False
