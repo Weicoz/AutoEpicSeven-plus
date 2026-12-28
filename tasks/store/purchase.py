@@ -4,6 +4,7 @@ from copy import copy
 from dataclasses import dataclass
 from typing import Literal
 
+import cv2
 
 from module.base.button import ButtonWrapper, ClickButton
 from module.base.timer import Timer
@@ -79,13 +80,29 @@ def _store_balance(image, currency, name):
     gold.load_search((left, 0, 977, 58))
     if not gold.match_template(image) or not 10 <= gold.button[0] - left <= 120:
         return None
-    return _store_number(image[17:49, left:gold.button[0]], name)
+    crop = image[17:49, left:gold.button[0]]
+    value = _store_number(crop, name)
+    if value is not None:
+        return value
+    # Short balances can have more padding than ink. Keep every white glyph,
+    # including separators, and never lower the confidence threshold.
+    return _read_number_strip(crop, name, (175, 175, 175), (255, 255, 255))
+
+
+def _read_number_strip(crop, name, lower, upper):
+    x, _, width, _ = cv2.boundingRect(cv2.inRange(crop, lower, upper))
+    if not width or x == 0 or x + width == crop.shape[1]:
+        return None
+    return _store_number(crop[:, max(0, x - 6):x + width + 6], name)
+
+
+_FULL_WIDTH_DIGITS = str.maketrans('０１２３４５６７８９', '0123456789')
 
 
 def _store_number(crop, name):
     reader = Ocr(ClickButton((0, 0, crop.shape[1], crop.shape[0]), name=name), lang='cn')
     text, score = reader.ocr_multi_lines([crop])[0]
-    text = text.strip()
+    text = text.strip().translate(_FULL_WIDTH_DIGITS)
     if score < 0.85 or not re.fullmatch(r'(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)', text):
         return None
     return int(text.replace(',', ''))
@@ -98,9 +115,9 @@ def verify_transmit_payment(device, *, single: bool, expected: str, total: int) 
 
 
 def verify_conquest_payment(device, *, single: bool, expected: str, total: int) -> bool:
-    from tasks.base.assets.assets_base_resource_bar import CONQUEST_POINT_ICON
+    from tasks.store.assets.assets_store_actions import CONQUEST_POINT_PRICE
 
-    return _verify_payment(device, CONQUEST_POINT_ICON, single, expected, total)
+    return _verify_payment(device, CONQUEST_POINT_PRICE, single, expected, total)
 
 
 def _verify_payment(device, currency, single, expected, total):
@@ -111,8 +128,10 @@ def _verify_payment(device, currency, single, expected, total):
     price.load_search((585, y - 40, 653, y + 40))
     if not price.match_template_color(device.image):
         return False
-    x = price.button[2]
-    return _store_number(device.image[y - 14:y + 14, x + 14:x + 80], 'StoreCost') == total
+    # The price is centered in the dark pill. Anchor the entire numeric field
+    # before trimming padding so a larger total cannot be cropped to fit.
+    strip = device.image[y - 12:y + 12, price.button[2] + 5:740]
+    return _read_number_strip(strip, 'StoreCost', (170, 130, 0), (255, 255, 170)) == total
 
 
 def _store_shelf_has_content(image) -> bool:

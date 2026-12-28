@@ -773,8 +773,23 @@ class PurchaseReplayTests(unittest.TestCase):
             device.image[:60, :977] = 0
             self.assertIsNone(read_conquest_balance(device))
 
+    def test_single_digit_price_keeps_the_whole_amount(self):
+        from tasks.store.purchase import verify_transmit_payment
+
+        image = fixture_image(Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json',
+                              '20261214-165403-170').copy()
+        device = SimpleNamespace(config=self.store_config('cn'), image=image)
+        self.assertFalse(verify_transmit_payment(device, single=False, expected='魔罗戈拉', total=5))
+        self.assertTrue(verify_transmit_payment(device, single=False, expected='魔罗戈拉', total=15))
+        record_frame('synthetic:single-digit-store-price')
+        # Remove the tens digit from the captured 15, preserving the ones glyph.
+        image[576:604, 654:692] = image[576:604, 654:655]
+        self.assertTrue(verify_transmit_payment(device, single=False, expected='魔罗戈拉', total=5))
+        self.assertFalse(verify_transmit_payment(device, single=False, expected='魔罗戈拉', total=15))
+
     def test_conquest_payment_requires_points_and_matching_total(self):
-        from tasks.base.assets.assets_base_resource_bar import CONQUEST_POINT_ICON, GOLD_ICON
+        from tasks.base.assets.assets_base_resource_bar import GOLD_ICON
+        from tasks.store.assets.assets_store_actions import CONQUEST_POINT_PRICE
         from tasks.store.purchase import verify_conquest_payment
 
         image = fixture_image(Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json',
@@ -783,7 +798,7 @@ class PurchaseReplayTests(unittest.TestCase):
         # Use a real quantity dialog and its printed 15, replacing only the currency.
         # The check must distinguish the icon independently of the price and title.
         record_frame('synthetic:conquest-payment-currency')
-        for icon, accepted in ((GOLD_ICON, False), (CONQUEST_POINT_ICON, True)):
+        for icon, accepted in ((GOLD_ICON, False), (CONQUEST_POINT_PRICE, True)):
             pixels = icon.buttons[0].image
             image[565:615, 585:653] = 0
             image[575:575+pixels.shape[0], 600:600+pixels.shape[1]] = pixels

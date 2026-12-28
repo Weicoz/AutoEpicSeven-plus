@@ -1,7 +1,7 @@
 from module.base.button import Button, ButtonWrapper
 
 # This file was auto-generated, do not modify it manually. To generate:
-# ``` python -m dev_tools.button_extract ```
+# ``` python -m dev_tools.assets.button_extract ```
 
 BUY_CONFIRM_MULTI = ButtonWrapper(
     name='BUY_CONFIRM_MULTI',
@@ -93,6 +93,16 @@ BUY_TIMES_PLUS = ButtonWrapper(
         search=(803, 442, 863, 501),
         color=(65, 74, 85),
         button=(823, 462, 843, 481),
+    ),
+)
+CONQUEST_POINT_PRICE = ButtonWrapper(
+    name='CONQUEST_POINT_PRICE',
+    share=Button(
+        file='./assets/share/store/actions/CONQUEST_POINT_PRICE.png',
+        area=(609, 492, 645, 528),
+        search=(589, 472, 665, 548),
+        color=(95, 78, 39),
+        button=(609, 492, 645, 528),
     ),
 )
 OCR_BUY_TIMES = ButtonWrapper(
