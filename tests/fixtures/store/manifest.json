@@ -11,7 +11,7 @@
       "source_sha256": "c6e83bee48ac7556ec33cc9ba18b6de953d086caa85997ec6c8b8f696c905a87",
       "privacy_redaction": [[300, 0, 1280, 72], [0, 667, 1280, 720]],
       "used_by": [
-        "tests.store.test_purchase.PurchaseReplayTests.test_payment_requires_complete_amount_in_each_store_layout"
+        "tests.store.test_purchase.PurchaseReplayTests.test_store_item_matches_shifted_single_and_multi_dialogs"
       ]
     },
     "20261228-120027-259": {
@@ -24,7 +24,7 @@
       "source_sha256": "80b23923b05037d1e515fc005b9f508ef46ed442de39d0dae0476b223f4958e6",
       "privacy_redaction": [[300, 0, 1280, 72], [0, 667, 1280, 720]],
       "used_by": [
-        "tests.store.test_purchase.PurchaseReplayTests.test_payment_requires_complete_amount_in_each_store_layout"
+        "tests.store.test_purchase.PurchaseReplayTests.test_store_item_matches_shifted_single_and_multi_dialogs"
       ]
     },
     "20261227-020250-147": {
@@ -122,8 +122,8 @@
         ]
       ],
       "used_by": [
-        "tests.store.test_purchase.PurchaseReplayTests.test_single_digit_price_keeps_the_whole_amount",
-        "tests.store.test_purchase.PurchaseReplayTests.test_conquest_payment_requires_points_and_matching_total",
+        "tests.store.test_purchase.PurchaseReplayTests.test_store_item_matches_without_readable_amount_or_name",
+        "tests.store.test_purchase.PurchaseReplayTests.test_store_item_rejects_missing_artwork_despite_matching_name",
         "tests.store.test_purchase.PurchaseReplayTests.test_dashboard_after_store_timeout_cancels_only_the_visible_dialog",
         "tests.store.test_purchase.PurchaseReplayTests.test_store_wrong_gift_and_zero_quantity_never_authorize_payment",
         "tests.store.test_purchase.PurchaseReplayTests.test_dashboard_never_navigates_from_an_obscured_store_frame",

@@ -27,15 +27,3 @@ SILVER_TRANSMIT_BALANCE = ButtonWrapper(
     global_cn=None,
     global_en=None,
 )
-SILVER_TRANSMIT_PRICE = ButtonWrapper(
-    name='SILVER_TRANSMIT_PRICE',
-    cn=Button(
-        file='./assets/cn/store/transmit/SILVER_TRANSMIT_PRICE.png',
-        area=(602, 570, 629, 608),
-        search=(582, 550, 649, 628),
-        color=(49, 125, 108),
-        button=(602, 570, 629, 608),
-    ),
-    global_cn=None,
-    global_en=None,
-)

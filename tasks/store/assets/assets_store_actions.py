@@ -95,16 +95,6 @@ BUY_TIMES_PLUS = ButtonWrapper(
         button=(823, 462, 843, 481),
     ),
 )
-CONQUEST_POINT_PRICE = ButtonWrapper(
-    name='CONQUEST_POINT_PRICE',
-    share=Button(
-        file='./assets/share/store/actions/CONQUEST_POINT_PRICE.png',
-        area=(609, 492, 645, 528),
-        search=(589, 472, 665, 548),
-        color=(95, 78, 39),
-        button=(609, 492, 645, 528),
-    ),
-)
 OCR_BUY_TIMES = ButtonWrapper(
     name='OCR_BUY_TIMES',
     share=Button(
@@ -145,26 +135,6 @@ OCR_STORE_ITEM_SINGLE = ButtonWrapper(
         button=(637, 335, 850, 365),
     ),
 )
-OCR_STORE_PRICE_MULTI = ButtonWrapper(
-    name='OCR_STORE_PRICE_MULTI',
-    share=Button(
-        file='./assets/share/store/actions/OCR_STORE_PRICE_MULTI.png',
-        area=(650, 578, 754, 602),
-        search=(585, 550, 653, 630),
-        color=(20, 34, 16),
-        button=(650, 578, 754, 602),
-    ),
-)
-OCR_STORE_PRICE_SINGLE = ButtonWrapper(
-    name='OCR_STORE_PRICE_SINGLE',
-    share=Button(
-        file='./assets/share/store/actions/OCR_STORE_PRICE_SINGLE.png',
-        area=(650, 498, 740, 522),
-        search=(585, 470, 653, 550),
-        color=(35, 45, 20),
-        button=(650, 498, 740, 522),
-    ),
-)
 OCR_STORE_TITLE_MULTI = ButtonWrapper(
     name='OCR_STORE_TITLE_MULTI',
     share=Button(
@@ -185,13 +155,33 @@ OCR_STORE_TITLE_SINGLE = ButtonWrapper(
         button=(565, 132, 715, 180),
     ),
 )
-STORE_CANCEL_MULTI_SEARCH = ButtonWrapper(
-    name='STORE_CANCEL_MULTI_SEARCH',
+STORE_ITEM_MULTI_SEARCH = ButtonWrapper(
+    name='STORE_ITEM_MULTI_SEARCH',
     share=Button(
-        file='./assets/share/store/actions/STORE_CANCEL_MULTI_SEARCH.png',
-        area=(364, 550, 574, 630),
-        search=(344, 530, 594, 650),
-        color=(59, 58, 56),
-        button=(364, 550, 574, 630),
+        file='./assets/share/store/actions/STORE_ITEM_MULTI_SEARCH.png',
+        area=(483, 241, 625, 378),
+        search=(463, 221, 645, 398),
+        color=(52, 61, 65),
+        button=(483, 241, 625, 378),
+    ),
+)
+STORE_ITEM_SINGLE_SEARCH = ButtonWrapper(
+    name='STORE_ITEM_SINGLE_SEARCH',
+    share=Button(
+        file='./assets/share/store/actions/STORE_ITEM_SINGLE_SEARCH.png',
+        area=(470, 284, 613, 420),
+        search=(450, 264, 633, 440),
+        color=(45, 65, 77),
+        button=(470, 284, 613, 420),
+    ),
+)
+STORE_MOBILITY_ICON = ButtonWrapper(
+    name='STORE_MOBILITY_ICON',
+    share=Button(
+        file='./assets/share/store/actions/STORE_MOBILITY_ICON.png',
+        area=(371, 217, 426, 299),
+        search=(351, 197, 446, 319),
+        color=(122, 113, 112),
+        button=(371, 217, 426, 299),
     ),
 )

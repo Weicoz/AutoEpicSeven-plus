@@ -30,7 +30,6 @@ from tasks.base.ui import UI
 from tasks.store.friendship_gift import FriendshipGiftMixin
 from tasks.store.assets.assets_store_friendship_gift import FRIENDSHIP_GIFT_ITEM
 from tasks.store.purchase import (
-    TRANSMIT_TITLES,
     ItemPurchasePlan,
     PurchaseCounterPreset,
     PurchaseResult,
@@ -43,9 +42,8 @@ from tasks.store.purchase import (
     plan_purchase_selection,
     resolve_period_purchase_quantity,
     read_conquest_balance,
-    verify_conquest_payment,
     read_transmit_balance,
-    verify_transmit_payment,
+    verify_store_item,
 )
 from tasks.store.assets.assets_store_actions import (
     BUY_CONFIRM_MULTI,
@@ -88,7 +86,7 @@ from tasks.store.assets.assets_store_entries import (
 PurchasePopupLayout = Literal['unknown', 'single', 'multi']
 
 
-_CONQUEST_GOODS = {MOROGORA: (150, '魔罗戈拉'), MOBILITY_40: (30, '40点行动力')}
+_CONQUEST_PRICES = {MOROGORA: 150, MOBILITY_40: 30}
 
 # Prices are per purchase, including both charms in each accessory bundle.
 _TRANSMIT_PRICES = {
@@ -908,15 +906,8 @@ class CurrentStore(FriendshipGiftMixin, UI):
                     continue
 
             if quantity_resolved and receipt is not None and receipt.affordable is not None:
-                if receipt.store_check is CONQUEST_POINTS_STORE_CHECK:
-                    price, title = _CONQUEST_GOODS[item.asset]
-                    verify = verify_conquest_payment
-                else:
-                    price, title = _TRANSMIT_PRICES[item.asset], TRANSMIT_TITLES[item.name]
-                    verify = verify_transmit_payment
-                if purchase_quantity > receipt.affordable or not verify(
-                    self.device, single=current_layout == 'single', expected=title,
-                    total=purchase_quantity * price,
+                if purchase_quantity > receipt.affordable or not verify_store_item(
+                    self.device, single=current_layout == 'single', expected=item.asset,
                 ):
                     purchase_counter = (0, 0, 0)
                     pending_quantity_adjustment = current_layout == 'multi'
@@ -1230,7 +1221,7 @@ class CurrentStore(FriendshipGiftMixin, UI):
         first = True
         for item in items:
             if conquest:
-                price, _ = _CONQUEST_GOODS[item.asset]
+                price = _CONQUEST_PRICES[item.asset]
                 affordable = balance // price
                 if not affordable:
                     logger.info(f'{item.name}: skip, conquest points={balance}, price={price}')

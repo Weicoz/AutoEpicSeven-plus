@@ -3295,7 +3295,7 @@
           "reason": "用国际服竞技场资源栏核对征服点数，遮挡货币图标后不采用读数"
         },
         {
-          "id": "tests.store.test_purchase.PurchaseReplayTests.test_single_digit_price_keeps_the_whole_amount",
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_store_item_matches_without_readable_amount_or_name",
           "category": "截图识别",
           "requires_device": false,
           "has_automatic_assertion": true,
@@ -3303,10 +3303,10 @@
             "tests/fixtures/store/cn/20261214-165403-170.png"
           ],
           "status": "已纳入",
-          "reason": "对照国服原价和移除十位后的单价，拒绝只读到个位的错误总价"
+          "reason": "遮挡国服弹窗金额、币种和商品名，仍能按图像识别魔罗戈拉并拒绝其他商品"
         },
         {
-          "id": "tests.store.test_purchase.PurchaseReplayTests.test_conquest_payment_requires_points_and_matching_total",
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_store_item_rejects_missing_artwork_despite_matching_name",
           "category": "截图识别",
           "requires_device": false,
           "has_automatic_assertion": true,
@@ -3314,7 +3314,7 @@
             "tests/fixtures/store/cn/20261214-165403-170.png"
           ],
           "status": "已纳入",
-          "reason": "在国服购买弹窗中替换币种图标，核对征服点、商品和总价"
+          "reason": "国服购买弹窗保留商品名和金额，遮挡魔罗戈拉图像后拒绝付款"
         },
         {
           "id": "tests.store.test_purchase.PurchaseReplayTests.test_conquest_budget_skips_caps_and_debits_only_settled_purchases",
@@ -3323,7 +3323,7 @@
           "has_automatic_assertion": true,
           "fixtures": [],
           "status": "已纳入",
-          "reason": "征服点不足时跳过或限购，按结算数量扣减余额"
+          "reason": "按价目表计算征服点预算，余额不足时跳过或限购，按结算数量扣减余额"
         },
         {
           "id": "tests.store.test_purchase.PurchaseReplayTests.test_conquest_entry_tracks_visible_sidebar_and_waits_for_selection",
@@ -3587,7 +3587,7 @@
           "reason": "免费商品单击直接领奖；奖励等待、关闭重试与无进展局部退出"
         },
         {
-          "id": "tests.store.test_purchase.PurchaseReplayTests.test_payment_requires_complete_amount_in_each_store_layout",
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_store_item_matches_shifted_single_and_multi_dialogs",
           "category": "截图识别",
           "requires_device": false,
           "has_automatic_assertion": true,
@@ -3596,7 +3596,7 @@
             "tests/fixtures/store/cn/20261228-120027-259.png"
           ],
           "status": "已纳入",
-          "reason": "实图核对单件征服点数与批量银光传承石的商品和总价，模拟弹窗偏移及价格截断，错币种或残缺金额不能付款"
+          "reason": "国服单件与批量购买弹窗偏移前后均按商品图像核验，拒绝错误商品与布局"
         },
         {
           "id": "tests.store.test_purchase.PurchaseReplayTests.test_dashboard_after_store_timeout_cancels_only_the_visible_dialog",

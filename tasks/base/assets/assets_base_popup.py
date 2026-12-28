@@ -136,14 +136,14 @@ POPUP_CANCEL = ButtonWrapper(
     cn=Button(
         file='./assets/cn/base/popup/POPUP_CANCEL.png',
         area=(514, 485, 552, 504),
-        search=(443, 443, 559, 566),
+        search=(364, 443, 574, 630),
         color=(163, 156, 151),
         button=(514, 485, 552, 504),
     ),
     global_cn=Button(
         file='./assets/global_cn/base/popup/POPUP_CANCEL.png',
         area=(513, 450, 553, 470),
-        search=(443, 443, 559, 566),
+        search=(364, 443, 574, 630),
         color=(149, 141, 135),
         button=(513, 450, 553, 470),
     ),

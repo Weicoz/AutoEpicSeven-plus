@@ -66,8 +66,8 @@ class StoreInheritanceCooldownTest(unittest.TestCase):
         return store
 
     def scroll_replay(self, clock, frames):
-        # Synthetic dialogs have no price pixels. Shelf and balance use real frames.
-        verify = patch('tasks.store.current.verify_transmit_payment', return_value=True)
+        # Synthetic dialogs have no item artwork. Shelf and balance use real frames.
+        verify = patch('tasks.store.current.verify_store_item', return_value=True)
         verify.start()
         self.addCleanup(verify.stop)
         # Views A and B are the registered shelf before/after a simulated

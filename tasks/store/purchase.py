@@ -6,7 +6,7 @@ from typing import Literal
 
 import cv2
 
-from module.base.button import ButtonWrapper, ClickButton
+from module.base.button import ButtonWrapper, ClickButton, match_template
 from module.base.timer import Timer
 from module.base.utils import area_offset
 from module.ocr.language import resolve_ocr_lang as resolve_ocr_lang
@@ -27,7 +27,6 @@ TRANSMIT_MULTI = {
     'inheritance_lesser_artifact_charm': '下级神器强化石',
     'inheritance_lesser_accessory_charm': '下级饰品强化石',
 }
-TRANSMIT_TITLES = TRANSMIT_SINGLE | TRANSMIT_MULTI
 
 
 def _store_dialog_item(device, *, single=False, offset=(0, 0)) -> str | None:
@@ -89,18 +88,13 @@ def _store_balance(image, currency, name):
     if not gold.match_template(image) or not 10 <= gold.button[0] - left <= 120:
         return None
     crop = image[top:bottom, left:gold.button[0]]
-    return _read_number_strip(crop, name, (175, 175, 175), (255, 255, 255), full_width=True)
-
-
-def _read_number_strip(crop, name, lower, upper, *, full_width=False):
     # Check every edge before either OCR pass. A clipped prefix can leave a
     # valid but much smaller amount, even with a high recognition score.
-    x, y, width, height = cv2.boundingRect(cv2.inRange(crop, lower, upper))
+    x, y, width, height = cv2.boundingRect(cv2.inRange(crop, (175, 175, 175), (255, 255, 255)))
     if not x or not y or x + width == crop.shape[1] or y + height == crop.shape[0]:
         return None
-    # Preserve separators on the resource bar. Short balances can have more
-    # padding than ink, so also allow the same tight crop used for prices.
-    if full_width and (x > 6 or x + width + 6 < crop.shape[1]):
+    # Short balances may have more padding than ink.
+    if x > 6 or x + width + 6 < crop.shape[1]:
         value = _store_number(crop, name)
         if value is not None:
             return value
@@ -119,42 +113,26 @@ def _store_number(crop, name):
     return int(text.replace(',', ''))
 
 
-def verify_transmit_payment(device, *, single: bool, expected: str, total: int) -> bool:
-    from tasks.store.assets.assets_store_transmit import SILVER_TRANSMIT_PRICE
-
-    return _verify_payment(device, SILVER_TRANSMIT_PRICE, single, expected, total)
-
-
-def verify_conquest_payment(device, *, single: bool, expected: str, total: int) -> bool:
-    from tasks.store.assets.assets_store_actions import CONQUEST_POINT_PRICE
-
-    return _verify_payment(device, CONQUEST_POINT_PRICE, single, expected, total)
-
-
-def _verify_payment(device, currency, single, expected, total):
+def verify_store_item(device, *, single: bool, expected: ButtonWrapper) -> bool:
     from tasks.store.assets.assets_store_actions import (
         BUY_CONFIRM_MULTI,
         BUY_CONFIRM_SINGLE,
-        OCR_STORE_PRICE_MULTI,
-        OCR_STORE_PRICE_SINGLE,
+        STORE_ITEM_MULTI_SEARCH,
+        STORE_ITEM_SINGLE_SEARCH,
+        STORE_MOBILITY_ICON,
     )
+    from tasks.store.assets.assets_store_items import MOBILITY_40
 
     confirm = BUY_CONFIRM_SINGLE if single else BUY_CONFIRM_MULTI
     if not confirm.match_template(device.image):
         return False
-    offset = confirm.button_offset
-    if _store_dialog_item(device, single=single, offset=offset) != expected:
-        return False
-    field = OCR_STORE_PRICE_SINGLE if single else OCR_STORE_PRICE_MULTI
-    price = copy(currency.buttons[0])
-    price.load_search(area_offset(field.search, offset))
-    if not price.match_template_color(device.image):
-        return False
-    # The icon's right edge varies by currency. Include all ink between it
-    # and the end of the price field before trimming the empty margins.
-    _, top, right, bottom = area_offset(field.area, offset)
-    strip = device.image[top:bottom, price.button[2]:right]
-    return _read_number_strip(strip, 'StoreCost', (170, 130, 0), (255, 255, 170)) == total
+    field = STORE_ITEM_SINGLE_SEARCH if single else STORE_ITEM_MULTI_SEARCH
+    left, top, right, bottom = area_offset(field.area, confirm.button_offset)
+    # The dialog renders shelf artwork at 128%. Exclude the stamina card's
+    # purchase limit, which is not part of the item in the dialog.
+    icon = STORE_MOBILITY_ICON if expected is MOBILITY_40 else expected
+    template = cv2.resize(icon.buttons[0].image, None, fx=1.28, fy=1.28)
+    return match_template(device.image[top:bottom, left:right], template)
 
 
 def _store_shelf_has_content(image) -> bool:
@@ -204,7 +182,6 @@ def dismiss_store_purchase(device, *, other_page: Callable[[], bool] | None = No
         BUY_CONFIRM_SINGLE,
         BUY_MAX,
         BUY_MIN,
-        STORE_CANCEL_MULTI_SEARCH,
     )
     from tasks.store.assets.assets_store_entries import STORE_CHECK
 
@@ -217,8 +194,6 @@ def dismiss_store_purchase(device, *, other_page: Callable[[], bool] | None = No
     # check: a single-item dialog has a different cancel row and no slider.
     single = BUY_CONFIRM_SINGLE.match_template_color(device.image)
     cancel = copy(POPUP_CANCEL.buttons[0])
-    if not single:
-        cancel.load_search(STORE_CANCEL_MULTI_SEARCH.area)
     x1, y1, x2, y2 = STORE_CHECK.area
 
     def identify():
