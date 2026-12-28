@@ -146,8 +146,6 @@ class KnightsTeamBattleMixin(KnightsTeamBattleStatusMixin):
     def run_team_battle(self, skip_first_screenshot=True) -> bool:
         logger.info("Knights: team battle")
         timeout = Timer(self.TEAM_BATTLE_FLOW_TIMEOUT_SECONDS, count=360).start()
-        entry_pending = Timer(self.TEAM_BATTLE_ENTRY_PENDING_SECONDS, count=0)
-        entry_clicked = False
         ocr_attempts = 0
         self._reset_team_battle_status_runtime()
 
@@ -204,21 +202,11 @@ class KnightsTeamBattleMixin(KnightsTeamBattleStatusMixin):
                 timeout.reset()
                 continue
 
-            if self._is_knights_home(interval=1):
-                if self._is_team_battle_locked(interval=1):
+            if self._is_knights_home():
+                if self._is_team_battle_locked():
                     logger.info("Team battle is locked, skip for now")
                     self._update_team_battle_dashboard_locked()
                     return True
 
-                if self.appear_then_click(TEAM_BATTLE_OPENING, interval=1):
+                if self.appear_then_click(TEAM_BATTLE_OPENING, interval=self.TEAM_BATTLE_ENTRY_PENDING_SECONDS):
                     logger.info("Team battle: knights home -> team battle")
-                    entry_clicked = True
-                    entry_pending.reset()
-                    timeout.reset()
-                    continue
-
-                if entry_clicked:
-                    if entry_pending.reached():
-                        logger.warning("Team battle entry did not leave knights page in time")
-                        return False
-                    continue

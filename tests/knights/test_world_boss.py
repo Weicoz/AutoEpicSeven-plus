@@ -312,6 +312,23 @@ class WorldBossReplayTests(unittest.TestCase):
         self.assertEqual(task._weekly_contribution_tier_state.call_count, 2)
         self.assertEqual(replay.actions, [])
 
+    def test_slow_guild_entry_does_not_read_support_title_or_repeat_click(self):
+        home = scene('KNIGHTS_CHECK', 'WORLD_BOSS_OPENING', 'BACK', seconds=0.25)
+        replay = self.replay([home] * 18 + [scene('CHOOSE_TEAM')])
+        task = replay.task
+        task._is_world_boss_locked = lambda: False
+        with patch.object(task, '_check_empty_support_team') as check:
+            self.assertEqual(task._enter_world_boss(), 'entered')
+            check.assert_not_called()
+        self.assertEqual(replay.actions, [(0, 'WORLD_BOSS_OPENING')])
+
+    def test_guild_entry_retries_when_first_tap_was_lost(self):
+        home = scene('KNIGHTS_CHECK', 'WORLD_BOSS_OPENING', seconds=1)
+        replay = self.replay([home] * 8 + [scene('CHOOSE_TEAM')])
+        replay.task._is_world_boss_locked = lambda: False
+        self.assertEqual(replay.task._enter_world_boss(), 'entered')
+        replay.assert_retried(self, 'WORLD_BOSS_OPENING', replay.task.WORLD_BOSS_ENTRY_PENDING_SECONDS)
+
     def test_zero_attempts_exit_without_any_click(self):
         replay = self.replay([scene('CHOOSE_TEAM', attempts=0, stamina=0)])
         self.assertEqual(replay.task._world_boss_once(), 'exhausted')
