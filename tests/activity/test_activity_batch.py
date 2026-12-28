@@ -228,5 +228,5 @@ class CapturedBatchTests(ActivityReplayCase):
             self.assertTrue(r.task._run_pending(pending))
         self.assertFalse(pending)
         self.assertEqual(r.actions, [(0, "DETECTIVE_CLAIM_180"), (1, "TOUCH_TO_CLOSE"),
-                                    (3, "EPIC_PATH_TASK_ENTRY"), (4, "EPIC_PATH_TASK_CLOSE")])
+                                    (3, "EPIC_PATH_TASK_ENTRY"), (4, "AD_BUFF_X_CLOSE")])
         self.assertEqual(len(r.task.config.values), 2)

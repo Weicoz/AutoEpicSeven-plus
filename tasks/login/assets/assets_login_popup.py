@@ -65,18 +65,6 @@ EPISODE_UPDATE = ButtonWrapper(
     global_cn=None,
     global_en=None,
 )
-EPISODE_UPDATE_CLOSE = ButtonWrapper(
-    name='EPISODE_UPDATE_CLOSE',
-    cn=Button(
-        file='./assets/cn/login/popup/EPISODE_UPDATE_CLOSE.png',
-        area=(584, 679, 675, 701),
-        search=(564, 659, 695, 720),
-        color=(72, 88, 108),
-        button=(584, 679, 675, 701),
-    ),
-    global_cn=None,
-    global_en=None,
-)
 LOGIN_NETWORK_ERROR_10001 = ButtonWrapper(
     name='LOGIN_NETWORK_ERROR_10001',
     cn=None,

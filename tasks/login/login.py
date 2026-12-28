@@ -64,10 +64,12 @@ from module.exception import GameNotRunningError, RequestHumanTakeover
 from module.logger import logger
 from module.ocr.ocr import Duration, OcrWhiteLetterOnComplexBackground
 from tasks.base.assets.assets_base_popup import (
+    AD_BUFF_X_CLOSE,
     NETWORK_ERROR_ABNORMAL,
     NETWORK_ERROR_DISCONNECT,
 )
 from tasks.base.page import BACK
+from tasks.base.popup import match_active_close
 from tasks.base.ui import UI
 from tasks.login.assets.assets_login import (
     GAME_UPGRADE_AVAILABLE,
@@ -91,7 +93,6 @@ from tasks.login.assets.assets_login_popup import (
     ADVERTISE_RHIANNALUCIELLA,
     ADVERTISE_STATUE,
     EPISODE_UPDATE,
-    EPISODE_UPDATE_CLOSE,
     RETURN_ADVENTURE,
     RETURN_CHECK_IN,
     RETURN_CHECK_IN_CONFIRM,
@@ -232,13 +233,20 @@ class Login(UI):
                 (STORY_SKIP_PROMPT, STORY_SKIP_CONFIRM),
                 (RETURN_CHECK_IN, RETURN_CHECK_IN_CONFIRM),
                 (RETURN_STORY, RETURN_STORY_SKIP),
-                (EPISODE_UPDATE, EPISODE_UPDATE_CLOSE),
             ):
                 if self.match_template_color(title, similarity=0.9):
                     if self.match_template_color(action, interval=2, similarity=0.9):
                         self.device.click(action)
                         return True
                     return False
+            if self.match_template_color(EPISODE_UPDATE, similarity=0.9):
+                if match_active_close(self.device.image, similarity=0.9) and self.interval_is_reached(
+                    AD_BUFF_X_CLOSE, interval=2
+                ):
+                    self.device.click(AD_BUFF_X_CLOSE)
+                    self.interval_reset(AD_BUFF_X_CLOSE, interval=2)
+                    return True
+                return False
             if self.match_template_color(RETURN_ADVENTURE, interval=2, similarity=0.9):
                 self.device.click(BACK)
                 return True

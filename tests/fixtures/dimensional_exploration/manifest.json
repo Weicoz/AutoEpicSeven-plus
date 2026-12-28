@@ -176,6 +176,7 @@
       "server": "global_cn",
       "scene": "reward",
       "used_by": [
+        "tests.dimensional_exploration.test_dimensional_exploration_runtime.RecruitmentBudgetRegressions.test_level_up_dismissal_takes_priority_over_background_cross",
         "tests.dimensional_exploration.test_dimensional_exploration.ScreenshotTests.test_page_identity_and_modal_precedence"
       ]
     },
@@ -1256,6 +1257,7 @@
       "server": "global_cn",
       "scene": "ranger_recruited_popup_quota_full",
       "used_by": [
+        "tests.dimensional_exploration.test_dimensional_exploration_runtime.RecruitmentBudgetRegressions.test_level_up_dismissal_takes_priority_over_background_cross",
         "tests.dimensional_exploration.test_dimensional_exploration_runtime.RecruitmentBudgetRegressions.test_fallback_selection_retries_and_needs_exact_quota_receipt"
       ]
     },

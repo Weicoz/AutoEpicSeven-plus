@@ -16,19 +16,6 @@
         747,
         184
       ]
-    },
-    {
-      "name": "PENGUIN_REWARD_CLOSE",
-      "kind": "base",
-      "frame": 1,
-      "namespace": "share",
-      "module": "sanctuary/buy_penguins",
-      "box": [
-        600,
-        516,
-        681,
-        569
-      ]
     }
   ]
 }

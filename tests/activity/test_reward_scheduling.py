@@ -227,7 +227,7 @@ assert page.page_main.parent is page.page_common_activity
 if {lang!r} == 'global_cn':
     modal = page.page_epic_path_daily
     assert modal.parent is page.page_common_activity
-    assert modal.links[page.page_common_activity].name == 'EPIC_PATH_TASK_CLOSE'
+    assert modal.links[page.page_common_activity].name == 'AD_BUFF_X_CLOSE'
     ui = object.__new__(UI)
     ui.device = SimpleNamespace(image=object(), screenshot=Mock(side_effect=AssertionError('real device call')))
     ui.interval_timer = {{}}

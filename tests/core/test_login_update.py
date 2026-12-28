@@ -165,8 +165,8 @@ class UpdateReplayTests(unittest.TestCase):
             ('213901-402', 'RETURN_STORY_SKIP', (1185, 25, 1258, 54)),
             ('213903-233', 'STORY_SKIP_CONFIRM', (703, 437, 795, 481)),
             ('213905-176', 'BACK', (23, 19, 46, 44)),
-            ('213948-646', 'EPISODE_UPDATE_CLOSE', (584, 679, 675, 701)),
-            ('213950-495', 'EPISODE_UPDATE_CLOSE', (584, 679, 675, 701)),
+            ('213948-646', 'AD_BUFF_X_CLOSE', (589, 683, 603, 697)),
+            ('213950-495', 'AD_BUFF_X_CLOSE', (589, 683, 603, 697)),
         ):
             with self.subTest(stamp=stamp):
                 replay = LoginUpdateReplay(Login, [scene(fixture='20261224-' + stamp)], self.clock)

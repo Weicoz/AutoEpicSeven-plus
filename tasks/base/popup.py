@@ -1,12 +1,21 @@
 from typing import Callable
 
 from module.base.base import ModuleBase
-from module.base.utils import color_similarity_2d
+from module.base.utils import color_similarity_2d, get_color
 from module.exception import SessionInterrupted
 from module.logger import logger
 from module.ocr.ocr import Duration, OcrWhiteLetterOnComplexBackground
 from tasks.base.assets.assets_base_page import BACK
 from tasks.base.assets.assets_base_popup import *
+
+
+def match_active_close(image, similarity=0.85):
+    """Require a usable panel cross, not just its shape behind a dim overlay."""
+    if not AD_BUFF_X_CLOSE.match_template(image, similarity=similarity):
+        return False
+    # Forge transitions reach 70, while the visible panel icons start at 86.
+    return min(get_color(image, AD_BUFF_X_CLOSE.button)) >= 75
+
 
 
 class PopupHandler(ModuleBase):
@@ -358,6 +367,16 @@ class PopupHandler(ModuleBase):
             return True
 
         return False
+
+    def handle_popup_close(self, interval=2) -> bool:
+        """Keep a foreground hint exclusive even while its click is on cooldown."""
+        if not self.appear(TOUCH_TO_CLOSE):
+            return self.handle_ad_buff_x_close(interval=interval)
+        if not interval or self.interval_is_reached(TOUCH_TO_CLOSE, interval=interval):
+            self.device.click(TOUCH_TO_CLOSE)
+            if interval:
+                self.interval_reset(TOUCH_TO_CLOSE, interval=interval)
+        return True
 
     def handle_ad_buff_x_close(self, interval=2) -> bool:
         """

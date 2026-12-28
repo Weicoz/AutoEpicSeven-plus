@@ -18,7 +18,6 @@ from tasks.activity.assets.assets_activity_epic_path import (
     EPIC_PATH_CHECK,
     EPIC_PATH_DAILY_TASK_CHECK,
     EPIC_PATH_REWARD_POPUP_CHECK,
-    EPIC_PATH_TASK_CLOSE,
     EPIC_PATH_TASK_ENTRY,
     EPIC_PATH_TASK_LIST,
     EPIC_PATH_TASK_RECEIVED,
@@ -28,7 +27,9 @@ from tasks.activity.assets.assets_activity_epic_path import (
 from tasks.activity.calendar import active_activities
 from tasks.activity.navigation import ActivityNavigationMixin
 from tasks.activity.scheduling import mark_activity_checked, mark_activity_completed
+from tasks.base.assets.assets_base_popup import AD_BUFF_X_CLOSE
 from tasks.base.page import page_common_activity
+from tasks.base.popup import match_active_close
 from tasks.base.ui import UI
 
 
@@ -198,7 +199,7 @@ class EpicPath(ActivityNavigationMixin, UI):
                 # above, but never start or retry a claim after expiry.
                 if pending_task is None and not self._activity_in_window():
                     result = False
-                if result is not None and self.appear_then_click(EPIC_PATH_TASK_CLOSE, interval=2):
+                if result is not None and self.appear_then_click(AD_BUFF_X_CLOSE, interval=2):
                     continue
             if at_event and result is None and self.appear(EPIC_PATH_TASK_ENTRY):
                 # The grace period keeps the same label visible on a dimmed
@@ -221,7 +222,7 @@ class EpicPath(ActivityNavigationMixin, UI):
                         return True
             if (result is None and pending_task is None
                     and not self.match_template_color(EPIC_PATH_DAILY_TASK_CHECK)
-                    and self.match_template_color(EPIC_PATH_TASK_CLOSE, threshold=10)
+                    and match_active_close(self.device.image)
                     and self.match_template_luma(EPIC_PATH_DAILY_TASK_CHECK, interval=2)):
                 # A previous manual visit may have left the season tab open.
                 # Its fixed close control must have its normal usable color:
@@ -232,7 +233,7 @@ class EpicPath(ActivityNavigationMixin, UI):
                 if self._activity_in_window():
                     self.device.click(EPIC_PATH_DAILY_TASK_CHECK)
                 else:
-                    self.appear_then_click(EPIC_PATH_TASK_CLOSE, interval=2)
+                    self.appear_then_click(AD_BUFF_X_CLOSE, interval=2)
                 continue
             if self.handle_network_error():
                 continue

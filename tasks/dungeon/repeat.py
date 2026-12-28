@@ -957,6 +957,9 @@ class CombatRepeatMixin:
             # Handle the positive Interrupt marker before any settlement click;
             # never press Interrupt and never infer completion from OCR alone.
             if self._is_repeat_combat_running_window():
+                if self.appear(TOUCH_TO_CLOSE):
+                    self.appear_then_click(TOUCH_TO_CLOSE, interval=1)
+                    continue
                 if stage != "running_detail":
                     stage = "running_detail"
                     progress_read = False

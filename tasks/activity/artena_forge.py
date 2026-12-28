@@ -54,7 +54,6 @@ from tasks.activity.assets.assets_activity_artena_forge import (
     ARTENA_DAILY_CHECK,
     ARTENA_DELIVERY,
     ARTENA_DELIVERY_BORDER,
-    ARTENA_DISMISS,
     ARTENA_DOT,
     ARTENA_DOUBLE,
     ARTENA_FAILED,
@@ -114,6 +113,8 @@ from tasks.activity.assets.assets_activity_artena_forge import (
     OCR_ARTENA_STORAGE,
 )
 from tasks.activity.calendar import active_activities
+from tasks.base.assets.assets_base_popup import AD_BUFF_X_CLOSE
+from tasks.base.popup import match_active_close
 from tasks.base.ui import UI
 
 
@@ -182,14 +183,14 @@ class ArtenaForge(UI):
 
     def _story(self):
         image = self.device.image
-        if ARTENA_LEVEL_UP.match_template_color(image) and ARTENA_DISMISS.match_template_color(image):
+        if ARTENA_LEVEL_UP.match_template_color(image) and match_active_close(image):
             # ui_goto runs generic ad recovery on this same frame. Refresh
             # first so the level-up close hint cannot trigger two clicks.
             timeout = Timer(5).start()
-            while ARTENA_LEVEL_UP.match_template_color(image) and ARTENA_DISMISS.match_template_color(image):
+            while ARTENA_LEVEL_UP.match_template_color(image) and match_active_close(image):
                 if timeout.reached():
                     raise GameStuckError("Artena level-up")
-                self._tap(ARTENA_DISMISS)
+                self._tap(AD_BUFF_X_CLOSE)
                 self.device.screenshot()
                 image = self.device.image
             return True
@@ -264,8 +265,8 @@ class ArtenaForge(UI):
             else:
                 self.device.screenshot()
             image = self.device.image
-            if ARTENA_LEVEL_UP.match_template_color(image) and ARTENA_DISMISS.match_template_color(image):
-                self._tap(ARTENA_DISMISS)
+            if ARTENA_LEVEL_UP.match_template_color(image) and match_active_close(image):
+                self._tap(AD_BUFF_X_CLOSE)
             elif ARTENA_CHECK.match_template_color(image) and ARTENA_UPGRADES.match_template_color(image):
                 # A previous session can leave the upgrade panel covering
                 # the workshop controls. Restore the normal view first.
@@ -717,8 +718,8 @@ class ArtenaForge(UI):
                 # The old list briefly reappears after a dismissal. Its
                 # reward dots are no longer actionable.
                 if closing_orders or (leaving and daily_pending is None):
-                    if ARTENA_DISMISS.match_template_color(image):
-                        self._tap(ARTENA_DISMISS)
+                    if match_active_close(image):
+                        self._tap(AD_BUFF_X_CLOSE)
                     continue
                 # The claimed card moves to the end. Never carry its old
                 # position over to the next reward or tap a moving card.
@@ -733,8 +734,8 @@ class ArtenaForge(UI):
                     daily_pending = None
                     daily_checked = True
                 if leaving:
-                    if ARTENA_DISMISS.match_template_color(image):
-                        self._tap(ARTENA_DISMISS)
+                    if match_active_close(image):
+                        self._tap(AD_BUFF_X_CLOSE)
                     continue
                 if not ARTENA_DAILY.match_template_color(image):
                     continue
@@ -748,9 +749,9 @@ class ArtenaForge(UI):
                     before = self._completed_deliveries()
                     if self._tap(target):
                         daily_pending = before
-                elif ARTENA_DELIVERY.match_template_color(image) and ARTENA_DISMISS.match_template_color(image):
+                elif ARTENA_DELIVERY.match_template_color(image) and match_active_close(image):
                     daily_checked = True
-                    closing_orders = self._tap(ARTENA_DISMISS)
+                    closing_orders = self._tap(AD_BUFF_X_CLOSE)
                 continue
             if ARTENA_SUCCESS.match_template_color(image) and ARTENA_SUCCESS_CONFIRM.match_template_color(image):
                 # A result is confirmed progress. A slow reward animation
@@ -775,8 +776,8 @@ class ArtenaForge(UI):
             if ARTENA_REQUIREMENTS.match_template_color(image) and ARTENA_BEGIN.match_template_color(image):
                 opening_panel = None
                 if leaving:
-                    if ARTENA_DISMISS.match_template_color(image):
-                        self._tap(ARTENA_DISMISS)
+                    if match_active_close(image):
+                        self._tap(AD_BUFF_X_CLOSE)
                     continue
                 if self._tap(ARTENA_BEGIN):
                     challenge_attempted = True
@@ -797,8 +798,8 @@ class ArtenaForge(UI):
                         stalled.reset()
                         last_progress = progress
                 continue
-            if ARTENA_LEVEL_UP.match_template_color(image) and ARTENA_DISMISS.match_template_color(image):
-                self._tap(ARTENA_DISMISS)
+            if ARTENA_LEVEL_UP.match_template_color(image) and match_active_close(image):
+                self._tap(AD_BUFF_X_CLOSE)
                 check_upgrades = True
                 continue
             if ARTENA_BOX.match_template_color(image):
@@ -807,15 +808,15 @@ class ArtenaForge(UI):
                 # The overseas close hint appears before the sale button.
                 # A populated first slot rules out an empty box during fade-in.
                 empty = (ARTENA_BOX_EMPTY.match_template_color(image) if server.lang == "cn" else
-                         opening_panel is None and ARTENA_DISMISS.match_template_color(image)
+                         opening_panel is None and match_active_close(image)
                          and self.image_color_count(area_offset(ARTENA_BOX_FIRST_ITEM.area, ARTENA_BOX.button_offset),
                                                     (248, 248, 246), threshold=20, count=4000))
                 if leaving or empty:
-                    if not ARTENA_DISMISS.match_template_color(image):
+                    if not match_active_close(image):
                         continue
                     from_full = False
                     opening_panel = None
-                    self._tap(ARTENA_DISMISS)
+                    self._tap(AD_BUFF_X_CLOSE)
                 elif ARTENA_SELL.match_template_color(image):
                     opening_panel = None
                     pending_sale = self._tap(ARTENA_SELL)

@@ -342,7 +342,7 @@ class EpicPathReplayTests(ActivityReplayCase):
             with self.subTest(stage="claim", elapsed=elapsed):
                 r = self._run_final_second([capture(EPIC_HOME_READY), capture(EPIC_DAILY_READY, seconds=elapsed),
                                             capture(EPIC_REWARD), capture(EPIC_DAILY_AFTER), capture(EPIC_HOME_CLAIMED)])
-                self.assertEqual(r.actions, [(0, "EPIC_PATH_TASK_ENTRY"), (1, "EPIC_PATH_TASK_CLOSE")])
+                self.assertEqual(r.actions, [(0, "EPIC_PATH_TASK_ENTRY"), (1, "AD_BUFF_X_CLOSE")])
                 self.assertFalse(r.task.config.values)
         read = EpicPath._daily_rows
 
@@ -355,7 +355,7 @@ class EpicPathReplayTests(ActivityReplayCase):
         with patch.object(EpicPath, "_daily_rows", delayed_rows):
             r = self._run_final_second([capture(EPIC_HOME_READY), capture(EPIC_DAILY_READY),
                                         capture(EPIC_HOME_CLAIMED)])
-        self.assertEqual(r.actions, [(0, "EPIC_PATH_TASK_ENTRY"), (1, "EPIC_PATH_TASK_CLOSE")])
+        self.assertEqual(r.actions, [(0, "EPIC_PATH_TASK_ENTRY"), (1, "AD_BUFF_X_CLOSE")])
         self.assertFalse(r.task.config.values)
         # Closing the dialog before the deadline is not a confirmed daily
         # visit. The same all-received list can only be recorded on return.
@@ -363,7 +363,7 @@ class EpicPathReplayTests(ActivityReplayCase):
             with self.subTest(return_after=delay), patch.object(Ocr, "detect_and_ocr", return_value=daily_ocr("received")):
                 r = self._run_final_second([capture(EPIC_HOME_READY), capture(DAILY, epic_receipts=(0, 1, 2, 3)),
                                             capture(EPIC_HOME_CLAIMED, seconds=delay)])
-                self.assertEqual(r.actions, [(0, "EPIC_PATH_TASK_ENTRY"), (1, "EPIC_PATH_TASK_CLOSE")])
+                self.assertEqual(r.actions, [(0, "EPIC_PATH_TASK_ENTRY"), (1, "AD_BUFF_X_CLOSE")])
                 self.assertEqual(len(r.task.config.values), int(delay < 0.5))
         # The original in-time request owns its popup and receipt even
         # beyond expiry. A stale claimable row cannot cause a second claim.
@@ -371,7 +371,7 @@ class EpicPathReplayTests(ActivityReplayCase):
                                     capture(EPIC_REWARD), capture(EPIC_DAILY_READY, seconds=3),
                                     capture(EPIC_DAILY_AFTER), capture(EPIC_HOME_CLAIMED)])
         self.assertEqual(r.actions, [(0, "EPIC_PATH_TASK_ENTRY"), (1, "EPIC_CLAIM_stamina_100"),
-                                     (2, "TOUCH_TO_CLOSE"), (4, "EPIC_PATH_TASK_CLOSE")])
+                                     (2, "TOUCH_TO_CLOSE"), (4, "AD_BUFF_X_CLOSE")])
         self.assertEqual(r.index, 5)
         self.assertFalse(r.task.config.values)
 
@@ -397,7 +397,7 @@ class EpicPathReplayTests(ActivityReplayCase):
             r.images[frame] = np.roll(fixture_image(MANIFEST, frame), shift, axis=(0, 1))
         self.assertTrue(r.task.run_claim(navigate=False))
         self.assertEqual(r.actions, [(0, "EPIC_PATH_TASK_ENTRY"), (1, "EPIC_CLAIM_stamina_100"),
-                                     (2, "TOUCH_TO_CLOSE"), (3, "EPIC_PATH_TASK_CLOSE")])
+                                     (2, "TOUCH_TO_CLOSE"), (3, "AD_BUFF_X_CLOSE")])
         self.assertTrue(area_in_area(r.click_areas[1][2], area_offset((903, 206, 1081, 273), (-14, 11)), 0))
         self.assertFalse(r.task.config.values)
         r = self.replay(EpicPath, [capture(EPIC_REWARD_ONLY, seconds=2.2)] * 23)
@@ -455,12 +455,12 @@ class EpicPathReplayTests(ActivityReplayCase):
         r = self.replay(EpicPath, [pending, capture(EPIC_HOME_READY), capture(DAILY), capture(HOME_AFTER)])
         with patch("tasks.activity.epic_path.Ocr.ocr_single_line", return_value=""):
             self.assertTrue(r.task.run_claim(navigate=False))
-        self.assertEqual(r.actions, [(1, "EPIC_PATH_TASK_ENTRY"), (2, "EPIC_PATH_TASK_CLOSE")])
+        self.assertEqual(r.actions, [(1, "EPIC_PATH_TASK_ENTRY"), (2, "AD_BUFF_X_CLOSE")])
 
     def test_epic_real_unfinished_daily_closes_without_clicking_go(self):
         r = self.replay(EpicPath, [capture(HOME), capture(DAILY), capture(HOME_AFTER)])
         self.assertTrue(r.task.run_claim(navigate=False))
-        self.assertEqual(r.actions, [(0, "EPIC_PATH_TASK_ENTRY"), (1, "EPIC_PATH_TASK_CLOSE")])
+        self.assertEqual(r.actions, [(0, "EPIC_PATH_TASK_ENTRY"), (1, "AD_BUFF_X_CLOSE")])
         self.assertFalse(r.task.config.values)
 
     def test_epic_real_rewards_reorder_tasks_and_preserve_arena_recheck(self):
@@ -468,7 +468,7 @@ class EpicPathReplayTests(ActivityReplayCase):
                         capture(EPIC_REWARD), capture(EPIC_DAILY_AFTER), capture(EPIC_HOME_CLAIMED)])
         self.assertTrue(r.task.run_claim(navigate=False))
         self.assertEqual(r.actions, [(0, "EPIC_PATH_TASK_ENTRY"), (1, "EPIC_CLAIM_stamina_100"),
-                                    (2, "TOUCH_TO_CLOSE"), (3, "EPIC_PATH_TASK_CLOSE")])
+                                    (2, "TOUCH_TO_CLOSE"), (3, "AD_BUFF_X_CLOSE")])
         self.assertFalse(r.task.config.values)
         self.assertEqual(r.index, 4)
 
@@ -498,7 +498,7 @@ class EpicPathReplayTests(ActivityReplayCase):
         self.assertFalse(r.clicks("EPIC_CLAIM_stamina_200"))
         self.assertEqual(r.clicks("TOUCH_TO_CLOSE")[0], 8)
         r.assert_retried(self, "TOUCH_TO_CLOSE", 2)
-        self.assertEqual(r.clicks("EPIC_PATH_TASK_CLOSE"), [22])
+        self.assertEqual(r.clicks("AD_BUFF_X_CLOSE"), [22])
         self.assertEqual(r.index, 23)
         self.assertFalse(r.task.config.values)
 
@@ -529,7 +529,7 @@ class EpicPathReplayTests(ActivityReplayCase):
         self.assertEqual(ocr.call_count, 2)
         self.assertEqual(r.clicks("EPIC_CLAIM_stamina_100"), [8])
         self.assertEqual(r.clicks("TOUCH_TO_CLOSE"), [9])
-        self.assertEqual(r.clicks("EPIC_PATH_TASK_CLOSE"), [10])
+        self.assertEqual(r.clicks("AD_BUFF_X_CLOSE"), [10])
         self.assertFalse(r.task.config.values)
 
     def test_epic_real_receipts_before_reward_keep_pending_task(self):
@@ -538,7 +538,7 @@ class EpicPathReplayTests(ActivityReplayCase):
                         capture(EPIC_DAILY_AFTER), capture(EPIC_HOME_CLAIMED)])
         self.assertTrue(r.task.run_claim(navigate=False))
         self.assertEqual(r.clicks("TOUCH_TO_CLOSE"), [5])
-        self.assertEqual(r.clicks("EPIC_PATH_TASK_CLOSE"), [6])
+        self.assertEqual(r.clicks("AD_BUFF_X_CLOSE"), [6])
         self.assertFalse(r.task.config.values)
 
     def test_epic_real_claim_and_popup_retry_with_production_intervals(self):
@@ -595,7 +595,7 @@ class EpicPathReplayTests(ActivityReplayCase):
                         "pending" if r.index == 1 else "received", control_score=0.85, pending=i)
                     self.assertTrue(r.task.run_claim(navigate=False))
                 self.assertEqual(r.actions, [(0, "EPIC_PATH_TASK_ENTRY"), (1, f"EPIC_CLAIM_{key}"),
-                                             (6, "TOUCH_TO_CLOSE"), (7, "EPIC_PATH_TASK_CLOSE")])
+                                             (6, "TOUCH_TO_CLOSE"), (7, "AD_BUFF_X_CLOSE")])
                 self.assertTrue(area_in_area(r.click_areas[1][2], area_offset((903, 206, 1081, 273), (0, 120 * index)), 0))
                 self.assertEqual(r.index, 8)
                 self.assertTrue(r.task.config.values)
@@ -624,8 +624,8 @@ class EpicPathReplayTests(ActivityReplayCase):
             ocr.return_value.detect_and_ocr.return_value = daily_ocr("received")
             self.assertTrue(r.task.run_claim(navigate=False))
         r.assert_retried(self, "EPIC_PATH_TASK_ENTRY", 2)
-        r.assert_retried(self, "EPIC_PATH_TASK_CLOSE", 2)
-        self.assertEqual(r.clicks("EPIC_PATH_TASK_CLOSE")[0], 7)
+        r.assert_retried(self, "AD_BUFF_X_CLOSE", 2)
+        self.assertEqual(r.clicks("AD_BUFF_X_CLOSE")[0], 7)
         self.assertTrue(r.task.config.values)
 
 

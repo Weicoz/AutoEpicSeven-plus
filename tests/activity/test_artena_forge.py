@@ -272,7 +272,7 @@ class ArtenaTests(unittest.TestCase):
                 self.assertEqual(self.overseas(name).task._read_window(), 41 * 86400 + minutes * 60)
         r = self.overseas("start", "level", "full", "box", "ready", "claimed")
         self.assertTrue(r.task.forge(2.4))
-        self.assertEqual(r.actions, [(0, "ARTENA_STRIKE"), (1, "ARTENA_DISMISS"), (2, "ARTENA_STORAGE"),
+        self.assertEqual(r.actions, [(0, "ARTENA_STRIKE"), (1, "AD_BUFF_X_CLOSE"), (2, "ARTENA_STORAGE"),
                                      (3, "ARTENA_SELL"), (4, "ARTENA_QUEST_READY")])
 
     def test_overseas_sale_and_daily_receipt(self):
@@ -281,7 +281,7 @@ class ArtenaTests(unittest.TestCase):
         self.assertTrue(r.task.forge(4.9))
         self.assertEqual(r.actions, [(0, "ARTENA_STORAGE"), (2, "ARTENA_SELL"), (3, "ARTENA_UPGRADE"),
                                      (4, "ARTENA_CLOSE_UPGRADES"), (5, "ARTENA_ORDERS"),
-                                     (6, "ARTENA_CLAIM"), (9, "ARTENA_DISMISS")])
+                                     (6, "ARTENA_CLAIM"), (9, "AD_BUFF_X_CLOSE")])
         self.assertEqual(self.overseas("complete").task._completed_deliveries(), 5)
 
         # The receipt is followed by a long toast and a slow return. Only
@@ -291,7 +291,7 @@ class ArtenaTests(unittest.TestCase):
         for frame, delay in zip(r.frames[1:], (2, 2, 9, 2, 5, 1)):
             frame["seconds"] = delay
         self.assertTrue(r.task.forge(20.9))
-        self.assertEqual(r.actions, [(0, "ARTENA_ORDERS"), (1, "ARTENA_CLAIM"), (3, "ARTENA_DISMISS"),
+        self.assertEqual(r.actions, [(0, "ARTENA_ORDERS"), (1, "ARTENA_CLAIM"), (3, "AD_BUFF_X_CLOSE"),
                                      (4, "ARTENA_UPGRADE"), (5, "ARTENA_CLOSE_UPGRADES")])
 
     def test_overseas_challenge(self):
@@ -414,7 +414,7 @@ class ArtenaTests(unittest.TestCase):
     def test_forge_sale_and_quest(self):
         r = self.replay("start", "level", "full", "full", "box", "box", "ready", "ready", "claimed")
         self.assertTrue(r.task.forge(3.9))
-        self.assertEqual(r.actions, [(0, "ARTENA_STRIKE"), (1, "ARTENA_DISMISS"), (2, "ARTENA_STORAGE"),
+        self.assertEqual(r.actions, [(0, "ARTENA_STRIKE"), (1, "AD_BUFF_X_CLOSE"), (2, "ARTENA_STORAGE"),
                                      (4, "ARTENA_SELL"), (6, "ARTENA_QUEST_READY")])
         self.assertEqual(r.index, 8)
         # A fresh automatic craft may finish before we see the empty box.
@@ -618,7 +618,7 @@ class ArtenaTests(unittest.TestCase):
         self.assertEqual(r.actions, [(0, "ARTENA_UPGRADE"), (2, "ARTENA_CLOSE_UPGRADES")])
         r = self.replay("empty", "after")
         self.assertTrue(r.task.forge(0.4))
-        self.assertEqual(r.actions, [(0, "ARTENA_DISMISS")])
+        self.assertEqual(r.actions, [(0, "AD_BUFF_X_CLOSE")])
 
     def test_story_and_time(self):
         r = self.replay("home", "story", "confirm", "sliding", "start")
@@ -662,30 +662,30 @@ class ArtenaTests(unittest.TestCase):
         r = self.replay("poor", "notice", "daily", "daily", "received", "reordered", "after")
         self.assertTrue(r.task.forge(2.9))
         self.assertEqual(r.actions, [(0, "ARTENA_CLOSE_UPGRADES"), (1, "ARTENA_ORDERS"),
-                                     (2, "ARTENA_CLAIM"), (5, "ARTENA_DISMISS")])
+                                     (2, "ARTENA_CLAIM"), (5, "AD_BUFF_X_CLOSE")])
         r = self.replay("fourth", "fourth", "fourth-received", "after")
         self.assertTrue(r.task.forge(1.4))
-        self.assertEqual(r.actions, [(0, "ARTENA_CLAIM"), (2, "ARTENA_DISMISS")])
+        self.assertEqual(r.actions, [(0, "ARTENA_CLAIM"), (2, "AD_BUFF_X_CLOSE")])
         for extra in (("daily-three-claimed",), ()):
             r = self.replay("daily-three", *extra, "daily-three-sorted", "after")
             self.assertTrue(r.task.forge(0.9 + 0.5 * len(extra)))
-            self.assertEqual(r.actions, [(0, "ARTENA_CLAIM"), (1 + len(extra), "ARTENA_DISMISS")])
+            self.assertEqual(r.actions, [(0, "ARTENA_CLAIM"), (1 + len(extra), "AD_BUFF_X_CLOSE")])
         for receipt in ("daily-three-claimed", "daily-three-sorted"):
             self.assertEqual(self.replay(receipt).task._completed_deliveries(), 3)
 
         r = self.replay("poor", "notice", "daily-opening", "daily-loading", "partial", "daily-pair", "after")
         self.assertTrue(r.task.forge(2.9))
-        self.assertEqual(r.actions, [(0, "ARTENA_CLOSE_UPGRADES"), (1, "ARTENA_ORDERS"), (4, "ARTENA_DISMISS")])
+        self.assertEqual(r.actions, [(0, "ARTENA_CLOSE_UPGRADES"), (1, "ARTENA_ORDERS"), (4, "AD_BUFF_X_CLOSE")])
 
     def test_idle_yields_on_panels_and_confirmed_sales(self):
         for frames, stop_at, expected in (
-            (("full", "box", "after"), 1, [(0, "ARTENA_STORAGE"), (1, "ARTENA_DISMISS")]),
+            (("full", "box", "after"), 1, [(0, "ARTENA_STORAGE"), (1, "AD_BUFF_X_CLOSE")]),
             (("full", "box", "box", "ready"), 2, [(0, "ARTENA_STORAGE"), (1, "ARTENA_SELL")]),
             (("offers", "offers", "locked", "poor", "after"), 1,
              [(0, "ARTENA_PRECISION"), (0, "ARTENA_POWER"), (3, "ARTENA_CLOSE_UPGRADES")]),
             (("daily", "daily", "received", "reordered", "after"), 1,
-             [(0, "ARTENA_CLAIM"), (2, "ARTENA_DISMISS")]),
-            (("requirements", "after"), 0, [(0, "ARTENA_DISMISS")]),
+             [(0, "ARTENA_CLAIM"), (2, "AD_BUFF_X_CLOSE")]),
+            (("requirements", "after"), 0, [(0, "AD_BUFF_X_CLOSE")]),
             (("unlocked",), 0, []),
         ):
             with self.subTest(frames=frames):
@@ -796,7 +796,7 @@ class ArtenaTests(unittest.TestCase):
             r = replay("level", "passive")
             self.assertTrue(r.task._story())
             self.assertGreater(r.task._read_window(), 0)
-            self.assertEqual(r.actions, [(0, "ARTENA_DISMISS")])
+            self.assertEqual(r.actions, [(0, "AD_BUFF_X_CLOSE")])
             self.assertEqual(r.task._storage(), stock)
             self.assertEqual(r.task._production(), {"hit_rate": rate, "box_value": price})
             self.assertTrue(r.task._automatic())

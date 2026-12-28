@@ -1,7 +1,7 @@
 from module.base.button import Button, ButtonWrapper
 
 # This file was auto-generated, do not modify it manually. To generate:
-# ``` python -m dev_tools.button_extract ```
+# ``` python -m dev_tools.assets.button_extract ```
 
 AUTO_CONFIG = ButtonWrapper(
     name='AUTO_CONFIG',
@@ -149,15 +149,5 @@ SKIP = ButtonWrapper(
         search=(1085, 0, 1145, 67),
         color=(67, 65, 72),
         button=(1105, 18, 1125, 47),
-    ),
-)
-WORLD_BOSS_TOUCH_TO_CLOSE = ButtonWrapper(
-    name='WORLD_BOSS_TOUCH_TO_CLOSE',
-    share=Button(
-        file='./assets/share/knights/world_boss/flow/WORLD_BOSS_TOUCH_TO_CLOSE.png',
-        area=(628, 534, 650, 549),
-        search=(626, 534, 653, 571),
-        color=(40, 32, 21),
-        button=(628, 534, 650, 549),
     ),
 )

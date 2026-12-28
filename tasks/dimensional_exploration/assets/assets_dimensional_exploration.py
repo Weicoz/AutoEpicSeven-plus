@@ -1,7 +1,7 @@
 from module.base.button import Button, ButtonWrapper
 
 # This file was auto-generated, do not modify it manually. To generate:
-# ``` python -m dev_tools.button_extract ```
+# ``` python -m dev_tools.assets.button_extract ```
 
 ABANDON_CHECK = ButtonWrapper(
     name='ABANDON_CHECK',
@@ -1382,27 +1382,6 @@ REVIVE_CHECK = ButtonWrapper(
     ),
     global_en=None,
 )
-REWARD_CLOSE = ButtonWrapper(
-    name='REWARD_CLOSE',
-    cn=None,
-    global_cn=[
-        Button(
-            file='./assets/global_cn/dimensional_exploration/REWARD_CLOSE.png',
-            area=(597, 685, 684, 703),
-            search=(577, 665, 704, 720),
-            color=(53, 49, 54),
-            button=(597, 685, 684, 703),
-        ),
-        Button(
-            file='./assets/global_cn/dimensional_exploration/REWARD_CLOSE.2.png',
-            area=(600, 629, 684, 651),
-            search=(580, 609, 704, 671),
-            color=(55, 60, 75),
-            button=(600, 629, 684, 651),
-        ),
-    ],
-    global_en=None,
-)
 REWARD_LEAVE_CANCEL = ButtonWrapper(
     name='REWARD_LEAVE_CANCEL',
     cn=None,
@@ -1604,18 +1583,6 @@ SETTLEMENT_CHECK = ButtonWrapper(
         search=(28, 492, 158, 562),
         color=(89, 90, 121),
         button=(48, 512, 138, 542),
-    ),
-    global_en=None,
-)
-SETTLEMENT_CLOSE = ButtonWrapper(
-    name='SETTLEMENT_CLOSE',
-    cn=None,
-    global_cn=Button(
-        file='./assets/global_cn/dimensional_exploration/SETTLEMENT_CLOSE.png',
-        area=(600, 683, 699, 710),
-        search=(580, 663, 719, 720),
-        color=(153, 128, 194),
-        button=(600, 683, 699, 710),
     ),
     global_en=None,
 )

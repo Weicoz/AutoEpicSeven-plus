@@ -7366,6 +7366,18 @@
           "reason": "剩余点数不足以招募任何名单目标时选择其他可负担英雄；实图与明确模拟的详情确认分别验证"
         },
         {
+          "id": "tests.dimensional_exploration.test_dimensional_exploration_runtime.RecruitmentBudgetRegressions.test_level_up_dismissal_takes_priority_over_background_cross",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "20260922-081507-280",
+            "20261004-120450-584"
+          ],
+          "status": "新增",
+          "reason": "组合升级提示与招募结果叉号，优先点击升级提示"
+        },
+        {
           "id": "tests.dimensional_exploration.test_dimensional_exploration_runtime.RecruitmentBudgetRegressions.test_newly_read_unaffordable_prices_keep_current_affordable_candidate",
           "category": "流程回放",
           "requires_device": false,
@@ -16149,6 +16161,16 @@
           "reason": "历史模拟回放或资产输入；不宣称实机动作链路",
           "input_kind": "mock_or_rule",
           "original_source": "test/test_repeat_progress.py"
+        },
+        {
+          "id": "tests.combat.test_repeat_progress.ProgressFlowTests.test_running_detail_waits_for_foreground_prompt_to_disappear",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "新增",
+          "reason": "模拟托管详情和提示同时显示，提示消失后才读取进度并关闭详情",
+          "input_kind": "mock_or_rule"
         },
         {
           "id": "tests.combat.test_repeat_progress.ProgressFlowTests.test_already_open_detail_does_not_settle_or_interrupt",
@@ -25866,6 +25888,40 @@
           ],
           "status": "新增",
           "reason": "国际服中文零点数实图确认每周任务身份，并定位向右偏移的点数图标"
+        },
+        {
+          "id": "tests.knights.test_weekly_task.KnightsWeeklyPageTests.test_cn_support_to_weekly_skips_ad_close_even_with_visible_cross",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/knights/shop/MuMu-20261002-160820-406.png",
+            "tests/fixtures/knights/weekly_task/MuMu-20261011-120648-865249.png"
+          ],
+          "status": "新增",
+          "reason": "国服导航使用共享截图从支援切换到每周任务，保留活动面板"
+        },
+        {
+          "id": "tests.knights.test_weekly_task.KnightsWeeklyPageTests.test_cn_dimmed_support_still_allows_popup_recovery",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/knights/donate/MuMu-20261018-142109-419.png"
+          ],
+          "status": "新增",
+          "reason": "国服导航回放支援奖励遮罩，点击前景轻触提示"
+        },
+        {
+          "id": "tests.knights.test_weekly_task.KnightsWeeklyPageTests.test_support_reward_keeps_priority_over_visible_panel_close_during_retry",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/knights/donate/MuMu-20261018-184103-792.png"
+          ],
+          "status": "新增",
+          "reason": "奖励和面板叉号同时可见，重试间隔内保留前景弹窗"
         },
         {
           "id": "tests.knights.test_weekly_task.KnightsWeeklyPageTests.test_weekly_return_retries_visible_close_until_home_arrives",

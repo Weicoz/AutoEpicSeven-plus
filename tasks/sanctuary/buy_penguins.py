@@ -18,6 +18,7 @@ from module.exception import GameStuckError, ScriptError
 from module.logger import logger
 from module.ocr.ocr import Ocr
 from tasks.base.page import page_sanctuary_forest
+from tasks.base.assets.assets_base_popup import AD_BUFF_X_CLOSE, TOUCH_TO_CLOSE
 from tasks.base.ui import UI
 from tasks.sanctuary.assets.assets_sanctuary_forest_of_elves import ALTAR_OF_GROWTH
 from tasks.sanctuary.assets.assets_sanctuary_buy_penguins import (
@@ -31,9 +32,7 @@ from tasks.sanctuary.assets.assets_sanctuary_buy_penguins import (
     PENGUIN_MAX,
     PENGUIN_PURCHASE_CHECK,
     PENGUIN_REWARD_CHECK,
-    PENGUIN_REWARD_CLOSE,
     PENGUIN_SHOP_CHECK,
-    PENGUIN_SHOP_CLOSE,
 )
 
 
@@ -115,7 +114,7 @@ class BuyPenguins(UI):
         self.completed_batches = 0
         self.stop_reason = None
         self.interval_clear([PENGUIN_BUY, PENGUIN_MAX, PENGUIN_CONFIRM,
-                             PENGUIN_CANCEL, PENGUIN_REWARD_CLOSE, PENGUIN_SHOP_CLOSE,
+                             PENGUIN_CANCEL, TOUCH_TO_CLOSE, AD_BUFF_X_CLOSE,
                              ALTAR_OF_GROWTH])
         while 1:
             if skip_first_screenshot:
@@ -162,7 +161,7 @@ class BuyPenguins(UI):
                     else:
                         continue
                 if completed >= batches or stop_reason:
-                    self.appear_then_click(PENGUIN_SHOP_CLOSE, interval=2)
+                    self.appear_then_click(AD_BUFF_X_CLOSE, interval=2)
                     continue
                 if baseline is None:
                     stable_count = stable_count + 1 if values is not None and values == stable_values else 1
@@ -216,7 +215,7 @@ class BuyPenguins(UI):
                 continue
 
             if self.appear(PENGUIN_REWARD_CHECK):
-                self.appear_then_click(PENGUIN_REWARD_CLOSE, interval=2)
+                self.handle_touch_to_close(interval=2)
                 continue
             if self._forest_is_ready() and baseline is None:
                 self.appear_then_click(ALTAR_OF_GROWTH, interval=2)

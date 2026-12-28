@@ -265,7 +265,7 @@ class WorldBossReplayTests(unittest.TestCase):
         task = replay.task
         task.config = enabled_config()
         task.handle_network_error = lambda: False
-        task._handle_world_boss_touch_to_close = lambda **kw: False
+        task.handle_touch_to_close = lambda **kw: False
         task._is_world_boss_home = lambda **kw: 'CHOOSE_TEAM' in replay.frame['buttons']
         task._is_choose_team_ready = lambda **kw: 'CHOOSE_TEAM' in replay.frame['buttons']
         def attempts():

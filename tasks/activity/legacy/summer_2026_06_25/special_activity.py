@@ -200,11 +200,7 @@ class SpecialActivity(SummonResultRecorder, UI):
                 timeout.reset()
                 continue
 
-            if self.handle_ad_buff_x_close():
-                timeout.reset()
-                continue
-
-            if self.handle_network_error():
+            if self.handle_network_error() or self.handle_popup_close():
                 timeout.reset()
                 continue
     
@@ -238,12 +234,7 @@ class SpecialActivity(SummonResultRecorder, UI):
                 timeout.reset()
                 continue
 
-            # I forgot if x or touch to close
-            if self.handle_ad_buff_x_close():
-                timeout.reset()
-                continue
-
-            if self.handle_network_error():
+            if self.handle_network_error() or self.handle_popup_close():
                 timeout.reset()
                 continue
     

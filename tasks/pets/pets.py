@@ -181,7 +181,10 @@ class Pets(UI):
                 )
                 raise RequestHumanTakeover
 
-            # test if interval sets to 0
+            # Only an X dismisses one of the two adoption panels.
+            if self.handle_network_error() or self.handle_touch_to_close(interval=0):
+                timeout.reset()
+                continue
             if close_need > 0:
                 if self.handle_ad_buff_x_close(interval=0):
                     close_need -= 1
@@ -193,9 +196,6 @@ class Pets(UI):
                 continue
 
             if self.ui_additional():
-                timeout.reset()
-                continue
-            if self.handle_network_error():
                 timeout.reset()
                 continue
 

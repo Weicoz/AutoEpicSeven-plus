@@ -721,8 +721,8 @@ class UI(ResourceBarMixin, MainPage):
         E7 入场顺序：
         1. 签到奖励（确认）
         2. 新英雄入池（可选择跳过 - 确认）
-        3. Buff 广告
-        4. 捆绑礼包（轻触关闭）
+        3. 捆绑礼包（轻触关闭）
+        4. Buff 广告
 
         Returns:
             If handled any popup.
@@ -774,17 +774,11 @@ class UI(ResourceBarMixin, MainPage):
             logger.info('Skipped tutorial popup')
             return True
 
-        # 5. Buff 广告 - 点击关闭
-        if self.handle_ad_buff_x_close(interval=2):
-            logger.info('Closed buff ad popup')
+        # A reward can leave the underlying panel's X visible.
+        if self.handle_popup_close():
             return True
 
-        # 6. 各种捆绑礼包/公告 - 轻触关闭
-        if self.handle_touch_to_close():
-            logger.info('Closed popup via touch to close')
-            return True
-
-        # 7. 国服启动公告：高频出现，允许作为全局兜底弹窗处理
+        # 国服启动公告：高频出现，允许作为全局兜底弹窗处理
         if server_.is_cn_server(self.config.Emulator_PackageName) and self.appear_then_click(
             LOGIN_ANNOUNCEMENT_CLOSE, interval=2
         ):

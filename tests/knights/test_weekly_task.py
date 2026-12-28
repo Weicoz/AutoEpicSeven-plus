@@ -8,7 +8,7 @@ from module.config import server
 
 server.set_lang('global_cn')
 
-from tasks.base.assets.assets_base_popup import AD_BUFF_X_CLOSE
+from tasks.base.assets.assets_base_popup import AD_BUFF_X_CLOSE, TOUCH_TO_CLOSE
 from tasks.base.page import Page, page_knights, page_knights_support, page_knights_weekly_task
 from tasks.knights.assets.assets_knights_activity_weekly_task_entry import (
     WEEKLY_TASK_CHECK,
@@ -27,6 +27,7 @@ class KnightsWeeklyPageTests(unittest.TestCase):
         self.addCleanup(server.set_lang, previous_language)
         self.addCleanup(Page.clear_connection)
         self.addCleanup(AD_BUFF_X_CLOSE.clear_offset)
+        self.addCleanup(TOUCH_TO_CLOSE.clear_offset)
         server.set_lang('global_cn')
         AD_BUFF_X_CLOSE.clear_offset()
 
@@ -77,12 +78,18 @@ class KnightsWeeklyPageTests(unittest.TestCase):
     def test_cn_dimmed_support_still_allows_popup_recovery(self):
         server.set_lang('cn')
         task = CapturedRoute([frame(0, fixture_image(MANIFEST, '20261018-142109-419'))])
-        task.appear_then_click = Mock(return_value=False)
-        task.handle_broadcast = Mock(return_value=False)
-        task.handle_skip_tutorial = Mock(return_value=False)
-        task.handle_ad_buff_x_close = Mock(return_value=True)
         self.assertTrue(task.ui_additional())
-        task.handle_ad_buff_x_close.assert_called_once()
+        self.assertEqual([(button.name, area) for _, button, area in task.clicks],
+                         [('TOUCH_TO_CLOSE', (628, 551, 651, 566))])
+
+    def test_support_reward_keeps_priority_over_visible_panel_close_during_retry(self):
+        reward = fixture_image(MANIFEST, '20261018-184103-792')
+        self.assertTrue(AD_BUFF_X_CLOSE.match_template(reward))
+        task = CapturedRoute([frame(0, reward)])
+        self.assertTrue(task.ui_additional())
+        self.assertTrue(task.ui_additional())
+        self.assertEqual([(button.name, area) for _, button, area in task.clicks],
+                         [('TOUCH_TO_CLOSE', (628, 551, 651, 566))])
 
     def test_weekly_return_retries_visible_close_until_home_arrives(self):
         current = fixture_image(MANIFEST, CAPTURES[0])
@@ -99,8 +106,8 @@ class KnightsWeeklyPageTests(unittest.TestCase):
         self.assertEqual(task.index, 6)
         self.assertEqual(
             [(at, button.name, area) for at, button, area in task.clicks],
-            [(0.0, 'AD_BUFF_X_CLOSE', (731, 690, 745, 704)),
-             (2.0, 'AD_BUFF_X_CLOSE', (731, 690, 745, 704))],
+            [(0.0, 'AD_BUFF_X_CLOSE', (596, 686, 610, 700)),
+             (2.0, 'AD_BUFF_X_CLOSE', (596, 686, 610, 700))],
         )
         task.handle_ad_buff_x_close.assert_not_called()
         self.assertTrue(task.ui_page_appear(page_knights))
