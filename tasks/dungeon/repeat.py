@@ -98,9 +98,9 @@ SERVER_REPEAT_RESOURCE_ICONS = {
 REPEAT_RESOURCE_SNAPSHOT_UNAVAILABLE = "__repeat_combat_unavailable__"
 
 
-def calculate_server_repeat_leif_count(stamina: int, maximum: int = 50) -> int:
-    """Convert owned stamina into whole server-repeat Leif units."""
-    return min(max(int(stamina), 0) // SERVER_REPEAT_LEIF_STAMINA, maximum)
+def calculate_server_repeat_leif_count(stamina: int) -> int:
+    """Calculate the owned budget before the selected pet's limit is visible."""
+    return max(int(stamina), 0) // SERVER_REPEAT_LEIF_STAMINA
 
 
 def calculate_server_repeat_stamina_budget(
@@ -178,7 +178,7 @@ class CombatRepeatMixin:
         count = self._sanitize_combat_count(
             value,
             default=1,
-            max_value=50,
+            max_value=None,
             name="RepeatCombatLeifCount",
         )
         step = self._repeat_leif_step()
@@ -404,7 +404,9 @@ class CombatRepeatMixin:
     def _ensure_repeat_leif_count(self, requested: int) -> bool:
         current, maximum = self._ocr_repeat_leif_counter()
         step = self._repeat_leif_step()
-        if not step <= current <= maximum <= 50 or current % step:
+        # The denominator belongs to this pet. Re-read it after every click
+        # and cap this batch without changing the user's remaining allowance.
+        if not step <= current <= maximum or current % step:
             return False
 
         # Clamp in Leif units, then remove an incomplete run at the upper

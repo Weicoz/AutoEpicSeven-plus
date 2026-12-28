@@ -70,7 +70,7 @@ class CombatPrepare:
         return self.COMBAT_DEFAULT_REPEAT_COUNT
 
     @staticmethod
-    def _sanitize_combat_count(value, default: int, max_value: int, name: str) -> int:
+    def _sanitize_combat_count(value, default: int, max_value: int | None, name: str) -> int:
         try:
             value = int(value)
         except (TypeError, ValueError):
@@ -81,7 +81,7 @@ class CombatPrepare:
             logger.warning(f"Combat: {name} <= 0, clamp to 1")
             return 1
 
-        if value > max_value:
+        if max_value is not None and value > max_value:
             logger.warning(f"Combat: {name}={value} exceeds max {max_value}, clamp to {max_value}")
             return max_value
 

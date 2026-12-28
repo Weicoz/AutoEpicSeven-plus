@@ -61,7 +61,7 @@ class RepeatLeifTests(unittest.TestCase):
     def test_default_and_odd_dimensional_budgets_use_reachable_even_counts(self):
         task = self.replay().task
         self.assertEqual(task._repeat_combat_leif_count(), 2)
-        for configured, expected in ((1, 2), (2, 2), (3, 2), (5, 4), (49, 48), (50, 50), (99, 50)):
+        for configured, expected in ((1, 2), (2, 2), (3, 2), (5, 4), (49, 48), (50, 50), (99, 98)):
             with self.subTest(configured=configured):
                 task.config.Combat_RepeatCombatLeifCount = configured
                 self.assertEqual(task._repeat_combat_leif_count(), expected)
@@ -109,12 +109,31 @@ class RepeatLeifTests(unittest.TestCase):
                 self.assertEqual(plan_server_repeat_counter_action(current, target, 50, step=2), expected)
 
     def test_invalid_or_unreachable_counter_never_clicks(self):
-        for counter in ((0, 50), (1, 50), (3, 50), (52, 50), (2, 1), (2, 99)):
+        for counter in ((0, 50), (1, 50), (3, 50), (52, 50), (2, 1), (2, 0)):
             with self.subTest(counter=counter):
                 replay = self.replay()
                 with patch.object(replay.task, "_ocr_repeat_leif_counter", return_value=counter):
                     self.assertFalse(replay.task._ensure_repeat_leif_count(4))
                 self.assertEqual(replay.actions, [])
+
+    def test_pet_limit_comes_from_the_counter_on_each_frame(self):
+        replay = self.replay([hunt_image(MINIMUM)], Combat_HuntBoss='Wyvern', Combat_HuntGrade='Hell')
+        with patch.object(replay.task, '_ocr_repeat_leif_counter', side_effect=[(1, 100), (4, 100)]):
+            self.assertFalse(replay.task._ensure_repeat_leif_count(4))
+            self.assertEqual([(a[1], a[3]) for a in replay.actions], [('REPEAT_COMBAT_TIMES_PLUS', 3)])
+            self.assertTrue(replay.task._ensure_repeat_leif_count(4))
+            self.assertEqual(replay.task._repeat_combat_prepared_leif_count, 4)
+
+    def test_budget_over_fifty_clamps_only_to_the_selected_pet(self):
+        task = self.replay(Combat_HuntBoss='Wyvern', Combat_HuntGrade='Hell',
+                           Combat_BurnoutMode='Burnout').task
+        request = task._server_repeat_target_leif_count(6400)
+        self.assertEqual(request, 80)
+        for maximum in (25, 50, 75, 100):
+            expected = min(maximum, request)
+            with patch.object(task, '_ocr_repeat_leif_counter', return_value=(expected, maximum)):
+                self.assertTrue(task._ensure_repeat_leif_count(request))
+                self.assertEqual(task._repeat_combat_prepared_leif_count, expected)
 
     def test_game_cap_rounds_down_before_confirming_target(self):
         replay = self.replay()
