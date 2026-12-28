@@ -42,6 +42,8 @@ from tasks.store.purchase import (
     ocr_remaining_buy_times,
     plan_purchase_selection,
     resolve_period_purchase_quantity,
+    read_conquest_balance,
+    verify_conquest_payment,
     read_transmit_balance,
     verify_transmit_payment,
 )
@@ -85,6 +87,8 @@ from tasks.store.assets.assets_store_entries import (
 
 PurchasePopupLayout = Literal['unknown', 'single', 'multi']
 
+
+_CONQUEST_GOODS = {MOROGORA: (150, '魔罗戈拉'), MOBILITY_40: (30, '40点行动力')}
 
 # Prices are per purchase, including both charms in each accessory bundle.
 _TRANSMIT_PRICES = {
@@ -904,9 +908,15 @@ class CurrentStore(FriendshipGiftMixin, UI):
                     continue
 
             if quantity_resolved and receipt is not None and receipt.affordable is not None:
-                if purchase_quantity > receipt.affordable or not verify_transmit_payment(
-                    self.device, single=current_layout == 'single', expected=TRANSMIT_TITLES[item.name],
-                    total=purchase_quantity * _TRANSMIT_PRICES[item.asset],
+                if receipt.store_check is CONQUEST_POINTS_STORE_CHECK:
+                    price, title = _CONQUEST_GOODS[item.asset]
+                    verify = verify_conquest_payment
+                else:
+                    price, title = _TRANSMIT_PRICES[item.asset], TRANSMIT_TITLES[item.name]
+                    verify = verify_transmit_payment
+                if purchase_quantity > receipt.affordable or not verify(
+                    self.device, single=current_layout == 'single', expected=title,
+                    total=purchase_quantity * price,
                 ):
                     purchase_counter = (0, 0, 0)
                     pending_quantity_adjustment = current_layout == 'multi'
@@ -1205,7 +1215,38 @@ class CurrentStore(FriendshipGiftMixin, UI):
         self._wait_purchase_cooldown_before_switch()
         enter(skip_first_screenshot=True)
 
+        conquest = store_check is CONQUEST_POINTS_STORE_CHECK
+        if conquest:
+            for _ in range(3):
+                self.device.screenshot()
+                if self.match_template_color(store_check, threshold=30):
+                    balance = read_conquest_balance(self.device)
+                    if balance is not None:
+                        break
+            else:
+                logger.warning('Store: unable to read conquest points on entry')
+                return False
+
+        first = True
         for item in items:
+            if conquest:
+                price, _ = _CONQUEST_GOODS[item.asset]
+                affordable = balance // price
+                if not affordable:
+                    logger.info(f'{item.name}: skip, conquest points={balance}, price={price}')
+                    continue
+                if not first:
+                    self.device.screenshot()
+                first = False
+                if not self._item_ready_for_purchase(item):
+                    continue
+                quantity = self._pay_and_settle(item, store_check, affordable=affordable)
+                if quantity is None:
+                    if self.match_template_color(store_check, threshold=30):
+                        logger.info(f'Store: unsettled purchase, observed points={read_conquest_balance(self.device)}')
+                    return False
+                balance -= quantity * price
+                continue
             self.device.screenshot()
             if not item.single_purchase and not self._item_ready_for_purchase(item):
                 logger.info(f'{item.name}: not available in current viewport')

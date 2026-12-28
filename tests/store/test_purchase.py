@@ -762,7 +762,71 @@ class PurchaseReplayTests(unittest.TestCase):
             (x1, y1), (x2, y2) = swipe.args
             self.assertTrue(0 < x1 < 290 and 0 < x2 < 290 and 70 < y2 < y1 < 720)
 
-    def test_conquest_page_switch_cannot_resubmit_payment(self):
+    def test_conquest_wallet_uses_point_icon_and_rejects_missing_currency(self):
+        from tasks.store.purchase import read_conquest_balance
+
+        image = fixture_image(Path(__file__).resolve().parents[1] / 'fixtures/arena/manifest.json',
+                              '20261015-165606-908')
+        for lang in ('cn', 'global_cn'):
+            device = SimpleNamespace(config=self.store_config(lang), image=image.copy())
+            self.assertEqual(read_conquest_balance(device), 10703)
+            device.image[:60, :977] = 0
+            self.assertIsNone(read_conquest_balance(device))
+
+    def test_conquest_payment_requires_points_and_matching_total(self):
+        from tasks.base.assets.assets_base_resource_bar import CONQUEST_POINT_ICON, GOLD_ICON
+        from tasks.store.purchase import verify_conquest_payment
+
+        image = fixture_image(Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json',
+                              '20261214-165403-170').copy()
+        device = SimpleNamespace(config=self.store_config('cn'), image=image)
+        # Use a real quantity dialog and its printed 15, replacing only the currency.
+        # The check must distinguish the icon independently of the price and title.
+        record_frame('synthetic:conquest-payment-currency')
+        for icon, accepted in ((GOLD_ICON, False), (CONQUEST_POINT_ICON, True)):
+            pixels = icon.buttons[0].image
+            image[565:615, 585:653] = 0
+            image[575:575+pixels.shape[0], 600:600+pixels.shape[1]] = pixels
+            self.assertEqual(verify_conquest_payment(device, single=False, expected='魔罗戈拉', total=15), accepted)
+            self.assertFalse(verify_conquest_payment(device, single=False, expected='魔罗戈拉', total=150))
+            self.assertFalse(verify_conquest_payment(device, single=False, expected='40点行动力', total=15))
+
+    def test_conquest_budget_skips_caps_and_debits_only_settled_purchases(self):
+        from tasks.store.assets.assets_store_entries import CONQUEST_POINTS_STORE_CHECK
+
+        tab = scene('CONQUEST_POINTS_STORE_CHECK', 'MOROGORA', 'MOBILITY_40')
+        for lang in ('cn', 'global_cn'):
+            self.store_config(lang)
+            for points, expected in ((None, []), (29, []), (60, [60]), (150, [150]),
+                                     (179, [150]), (180, [150, 30]), (240, [150, 90])):
+                with self.subTest(lang=lang, points=points):
+                    single = scene('BUY_CONFIRM_SINGLE')
+                    units = 2 if points == 60 else 3 if points == 240 else 1
+                    multi = scene('BUY_CONFIRM_MULTI', 'BUY_MAX', count=(units, 3-units, 3))
+                    frames = [tab] * (4 if points is None else 2)
+                    if points and points >= 150:
+                        frames += [tab, single, tab, tab, tab, tab]
+                    frames += [tab, multi, tab, tab, tab, tab]
+                    r = self.replay(frames)
+                    task = r.task
+                    task._purchase_switch_cooldown = Timer(1)
+                    task.purchase_stats = {}
+                    task.config.StoreWeekly_BuyConquestMorogora = True
+                    task.config.StoreDaily_BuyConquestMobility40 = 3
+                    task._ocr_remaining_purchase_times = lambda _: 3
+                    task._ocr_purchase_counter = lambda _: r.frame['count']
+                    with (patch('tasks.store.current.read_conquest_balance', return_value=points) as wallet,
+                          patch('tasks.store.current.verify_conquest_payment', return_value=True) as verify):
+                        ok = task._run_store_page_items('exchange', Mock(), task._build_conquest_store_items(),
+                                                        store_check=CONQUEST_POINTS_STORE_CHECK)
+                    self.assertEqual(ok, points is not None)
+                    self.assertEqual(wallet.call_count, 3 if points is None else 1)
+                    self.assertEqual([c.kwargs['total'] for c in verify.call_args_list], expected)
+                    self.assertEqual(len(r.actions), 2 * len(expected))
+
+    @patch('tasks.store.current.read_conquest_balance', return_value=150)
+    @patch('tasks.store.current.verify_conquest_payment', return_value=True)
+    def test_conquest_page_switch_cannot_resubmit_payment(self, verify, wallet):
         from tasks.store.assets.assets_store_entries import CONQUEST_POINTS_STORE_CHECK
 
         common = scene('STORE_CHECK', 'COMMON_STORE_CHECK', 'CONQUEST_POINTS_STORE_ENTRY', 'MOROGORA')

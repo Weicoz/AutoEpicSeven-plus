@@ -51,28 +51,38 @@ def _store_dialog_item(device, *, single=False) -> str | None:
     item = read("StoreDialogItem", (644, 300, 815, 329))
     if item == '2个下级饰品强化石':
         item = '下级饰品强化石'
-    return item if item in TRANSMIT_MULTI.values() or item == '混沌票券' else None
+    return item if item in TRANSMIT_MULTI.values() or item in {'混沌票券', '40点行动力'} else None
 
 
 def read_transmit_balance(device) -> int | None:
     """Read the silver counter between its icon and gold on the open shelf."""
-    from tasks.base.assets.assets_base_resource_bar import GOLD_ICON
     from tasks.store.assets.assets_store_transmit import SILVER_TRANSMIT_BALANCE
 
-    image = device.image
-    silver = copy(SILVER_TRANSMIT_BALANCE.buttons[0])
-    silver.load_search((300, 0, 977, 58))
-    if not silver.match_template(image):
+    return _store_balance(device.image, SILVER_TRANSMIT_BALANCE, 'TransmitBalance')
+
+
+def read_conquest_balance(device) -> int | None:
+    from tasks.base.assets.assets_base_resource_bar import CONQUEST_POINT_ICON
+
+    return _store_balance(device.image, CONQUEST_POINT_ICON, 'ConquestBalance')
+
+
+def _store_balance(image, currency, name):
+    from tasks.base.assets.assets_base_resource_bar import GOLD_ICON
+
+    icon = copy(currency.buttons[0])
+    icon.load_search((300, 0, 977, 58))
+    if not icon.match_template(image):
         return None
-    left = silver.button[2]
+    left = icon.button[2]
     gold = copy(GOLD_ICON.buttons[0])
     gold.load_search((left, 0, 977, 58))
-    if not gold.match_template(image):
+    if not gold.match_template(image) or not 10 <= gold.button[0] - left <= 120:
         return None
-    return _transmit_number(image[17:49, left:gold.button[0]], 'TransmitBalance')
+    return _store_number(image[17:49, left:gold.button[0]], name)
 
 
-def _transmit_number(crop, name):
+def _store_number(crop, name):
     reader = Ocr(ClickButton((0, 0, crop.shape[1], crop.shape[0]), name=name), lang='cn')
     text, score = reader.ocr_multi_lines([crop])[0]
     text = text.strip()
@@ -84,15 +94,25 @@ def _transmit_number(crop, name):
 def verify_transmit_payment(device, *, single: bool, expected: str, total: int) -> bool:
     from tasks.store.assets.assets_store_transmit import SILVER_TRANSMIT_PRICE
 
+    return _verify_payment(device, SILVER_TRANSMIT_PRICE, single, expected, total)
+
+
+def verify_conquest_payment(device, *, single: bool, expected: str, total: int) -> bool:
+    from tasks.base.assets.assets_base_resource_bar import CONQUEST_POINT_ICON
+
+    return _verify_payment(device, CONQUEST_POINT_ICON, single, expected, total)
+
+
+def _verify_payment(device, currency, single, expected, total):
     if _store_dialog_item(device, single=single) != expected:
         return False
     y = 510 if single else 590
-    price = copy(SILVER_TRANSMIT_PRICE.buttons[0])
+    price = copy(currency.buttons[0])
     price.load_search((585, y - 40, 653, y + 40))
     if not price.match_template_color(device.image):
         return False
     x = price.button[2]
-    return _transmit_number(device.image[y - 14:y + 14, x + 14:x + 80], 'TransmitCost') == total
+    return _store_number(device.image[y - 14:y + 14, x + 14:x + 80], 'StoreCost') == total
 
 
 def _store_shelf_has_content(image) -> bool:
