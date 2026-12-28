@@ -295,7 +295,9 @@ class RepeatPreparationTests(unittest.TestCase):
                     self.assertEqual(replay.clicks("TAB_AUTO_GEAR_SORT_SETTINGS"), [6])
                     self.assertEqual(replay.clicks("PRIORITIZE_OWNED_STAMINA_OFF"), [2])
                     self.assertEqual(replay.clicks("REPEAT_COMBAT_TIMES_PLUS"), [4])
-                    self.assertEqual(replay.clicks("EXCLUDE_OTHERWORLD_LEGENDARY_OFF"), [16])
+                    clicks = replay.clicks("EXCLUDE_OTHERWORLD_LEGENDARY_OFF")
+                    self.assertEqual(len(clicks), 1)
+                    self.assertLess(clicks[0], replay.clicks("REPEAT_START")[0])
 
     def test_duration_retries_on_battle_tab_then_switches_immediately_when_read(self):
         durations = [self.battle(duration=0)] * 3 + [self.battle(duration=120)]

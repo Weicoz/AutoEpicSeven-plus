@@ -42,6 +42,6 @@ class ManualChecks(unittest.TestCase):
             }
         assert centers == {
                 "equipment": [315, 432, 548, 665, 781, 898],
-                "hero": [423, 491, 558],
-                "legendary": [780, 825, 870, 915],
+                "hero": [433, 491, 548],
+                "legendary": [790, 825, 870, 905],
             }

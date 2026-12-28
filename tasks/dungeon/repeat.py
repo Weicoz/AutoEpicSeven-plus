@@ -152,13 +152,11 @@ class CombatRepeatMixin:
     REPEAT_SETTING_COLOR_THRESHOLD = 12
     REPEAT_AVAILABILITY_COLOR_THRESHOLD = 8
     REPEAT_SLIDER_MAX_PASSES = 2
+    _SPEED_RETRY_SECONDS = 3.5
     REPEAT_FINISH_BUFFER_MINUTES = 1
 
-    # The slider assets are deliberately cropped to the narrow safe tracks.
-    # Their left edges must never be expanded: even a slightly farther-left
-    # click toggles the Heroic/Epic filter instead of moving the slider. These
-    # small insets locate the endpoint-dot centers inside those exact crops;
-    # they are not generic padding and must follow future asset range changes.
+    # Insets locate the endpoint dots. The label and numeric value on either
+    # side of a speed track also toggle its checkbox.
     REPEAT_SLIDER_GEOMETRY = {
         "equipment_score": (EQUIPMENT_SCORE_SLIDER, 4, 4, 6),
         "hero_speed": (HERO_SPEED_SLIDER, 5, 6, 3),
@@ -299,16 +297,17 @@ class CombatRepeatMixin:
         on_button: ButtonWrapper,
         off_button: ButtonWrapper,
         label: str,
+        interval: float = 1,
     ) -> bool:
         expected = on_button if enabled else off_button
         opposite = off_button if enabled else on_button
         if self.match_color(expected, threshold=self.REPEAT_SETTING_COLOR_THRESHOLD):
             return True
         if self.match_color(opposite, threshold=self.REPEAT_SETTING_COLOR_THRESHOLD):
-            if self.interval_is_reached(opposite, interval=1):
+            if self.interval_is_reached(opposite, interval=interval):
                 logger.info(f"Combat: set {label}={enabled}")
                 self.device.click(opposite)
-                self.interval_reset(opposite, interval=1)
+                self.interval_reset(opposite, interval=interval)
             return False
         return False
 
@@ -340,10 +339,10 @@ class CombatRepeatMixin:
         for index in range(count):
             divisor = count - 1
             x = start + ((end - start) * index + divisor // 2) // divisor
+            if key != "equipment_score":
+                x = min(end - 10, max(start + 10, x))
             points.append(
                 ClickButton(
-                    # Keep the randomized click fully inside the endpoint dot.
-                    # A wider box can spill into the adjacent filter toggle.
                     area=(x - 2, center_y - 2, x + 3, center_y + 3),
                     name=f"REPEAT_{key.upper()}_{index}",
                 )
@@ -357,8 +356,10 @@ class CombatRepeatMixin:
         ocr_button: ButtonWrapper,
         scan_state: dict[str, int],
     ) -> bool:
+        speed = key != "equipment_score"
         settle = getattr(self, "_repeat_slider_settle", None)
-        if settle is not None and not settle.reached():
+        waiting = settle is not None and not settle.reached()
+        if waiting and not speed:
             return False
 
         value = RepeatCombatDigit(
@@ -369,13 +370,21 @@ class CombatRepeatMixin:
         if value == target:
             logger.attr(f"RepeatCombat.{key}.Ready", value)
             scan_state.pop(key, None)
+            self._repeat_slider_settle = None
             return True
+        if waiting:
+            return False
 
         points = self._repeat_slider_points(key)
+        if speed:
+            # Both speed scales start at 2 and advance by one per stop.
+            if not 2 <= target < 2 + len(points):
+                raise RequestHumanTakeover(f"Combat: invalid {key} target {target}")
+            points = [points[target - 2]]
         attempt = scan_state.get(key, 0)
         maximum_attempts = len(points) * self.REPEAT_SLIDER_MAX_PASSES
         if attempt >= maximum_attempts:
-            message = f"Combat: repeat {key} slider has no selectable value {target}"
+            message = f"Combat: repeat {key} target {target} not confirmed, last read {value}"
             logger.critical(message)
             raise RequestHumanTakeover(message)
 
@@ -388,8 +397,23 @@ class CombatRepeatMixin:
             self.device.click(point)
             self.interval_reset(point, interval=0.6)
             scan_state[key] = attempt + 1
-            self._repeat_slider_settle = Timer(0.6, count=2).start()
+            self._repeat_slider_settle = Timer(self._SPEED_RETRY_SECONDS if speed else 0.6, count=2).start()
         return False
+
+    def _ensure_repeat_speed(self, key: str, scan_state: dict[str, int]) -> bool:
+        if key == "hero_speed":
+            enabled = bool(getattr(self.config, "Combat_RepeatCombatHeroSpeedFilter", True))
+            on, off, digit = HERO_SPEED_FILTER_ON, HERO_SPEED_FILTER_OFF, OCR_HERO_SPEED
+            target = self._repeat_hero_speed()
+        else:
+            enabled = bool(getattr(self.config, "Combat_RepeatCombatLegendarySpeedFilter", True))
+            on, off, digit = LEGENDARY_SPEED_FILTER_ON, LEGENDARY_SPEED_FILTER_OFF, OCR_LEGENDARY_SPEED
+            target = self._repeat_legendary_speed()
+        if not self._ensure_repeat_toggle(
+            enabled, on, off, f"{key} filter", interval=self._SPEED_RETRY_SECONDS
+        ):
+            return False
+        return not enabled or self._ensure_repeat_slider(key, target, digit, scan_state)
 
     def _ocr_repeat_leif_counter(self) -> tuple[int, int]:
         current, _, total = RepeatCombatCounter(
@@ -695,50 +719,12 @@ class CombatRepeatMixin:
                 continue
 
             if stage == "hero_filter":
-                enabled = bool(
-                    getattr(self.config, "Combat_RepeatCombatHeroSpeedFilter", True)
-                )
-                if self._ensure_repeat_toggle(
-                    enabled,
-                    HERO_SPEED_FILTER_ON,
-                    HERO_SPEED_FILTER_OFF,
-                    "hero speed filter",
-                ):
-                    stage = "hero_speed" if enabled else "legendary_filter"
-                continue
-
-            if stage == "hero_speed":
-                if self._ensure_repeat_slider(
-                    "hero_speed",
-                    self._repeat_hero_speed(),
-                    OCR_HERO_SPEED,
-                    slider_scan,
-                ):
+                if self._ensure_repeat_speed("hero_speed", slider_scan):
                     stage = "legendary_filter"
                 continue
 
             if stage == "legendary_filter":
-                enabled = bool(
-                    getattr(
-                        self.config, "Combat_RepeatCombatLegendarySpeedFilter", True
-                    )
-                )
-                if self._ensure_repeat_toggle(
-                    enabled,
-                    LEGENDARY_SPEED_FILTER_ON,
-                    LEGENDARY_SPEED_FILTER_OFF,
-                    "legendary speed filter",
-                ):
-                    stage = "legendary_speed" if enabled else "flat_main_stat"
-                continue
-
-            if stage == "legendary_speed":
-                if self._ensure_repeat_slider(
-                    "legendary_speed",
-                    self._repeat_legendary_speed(),
-                    OCR_LEGENDARY_SPEED,
-                    slider_scan,
-                ):
+                if self._ensure_repeat_speed("legendary_speed", slider_scan):
                     stage = "flat_main_stat"
                 continue
 
