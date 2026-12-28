@@ -5,8 +5,8 @@ from module.base.timer import Timer
 from module.base.utils import area_offset
 from module.exception import RequestHumanTakeover
 from module.logger import logger
-from module.ocr.ocr import DigitCounter, Ocr
-from tasks.base.assets.assets_base_popup import POPUP_CONFIRM, TOUCH_TO_CLOSE
+from module.ocr.ocr import DigitCounter
+from tasks.base.assets.assets_base_popup import POPUP_CONFIRM
 from tasks.base.page import KNIGHTS_CREST_SIMILARITY, page_knights
 from tasks.knights.assets.assets_knights_gvg import (
     KNIGHTS_CREST,
@@ -48,6 +48,7 @@ class KnightsTeamBattleMixin(KnightsTeamBattleStatusMixin):
     TEAM_BATTLE_HOME_SIMILARITY = KNIGHTS_CREST_SIMILARITY
     TEAM_BATTLE_LOCKED_SIMILARITY = 0.8
     TEAM_BATTLE_FLOW_TIMEOUT_SECONDS = 120
+    TEAM_BATTLE_ENTRY_PENDING_SECONDS = 8
     TEAM_BATTLE_OCR_MAX_ATTEMPTS = 3
     TEAM_BATTLE_CREST_TEXT_GAP = 6
 
@@ -135,16 +136,11 @@ class KnightsTeamBattleMixin(KnightsTeamBattleStatusMixin):
         self.ui_goto(page_knights, skip_first_screenshot=skip_first_screenshot)
         return True
 
-    def _is_defense_notice(self) -> bool:
-        if not self.appear(TOUCH_TO_CLOSE):
-            return False
-        region = ClickButton(area=(490, 300, 791, 346), name="GuildDefenseNotice")
-        text = Ocr(region, lang="cn").ocr_single_line(self.device.image)
-        return text.rstrip("。.") == "前往骑士团团战防御队配置界面"
-
     def run_team_battle(self, skip_first_screenshot=True) -> bool:
         logger.info("Knights: team battle")
         timeout = Timer(self.TEAM_BATTLE_FLOW_TIMEOUT_SECONDS, count=360).start()
+        entry_pending = Timer(self.TEAM_BATTLE_ENTRY_PENDING_SECONDS, count=0)
+        entry_clicked = False
         ocr_attempts = 0
         self._reset_team_battle_status_runtime()
 
@@ -160,15 +156,6 @@ class KnightsTeamBattleMixin(KnightsTeamBattleStatusMixin):
                     "Please complete it manually, restart AES, "
                     "or disable GVG-related tasks."
                 )
-
-            if self._is_defense_notice():
-                self._set_team_battle_dashboard_value("待配置防御队")
-                message = (
-                    "Guild War defense team is not configured. "
-                    "Set it up manually and restart AES, or disable the Guild War task."
-                )
-                logger.critical(message)
-                raise RequestHumanTakeover(message)
 
             if self._is_team_battle_member_insufficient():
                 logger.info("Team battle: not enough people, skip for now")
@@ -201,12 +188,21 @@ class KnightsTeamBattleMixin(KnightsTeamBattleStatusMixin):
                 timeout.reset()
                 continue
 
-            if self._is_knights_home():
-                if self._is_team_battle_locked():
+            if self._is_knights_home(interval=1):
+                if self._is_team_battle_locked(interval=1):
                     logger.info("Team battle is locked, skip for now")
                     self._update_team_battle_dashboard_locked()
                     return True
 
-                if self.match_template_color(TEAM_BATTLE_OPENING, interval=1):
-                    self.device.click(TEAM_BATTLE_OPENING)
+                if self.appear_then_click(TEAM_BATTLE_OPENING, interval=1):
                     logger.info("Team battle: knights home -> team battle")
+                    entry_clicked = True
+                    entry_pending.reset()
+                    timeout.reset()
+                    continue
+
+                if entry_clicked:
+                    if entry_pending.reached():
+                        logger.warning("Team battle entry did not leave knights page in time")
+                        return False
+                    continue

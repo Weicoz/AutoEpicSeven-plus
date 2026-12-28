@@ -2,9 +2,7 @@ import re
 
 import numpy as np
 
-from module.base.button import ClickButton
 from module.base.timer import Timer
-from module.exception import RequestHumanTakeover
 from module.logger import logger
 from module.ocr.ocr import Ocr
 from tasks.base.assets.assets_base_page import BACK
@@ -88,6 +86,7 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
     WORLD_BOSS_LOCKED_SIMILARITY = 0.9
     WORLD_BOSS_FORM_RETRY_SECONDS = 4
     WORLD_BOSS_AUTO_CONFIG_RETRY_SECONDS = 1.2
+    WORLD_BOSS_ENTRY_PENDING_SECONDS = 5
     WORLD_BOSS_ENTRY_TIMEOUT_SECONDS = 20
     WORLD_BOSS_CHOOSE_TEAM_RETRY_SECONDS = 2
     WORLD_BOSS_CHOOSE_TEAM_PENDING_SECONDS = 2.5
@@ -181,29 +180,11 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
             return True
         return False
 
-    def _check_empty_support_team(self) -> None:
-        if not self.appear(BACK) or self._get_world_boss_ocr_lang() != "cn":
-            return
-        # The blue team power label stays visible even with all slots empty.
-        if not self.image_color_count((128, 524, 247, 550), (48, 143, 222), threshold=55, count=40):
-            return
-        title = ClickButton(area=(62, 10, 225, 55), name="WorldBossSupportTitle")
-        if Ocr(title, lang="cn").ocr_single_line(self.device.image) != "管理辅助队伍":
-            return
-        # Digit converts unreadable text to zero. Only accept a visible zero.
-        power = ClickButton(area=(123, 550, 326, 598), name="WorldBossSupportPower")
-        text = Ocr(power, lang="cn").ocr_single_line(self.device.image).strip()
-        if text in ("0", "O", "o"):
-            message = (
-                "World Boss support team is empty. "
-                "Set it up manually and restart AES, or disable the World Boss task."
-            )
-            logger.critical(message)
-            raise RequestHumanTakeover(message)
-
     def _enter_world_boss(self, skip_first_screenshot=True) -> str:
         logger.info("Knights: enter world boss")
         timeout = Timer(self.WORLD_BOSS_ENTRY_TIMEOUT_SECONDS, count=60).start()
+        entry_pending = Timer(self.WORLD_BOSS_ENTRY_PENDING_SECONDS, count=0)
+        entry_clicked = False
 
         while 1:
             if skip_first_screenshot:
@@ -215,22 +196,29 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
                 logger.warning("World boss entry timeout")
                 return "failed"
 
-            if self._is_world_boss_home() or self.appear(RANK) or self.appear(FORM_A_TEAM):
+            if self._is_world_boss_home(interval=1) or self.appear(RANK, interval=1) or self.appear(FORM_A_TEAM, interval=1):
                 return "entered"
 
             if self.handle_network_error() or self.handle_touch_to_close(interval=0.6):
                 timeout.reset()
                 continue
 
-            if self._is_knights_home():
-                if self._is_world_boss_locked():
+            if self._is_knights_home(interval=1):
+                if self._is_world_boss_locked(interval=1):
                     logger.info("World boss is locked, skip for now")
                     return "locked"
-                if self.match_template_color(WORLD_BOSS_OPENING, interval=1):
-                    self.device.click(WORLD_BOSS_OPENING)
-                continue
 
-            self._check_empty_support_team()
+                if self.appear_then_click(WORLD_BOSS_OPENING, interval=1):
+                    entry_clicked = True
+                    entry_pending.start()
+                    timeout.reset()
+                    continue
+
+                if entry_clicked:
+                    if entry_pending.reached():
+                        logger.warning("World boss entry did not leave knights page in time")
+                        return "failed"
+                    continue
 
     def _world_boss_once(self, skip_first_screenshot=True) -> str:
         """
@@ -270,9 +258,6 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
                 continue
 
             home = self._is_world_boss_home(interval=0) and self.appear(CHOOSE_TEAM)
-            if (not home and stage == self.WORLD_BOSS_STAGE_ENTRY and not start_pending
-                    and not settlement_progress and not self._is_knights_home()):
-                self._check_empty_support_team()
             if settlement_progress and home:
                 return 'completed'
             if self._world_boss_no_stamina_pending_back:

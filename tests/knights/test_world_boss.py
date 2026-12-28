@@ -11,7 +11,6 @@ from module.config import server
 server.set_lang('global_cn')
 
 from module.config.config_manual import ManualConfig
-from module.exception import RequestHumanTakeover
 from tasks.base.resource_scheduling import ResourceCoordinator
 from tasks.dungeon.dungeon import Combat
 from tasks.knights.assets.assets_knights_world_boss_entry_resources import (
@@ -312,38 +311,6 @@ class WorldBossReplayTests(unittest.TestCase):
         task._ocr_weekly_contribution_points.assert_called_once()
         self.assertEqual(task._weekly_contribution_tier_state.call_count, 2)
         self.assertEqual(replay.actions, [])
-
-    def test_slow_guild_entry_does_not_read_support_title_or_repeat_click(self):
-        home = scene('KNIGHTS_CHECK', 'WORLD_BOSS_OPENING', 'BACK', seconds=0.25)
-        # During transition either the home marker or the entrance may linger.
-        frames = [home] * 3 + [scene('KNIGHTS_CHECK', 'BACK')] * 4
-        frames += [scene('WORLD_BOSS_OPENING')] * 4 + [scene('CHOOSE_TEAM')]
-        replay = self.replay(frames)
-        task = replay.task
-        task._is_world_boss_locked = lambda: False
-        with patch('tasks.knights.world_boss.Ocr.ocr_single_line') as read:
-            self.assertEqual(task._enter_world_boss(), 'entered')
-            read.assert_not_called()
-        self.assertEqual(replay.actions, [(0, 'WORLD_BOSS_OPENING')])
-
-    def test_guild_entry_retries_when_first_tap_was_lost(self):
-        home = scene('KNIGHTS_CHECK', 'WORLD_BOSS_OPENING', seconds=0.25)
-        replay = self.replay([home] * 6 + [scene('CHOOSE_TEAM')])
-        replay.task._is_world_boss_locked = lambda: False
-        self.assertEqual(replay.task._enter_world_boss(), 'entered')
-        replay.assert_retried(self, 'WORLD_BOSS_OPENING', 1)
-
-    def test_team_battle_only_retries_on_confirmed_home_with_entry(self):
-        home = scene('KNIGHTS_CHECK', 'TEAM_BATTLE_OPENING', seconds=0.25)
-        frames = [home] * 6 + [scene('TEAM_BATTLE_OPENING')] * 4 + [scene('POPUP_CONFIRM')]
-        replay = self.replay(frames)
-        task = replay.task
-        task._is_team_battle_member_insufficient = lambda: False
-        task._is_team_battle_locked = lambda: False
-        with self.assertRaises(RequestHumanTakeover):
-            task.run_team_battle()
-        replay.assert_retried(self, 'TEAM_BATTLE_OPENING', 1)
-        self.assertTrue(all(index < 6 for index in replay.clicks('TEAM_BATTLE_OPENING')))
 
     def test_zero_attempts_exit_without_any_click(self):
         replay = self.replay([scene('CHOOSE_TEAM', attempts=0, stamina=0)])
