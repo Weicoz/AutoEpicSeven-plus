@@ -8,6 +8,7 @@ import cv2
 
 from module.base.button import ButtonWrapper, ClickButton
 from module.base.timer import Timer
+from module.base.utils import area_offset
 from module.ocr.language import resolve_ocr_lang as resolve_ocr_lang
 from module.ocr.ocr import Digit, DigitCounter, Ocr, OcrWhiteLetterOnComplexBackground
 
@@ -29,27 +30,31 @@ TRANSMIT_MULTI = {
 TRANSMIT_TITLES = TRANSMIT_SINGLE | TRANSMIT_MULTI
 
 
-def _store_dialog_item(device, *, single=False) -> str | None:
-    """Only dismiss verified Simplified Chinese purchase dialogs."""
+def _store_dialog_item(device, *, single=False, offset=(0, 0)) -> str | None:
+    """Read the title and item from the same Simplified Chinese dialog."""
+    from tasks.store.assets.assets_store_actions import (
+        OCR_STORE_ITEM_MULTI,
+        OCR_STORE_ITEM_SINGLE,
+        OCR_STORE_TITLE_MULTI,
+        OCR_STORE_TITLE_SINGLE,
+    )
     lang = resolve_ocr_lang(getattr(device, "config", None))
     if lang != "cn":
         return None
 
-    def read(name, area):
-        ocr = OcrWhiteLetterOnComplexBackground(ClickButton(area, name=name), lang=lang)
+    def read(name, field):
+        button = ClickButton(area_offset(field.area, offset), name=name)
+        ocr = OcrWhiteLetterOnComplexBackground(button, lang=lang)
         text = ocr.ocr_single_line(device.image)
         return "".join(text.split()) if text else ""
 
+    if read("StoreDialogTitle", OCR_STORE_TITLE_SINGLE if single else OCR_STORE_TITLE_MULTI) != "购买商品":
+        return None
+    item = read("StoreDialogItem", OCR_STORE_ITEM_SINGLE if single else OCR_STORE_ITEM_MULTI)
     if single:
-        if read("StoreDialogTitle", (565, 132, 715, 180)) != "购买商品":
-            return None
-        item = read("StoreDialogItem", (637, 335, 850, 365))
         if item == '2个上级饰品强化石':
             item = '上级饰品强化石'
         return item if item in TRANSMIT_SINGLE.values() or item in {'5面旗帜', '魔罗戈拉'} else None
-    if read("StoreDialogTitle", (565, 102, 715, 149)) != "购买商品":
-        return None
-    item = read("StoreDialogItem", (644, 300, 815, 329))
     if item == '2个下级饰品强化石':
         item = '下级饰品强化石'
     return item if item in TRANSMIT_MULTI.values() or item in {'混沌票券', '40点行动力'} else None
@@ -69,30 +74,36 @@ def read_conquest_balance(device) -> int | None:
 
 
 def _store_balance(image, currency, name):
-    from tasks.base.assets.assets_base_resource_bar import GOLD_ICON
+    from tasks.base.assets.assets_base_resource_bar import GOLD_ICON, OCR_RESOURCE_BAR
 
+    bar = OCR_RESOURCE_BAR.area
     icon = copy(currency.buttons[0])
-    icon.load_search((300, 0, 977, 58))
+    icon.load_search(bar)
     if not icon.match_template(image):
         return None
-    left = icon.button[2]
+    _, top, left, bottom = icon.button
+    if bar[2] - left < 10 + GOLD_ICON.width:
+        return None
     gold = copy(GOLD_ICON.buttons[0])
-    gold.load_search((left, 0, 977, 58))
+    gold.load_search((left, bar[1], bar[2], bar[3]))
     if not gold.match_template(image) or not 10 <= gold.button[0] - left <= 120:
         return None
-    crop = image[17:49, left:gold.button[0]]
-    value = _store_number(crop, name)
-    if value is not None:
-        return value
-    # Short balances can have more padding than ink. Keep every white glyph,
-    # including separators, and never lower the confidence threshold.
-    return _read_number_strip(crop, name, (175, 175, 175), (255, 255, 255))
+    crop = image[top:bottom, left:gold.button[0]]
+    return _read_number_strip(crop, name, (175, 175, 175), (255, 255, 255), full_width=True)
 
 
-def _read_number_strip(crop, name, lower, upper):
-    x, _, width, _ = cv2.boundingRect(cv2.inRange(crop, lower, upper))
-    if not width or x == 0 or x + width == crop.shape[1]:
+def _read_number_strip(crop, name, lower, upper, *, full_width=False):
+    # Check every edge before either OCR pass. A clipped prefix can leave a
+    # valid but much smaller amount, even with a high recognition score.
+    x, y, width, height = cv2.boundingRect(cv2.inRange(crop, lower, upper))
+    if not x or not y or x + width == crop.shape[1] or y + height == crop.shape[0]:
         return None
+    # Preserve separators on the resource bar. Short balances can have more
+    # padding than ink, so also allow the same tight crop used for prices.
+    if full_width and (x > 6 or x + width + 6 < crop.shape[1]):
+        value = _store_number(crop, name)
+        if value is not None:
+            return value
     return _store_number(crop[:, max(0, x - 6):x + width + 6], name)
 
 
@@ -121,16 +132,28 @@ def verify_conquest_payment(device, *, single: bool, expected: str, total: int) 
 
 
 def _verify_payment(device, currency, single, expected, total):
-    if _store_dialog_item(device, single=single) != expected:
+    from tasks.store.assets.assets_store_actions import (
+        BUY_CONFIRM_MULTI,
+        BUY_CONFIRM_SINGLE,
+        OCR_STORE_PRICE_MULTI,
+        OCR_STORE_PRICE_SINGLE,
+    )
+
+    confirm = BUY_CONFIRM_SINGLE if single else BUY_CONFIRM_MULTI
+    if not confirm.match_template(device.image):
         return False
-    y = 510 if single else 590
+    offset = confirm.button_offset
+    if _store_dialog_item(device, single=single, offset=offset) != expected:
+        return False
+    field = OCR_STORE_PRICE_SINGLE if single else OCR_STORE_PRICE_MULTI
     price = copy(currency.buttons[0])
-    price.load_search((585, y - 40, 653, y + 40))
+    price.load_search(area_offset(field.search, offset))
     if not price.match_template_color(device.image):
         return False
-    # The price is centered in the dark pill. Anchor the entire numeric field
-    # before trimming padding so a larger total cannot be cropped to fit.
-    strip = device.image[y - 12:y + 12, price.button[2] + 5:740]
+    # The icon's right edge varies by currency. Include all ink between it
+    # and the end of the price field before trimming the empty margins.
+    _, top, right, bottom = area_offset(field.area, offset)
+    strip = device.image[top:bottom, price.button[2]:right]
     return _read_number_strip(strip, 'StoreCost', (170, 130, 0), (255, 255, 170)) == total
 
 
@@ -181,6 +204,7 @@ def dismiss_store_purchase(device, *, other_page: Callable[[], bool] | None = No
         BUY_CONFIRM_SINGLE,
         BUY_MAX,
         BUY_MIN,
+        STORE_CANCEL_MULTI_SEARCH,
     )
     from tasks.store.assets.assets_store_entries import STORE_CHECK
 
@@ -194,18 +218,18 @@ def dismiss_store_purchase(device, *, other_page: Callable[[], bool] | None = No
     single = BUY_CONFIRM_SINGLE.match_template_color(device.image)
     cancel = copy(POPUP_CANCEL.buttons[0])
     if not single:
-        cancel.load_search((364, 550, 574, 630))
+        cancel.load_search(STORE_CANCEL_MULTI_SEARCH.area)
     x1, y1, x2, y2 = STORE_CHECK.area
 
     def identify():
         if single:
             if BUY_CONFIRM_SINGLE.match_template_color(device.image) and cancel.match_template_color(device.image):
-                return _store_dialog_item(device, single=True)
+                return _store_dialog_item(device, single=True, offset=BUY_CONFIRM_SINGLE.button_offset)
             return None
         if (BUY_CONFIRM_MULTI.match_template(device.image)
                 and (BUY_MIN.match_template(device.image) or BUY_MAX.match_template(device.image))
                 and cancel.match_template_color(device.image)):
-            return _store_dialog_item(device)
+            return _store_dialog_item(device, offset=BUY_CONFIRM_MULTI.button_offset)
         return None
 
     def title_brightness():

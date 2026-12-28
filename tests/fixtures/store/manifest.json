@@ -1,6 +1,32 @@
 {
   "version": 1,
   "fixtures": {
+    "20261228-123112-107": {
+      "path": "tests/fixtures/store/cn/20261228-123112-107.png",
+      "sha256": "483c29d1831c4bed4c8a9931d15cab51f4ff0b8e7066f5e01a440e0383cf1b05",
+      "server": "cn",
+      "capture_type": "emulator_screenshot",
+      "scene": "conquest_morogora_single",
+      "source": "20261228_123112_107652_conquest_morogora_timeout.png",
+      "source_sha256": "c6e83bee48ac7556ec33cc9ba18b6de953d086caa85997ec6c8b8f696c905a87",
+      "privacy_redaction": [[300, 0, 1280, 72], [0, 667, 1280, 720]],
+      "used_by": [
+        "tests.store.test_purchase.PurchaseReplayTests.test_payment_requires_complete_amount_in_each_store_layout"
+      ]
+    },
+    "20261228-120027-259": {
+      "path": "tests/fixtures/store/cn/20261228-120027-259.png",
+      "sha256": "627d6cf17ed963c710953dddf2796faa77e084a83284004a14018b01747a8ad7",
+      "server": "cn",
+      "capture_type": "emulator_screenshot",
+      "scene": "transmit_lesser_artifact_charm_multi",
+      "source": "20261228_120027_259042_inheritance_lesser_artifact_charm_timeout.png",
+      "source_sha256": "80b23923b05037d1e515fc005b9f508ef46ed442de39d0dae0476b223f4958e6",
+      "privacy_redaction": [[300, 0, 1280, 72], [0, 667, 1280, 720]],
+      "used_by": [
+        "tests.store.test_purchase.PurchaseReplayTests.test_payment_requires_complete_amount_in_each_store_layout"
+      ]
+    },
     "20261227-020250-147": {
       "path": "tests/fixtures/store/global_cn/20261227-020250-147.png",
       "sha256": "0558ac94acd09bcbbf805149faf5e8a8cc7a986e70662d03ab32b715d0019b9b",

@@ -125,3 +125,73 @@ OCR_REMAINING_BUY_TIMES = ButtonWrapper(
         button=(643, 337, 868, 362),
     ),
 )
+OCR_STORE_ITEM_MULTI = ButtonWrapper(
+    name='OCR_STORE_ITEM_MULTI',
+    share=Button(
+        file='./assets/share/store/actions/OCR_STORE_ITEM_MULTI.png',
+        area=(644, 300, 815, 329),
+        search=(624, 280, 835, 349),
+        color=(62, 71, 81),
+        button=(644, 300, 815, 329),
+    ),
+)
+OCR_STORE_ITEM_SINGLE = ButtonWrapper(
+    name='OCR_STORE_ITEM_SINGLE',
+    share=Button(
+        file='./assets/share/store/actions/OCR_STORE_ITEM_SINGLE.png',
+        area=(637, 335, 850, 365),
+        search=(617, 315, 870, 385),
+        color=(45, 66, 88),
+        button=(637, 335, 850, 365),
+    ),
+)
+OCR_STORE_PRICE_MULTI = ButtonWrapper(
+    name='OCR_STORE_PRICE_MULTI',
+    share=Button(
+        file='./assets/share/store/actions/OCR_STORE_PRICE_MULTI.png',
+        area=(650, 578, 754, 602),
+        search=(585, 550, 653, 630),
+        color=(20, 34, 16),
+        button=(650, 578, 754, 602),
+    ),
+)
+OCR_STORE_PRICE_SINGLE = ButtonWrapper(
+    name='OCR_STORE_PRICE_SINGLE',
+    share=Button(
+        file='./assets/share/store/actions/OCR_STORE_PRICE_SINGLE.png',
+        area=(650, 498, 740, 522),
+        search=(585, 470, 653, 550),
+        color=(35, 45, 20),
+        button=(650, 498, 740, 522),
+    ),
+)
+OCR_STORE_TITLE_MULTI = ButtonWrapper(
+    name='OCR_STORE_TITLE_MULTI',
+    share=Button(
+        file='./assets/share/store/actions/OCR_STORE_TITLE_MULTI.png',
+        area=(565, 102, 715, 149),
+        search=(545, 82, 735, 169),
+        color=(68, 73, 79),
+        button=(565, 102, 715, 149),
+    ),
+)
+OCR_STORE_TITLE_SINGLE = ButtonWrapper(
+    name='OCR_STORE_TITLE_SINGLE',
+    share=Button(
+        file='./assets/share/store/actions/OCR_STORE_TITLE_SINGLE.png',
+        area=(565, 132, 715, 180),
+        search=(545, 112, 735, 200),
+        color=(73, 78, 83),
+        button=(565, 132, 715, 180),
+    ),
+)
+STORE_CANCEL_MULTI_SEARCH = ButtonWrapper(
+    name='STORE_CANCEL_MULTI_SEARCH',
+    share=Button(
+        file='./assets/share/store/actions/STORE_CANCEL_MULTI_SEARCH.png',
+        area=(364, 550, 574, 630),
+        search=(344, 530, 594, 650),
+        color=(59, 58, 56),
+        button=(364, 550, 574, 630),
+    ),
+)

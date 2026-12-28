@@ -3587,6 +3587,18 @@
           "reason": "免费商品单击直接领奖；奖励等待、关闭重试与无进展局部退出"
         },
         {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_payment_requires_complete_amount_in_each_store_layout",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/store/cn/20261228-123112-107.png",
+            "tests/fixtures/store/cn/20261228-120027-259.png"
+          ],
+          "status": "已纳入",
+          "reason": "实图核对单件征服点数与批量银光传承石的商品和总价，模拟弹窗偏移及价格截断，错币种或残缺金额不能付款"
+        },
+        {
           "id": "tests.store.test_purchase.PurchaseReplayTests.test_dashboard_after_store_timeout_cancels_only_the_visible_dialog",
           "category": "流程回放",
           "requires_device": false,

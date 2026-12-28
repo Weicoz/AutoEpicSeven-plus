@@ -66,6 +66,46 @@ class PurchaseReplayTests(unittest.TestCase):
         self.assertEqual(coordinator.language, 'cn')
         self.assertEqual(set(config.cross_get(RESOURCE_STATE_PATH)['servers']), {server.server})
 
+    def test_payment_requires_complete_amount_in_each_store_layout(self):
+        from tasks.store.assets.assets_store_actions import OCR_STORE_PRICE_MULTI, OCR_STORE_PRICE_SINGLE
+        from tasks.store.purchase import verify_conquest_payment, verify_transmit_payment
+
+        manifest = Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json'
+        device = SimpleNamespace(config=self.store_config('cn'))
+        for key, single, item, total, field, verify, other in (
+            ('20261228-123112-107', True, '魔罗戈拉', 150, OCR_STORE_PRICE_SINGLE,
+             verify_conquest_payment, verify_transmit_payment),
+            ('20261228-120027-259', False, '下级神器强化石', 6, OCR_STORE_PRICE_MULTI,
+             verify_transmit_payment, verify_conquest_payment),
+        ):
+            with self.subTest(item=item):
+                source = fixture_image(manifest, key)
+                device.image = source
+                self.assertTrue(verify(device, single=single, expected=item, total=total))
+                self.assertFalse(other(device, single=single, expected=item, total=total))
+                self.assertFalse(verify(device, single=not single, expected=item, total=total))
+                self.assertFalse(verify(device, single=single, expected=item, total=total // 2))
+                self.assertFalse(verify(device, single=single, expected='上级神器强化石', total=total))
+
+                # Simulate the whole dialog moving inside Buy's search area.
+                # The next frame must never inherit the preceding match offset.
+                for dx, dy in ((13, 14), (-13, -14)):
+                    record_frame(f'synthetic:{key}-dialog-{dx}-{dy}')
+                    device.image = source.copy()
+                    device.image[80+dy:650+dy, 300+dx:970+dx] = source[80:650, 300:970]
+                    self.assertTrue(verify(device, single=single, expected=item, total=total))
+
+                # Shift only the printed digits through the top, bottom or right
+                # edge. Even a confident OCR result cannot authorize a fragment.
+                left, top, right, bottom = field.area
+                for dx, dy in ((0, -6), (0, 5), (39 if single else 59, 0)):
+                    record_frame(f'synthetic:{key}-clipped-price-{dx}-{dy}')
+                    device.image = source.copy()
+                    device.image[top:bottom, left:right] = 0
+                    device.image[top+dy:bottom+dy, left+dx:right+dx] = source[top:bottom, left:right]
+                    with patch('tasks.store.purchase.Ocr.ocr_multi_lines', return_value=[(str(total), 1.0)]):
+                        self.assertFalse(verify(device, single=single, expected=item, total=total))
+
     def test_dashboard_after_store_timeout_cancels_only_the_visible_dialog(self):
         from tasks.base.assets.assets_base_popup import POPUP_CANCEL
         from tasks.base.resource_scheduling import ResourceCoordinator
@@ -291,9 +331,10 @@ class PurchaseReplayTests(unittest.TestCase):
     @staticmethod
     def _store_cancel():
         from tasks.base.assets.assets_base_popup import POPUP_CANCEL
+        from tasks.store.assets.assets_store_actions import STORE_CANCEL_MULTI_SEARCH
 
         cancel = copy(POPUP_CANCEL.buttons[0])
-        cancel.load_search((364, 550, 574, 630))
+        cancel.load_search(STORE_CANCEL_MULTI_SEARCH.area)
         return cancel
 
     def test_dashboard_never_navigates_from_an_obscured_store_frame(self):
@@ -763,7 +804,8 @@ class PurchaseReplayTests(unittest.TestCase):
             self.assertTrue(0 < x1 < 290 and 0 < x2 < 290 and 70 < y2 < y1 < 720)
 
     def test_conquest_wallet_uses_point_icon_and_rejects_missing_currency(self):
-        from tasks.store.purchase import read_conquest_balance
+        from tasks.store.assets.assets_store_transmit import SILVER_TRANSMIT_BALANCE
+        from tasks.store.purchase import read_conquest_balance, read_transmit_balance
 
         image = fixture_image(Path(__file__).resolve().parents[1] / 'fixtures/arena/manifest.json',
                               '20261015-165606-908')
@@ -772,6 +814,31 @@ class PurchaseReplayTests(unittest.TestCase):
             self.assertEqual(read_conquest_balance(device), 10703)
             device.image[:60, :977] = 0
             self.assertIsNone(read_conquest_balance(device))
+
+            # Move the captured currency, text and gold together near the left
+            # edge of the resource bar, then hide only the adjacent currency.
+            record_frame(f'synthetic:{lang}-shifted-store-balance')
+            device.image[15:55, 248:391] = image[12:52, 588:731]
+            self.assertEqual(read_conquest_balance(device), 10703)
+            self.assertIsNone(read_transmit_balance(device))
+            device.image[15:55, 360:391] = 0
+            self.assertIsNone(read_conquest_balance(device))
+
+            # Keep the printed 10,703, substituting the real silver icon.
+            record_frame(f'synthetic:{lang}-silver-store-balance')
+            device.image[15:55, 360:391] = image[12:52, 700:731]
+            device.image[15:55, 248:277] = 0
+            device.image[17:50, 255:277] = SILVER_TRANSMIT_BALANCE.buttons[0].image
+            self.assertEqual(read_transmit_balance(device), 10703)
+            self.assertIsNone(read_conquest_balance(device))
+            for x, y in ((277, 33), (359, 33), (300, 17), (300, 49)):
+                with self.subTest(lang=lang, x=x, y=y):
+                    # Simulate a white stroke crossing one of the four limits.
+                    previous = device.image[y, x].copy()
+                    device.image[y, x] = 255
+                    with patch('tasks.store.purchase.Ocr.ocr_multi_lines', return_value=[('10703', 1.0)]):
+                        self.assertIsNone(read_transmit_balance(device))
+                    device.image[y, x] = previous
 
     def test_single_digit_price_keeps_the_whole_amount(self):
         from tasks.store.purchase import verify_transmit_payment

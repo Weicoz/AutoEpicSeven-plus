@@ -94,5 +94,37 @@
     "confidence": "high",
     "review_note": "已核对交易所入口完整可见，顶部资源栏已遮盖。",
     "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0869",
+    "name": "store_purchase_morogora_conquest_150_01.png",
+    "image": "tests/fixtures/store/cn/20261228-123112-107.png",
+    "sha256": "483c29d1831c4bed4c8a9931d15cab51f4ff0b8e7066f5e01a440e0383cf1b05",
+    "description_zh": "商店单件购买弹窗显示魔罗戈拉，购买需要 150 征服点数。",
+    "visible_facts": [
+      "标题为购买商品，物品名为魔罗戈拉",
+      "剩余可购买次数为 1 次，没有数量滑块",
+      "取消按钮右侧的购买区有征服点数图标和 150"
+    ],
+    "uncertain": [],
+    "confidence": "high",
+    "review_note": "已核对商品、币种和价格，顶部资源栏和底部区域已遮盖。",
+    "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0870",
+    "name": "store_purchase_lesser_artifact_charm_transmit_6_01.png",
+    "image": "tests/fixtures/store/cn/20261228-120027-259.png",
+    "sha256": "627d6cf17ed963c710953dddf2796faa77e084a83284004a14018b01747a8ad7",
+    "description_zh": "商店批量购买弹窗显示下级神器强化石，数量 2/2，合计需要 6 个银光传承石。",
+    "visible_facts": [
+      "物品名为下级神器强化石，剩余可购买次数为 3 次",
+      "数量显示 2/2，滑块在最右端",
+      "购买区有银光传承石图标和 6"
+    ],
+    "uncertain": [],
+    "confidence": "high",
+    "review_note": "已核对商品、数量和总价，顶部资源栏和底部区域已遮盖。",
+    "review_status": "reviewed"
   }
 ]
