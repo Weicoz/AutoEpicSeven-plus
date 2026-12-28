@@ -19911,6 +19911,15 @@
           "original_source": "test/test_knights_crest_ocr.py"
         },
         {
+          "id": "tests.captured.test_knights_crest_ocr.FlowTests.test_defense_notice_stops_before_crest_or_reminder",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "未配置防御队时停止，不发送团战提醒或返回骑士团"
+        },
+        {
           "id": "tests.captured.test_knights_crest_ocr.FlowTests.test_transient_bad_read_retries_before_updating_status_or_reminder",
           "original_id": "test.test_knights_crest_ocr.FlowTests.test_transient_bad_read_retries_before_updating_status_or_reminder",
           "category": "规则测试",
@@ -33365,6 +33374,24 @@
           "fixtures": [],
           "status": "已纳入",
           "reason": "世界首领剩余次数、体力预留、取消购买与不足延期回归"
+        },
+        {
+          "id": "tests.knights.test_world_boss.WorldBossReplayTests.test_empty_support_team_stops_before_any_click",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "世界首领入口和组队前遇到空辅助队伍时停止，不操作阵容"
+        },
+        {
+          "id": "tests.knights.test_world_boss.WorldBossReplayTests.test_support_title_and_zero_power_must_coincide",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "辅助队伍标题和零战力分帧出现时继续进入世界首领"
         },
         {
           "id": "tests.knights.test_world_boss.WorldBossReplayTests.test_zero_attempts_exit_without_any_click",

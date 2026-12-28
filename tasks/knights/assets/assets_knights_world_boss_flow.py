@@ -151,3 +151,27 @@ SKIP = ButtonWrapper(
         button=(1105, 18, 1125, 47),
     ),
 )
+WORLD_BOSS_SUPPORT_TITLE = ButtonWrapper(
+    name='WORLD_BOSS_SUPPORT_TITLE',
+    cn=Button(
+        file='./assets/cn/knights/world_boss/flow/WORLD_BOSS_SUPPORT_TITLE.png',
+        area=(68, 17, 216, 48),
+        search=(48, 0, 236, 68),
+        color=(116, 118, 122),
+        button=(68, 17, 216, 48),
+    ),
+    global_cn=None,
+    global_en=None,
+)
+WORLD_BOSS_SUPPORT_ZERO_POWER = ButtonWrapper(
+    name='WORLD_BOSS_SUPPORT_ZERO_POWER',
+    cn=Button(
+        file='./assets/cn/knights/world_boss/flow/WORLD_BOSS_SUPPORT_ZERO_POWER.png',
+        area=(125, 525, 188, 592),
+        search=(105, 505, 208, 612),
+        color=(42, 50, 57),
+        button=(125, 525, 188, 592),
+    ),
+    global_cn=None,
+    global_en=None,
+)

@@ -14,6 +14,7 @@ from PIL import Image
 
 WORKTREE = Path(__file__).resolve().parents[2]
 import module.config.server as server
+from module.exception import RequestHumanTakeover
 server.set_lang('cn')
 from tasks.knights.team_battle import KnightsTeamBattleMixin, OcrKnightsCrest
 from tasks.knights.team_battle_status import TeamBattleCrestStatus
@@ -118,6 +119,16 @@ class Flow(KnightsTeamBattleMixin):
 
 
 class FlowTests(unittest.TestCase):
+    def test_defense_notice_stops_before_crest_or_reminder(self):
+        flow = Flow([TeamBattleCrestStatus(3, 3, 3)])
+        flow.config = SimpleNamespace(stored=SimpleNamespace(TeamBattle=SimpleNamespace(value='')))
+        flow.appear.side_effect = lambda button: button.name == 'TEAM_BATTLE_DEFENSE_NOTICE'
+        with self.assertRaisesRegex(RequestHumanTakeover, 'defense team'):
+            flow.run_team_battle()
+        self.assertEqual(flow.config.stored.TeamBattle.value, '待配置防御队')
+        flow._send_or_schedule_team_battle_reminder.assert_not_called()
+        flow._back_to_knights_from_team_battle.assert_not_called()
+
     def test_transient_bad_read_retries_before_updating_status_or_reminder(self):
         valid = TeamBattleCrestStatus(3, 3, 3)
         flow = Flow([None, None, valid])
