@@ -88,7 +88,6 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
     WORLD_BOSS_LOCKED_SIMILARITY = 0.9
     WORLD_BOSS_FORM_RETRY_SECONDS = 4
     WORLD_BOSS_AUTO_CONFIG_RETRY_SECONDS = 1.2
-    WORLD_BOSS_ENTRY_PENDING_SECONDS = 5
     WORLD_BOSS_ENTRY_TIMEOUT_SECONDS = 20
     WORLD_BOSS_CHOOSE_TEAM_RETRY_SECONDS = 2
     WORLD_BOSS_CHOOSE_TEAM_PENDING_SECONDS = 2.5
@@ -227,7 +226,8 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
                 if self._is_world_boss_locked():
                     logger.info("World boss is locked, skip for now")
                     return "locked"
-                self.appear_then_click(WORLD_BOSS_OPENING, interval=self.WORLD_BOSS_ENTRY_PENDING_SECONDS)
+                if self.match_template_color(WORLD_BOSS_OPENING, interval=1):
+                    self.device.click(WORLD_BOSS_OPENING)
                 continue
 
             self._check_empty_support_team()

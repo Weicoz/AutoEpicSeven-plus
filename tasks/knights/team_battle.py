@@ -48,7 +48,6 @@ class KnightsTeamBattleMixin(KnightsTeamBattleStatusMixin):
     TEAM_BATTLE_HOME_SIMILARITY = KNIGHTS_CREST_SIMILARITY
     TEAM_BATTLE_LOCKED_SIMILARITY = 0.8
     TEAM_BATTLE_FLOW_TIMEOUT_SECONDS = 120
-    TEAM_BATTLE_ENTRY_PENDING_SECONDS = 8
     TEAM_BATTLE_OCR_MAX_ATTEMPTS = 3
     TEAM_BATTLE_CREST_TEXT_GAP = 6
 
@@ -208,5 +207,6 @@ class KnightsTeamBattleMixin(KnightsTeamBattleStatusMixin):
                     self._update_team_battle_dashboard_locked()
                     return True
 
-                if self.appear_then_click(TEAM_BATTLE_OPENING, interval=self.TEAM_BATTLE_ENTRY_PENDING_SECONDS):
+                if self.match_template_color(TEAM_BATTLE_OPENING, interval=1):
+                    self.device.click(TEAM_BATTLE_OPENING)
                     logger.info("Team battle: knights home -> team battle")
