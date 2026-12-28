@@ -296,6 +296,15 @@
           "reason": "目标实例仍在、原停后有新任务或启动记录、进程身份无法核实时拒发"
         },
         {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_cn_preview_requires_chapter_number",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "国服对阵预览缺少章节数字时不确认阵容"
+        },
+        {
           "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_supervised_stable_preview",
           "category": "截图识别",
           "requires_device": false,
@@ -645,6 +654,15 @@
       "reason": "对阵预检、模板画面演练与逐项审核",
       "cases": [
         {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_archive_read_timeout_rechecks_authorization",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "采集超时后重新核对操作许可，失去焦点或连续超时则停止"
+        },
+        {
           "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_loading_and_unclear_target_do_not_repeat_skill",
           "category": "流程回放",
           "requires_device": false,
@@ -760,6 +778,51 @@
           "fixtures": [],
           "status": "已纳入",
           "reason": "自有英雄关卡无策略时在连接设备前拒绝，校验策略期次、出招和目标"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_archive_delayed_transformation_and_missing_iseria",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "变身延后时调整行动顺序，伊赛丽亚缺席时按在场标记选人"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_transformed_icons_require_both_skills",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "变身后两枚技能图标同时出现才确认变身"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_disabled_burn_rejects_bright_prompt",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "烧魂提示变亮时不判为禁用"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_aran_burn_requires_both_indicators",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "亚澜烧魂同时核对技能状态和取消按钮"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_trial_retry_requires_all_four_portraits_in_order",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "同章重开逐位核对四个试用头像，拒绝换位和缺席"
         },
         {
           "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_archive_trial_rotation",
@@ -3221,6 +3284,48 @@
       "reason": "免费商品领奖状态确认与局部超时",
       "cases": [
         {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_conquest_wallet_uses_point_icon_and_rejects_missing_currency",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/arena/global_cn/MuMu-20261015-165606-908.png"
+          ],
+          "status": "已纳入",
+          "reason": "用国际服竞技场资源栏核对征服点数，遮挡货币图标后不采用读数"
+        },
+        {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_single_digit_price_keeps_the_whole_amount",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/store/cn/20261214-165403-170.png"
+          ],
+          "status": "已纳入",
+          "reason": "对照国服原价和移除十位后的单价，拒绝只读到个位的错误总价"
+        },
+        {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_conquest_payment_requires_points_and_matching_total",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/store/cn/20261214-165403-170.png"
+          ],
+          "status": "已纳入",
+          "reason": "在国服购买弹窗中替换币种图标，核对征服点、商品和总价"
+        },
+        {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_conquest_budget_skips_caps_and_debits_only_settled_purchases",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "征服点不足时跳过或限购，按结算数量扣减余额"
+        },
+        {
           "id": "tests.store.test_purchase.PurchaseReplayTests.test_conquest_entry_tracks_visible_sidebar_and_waits_for_selection",
           "category": "流程回放",
           "requires_device": false,
@@ -3260,13 +3365,13 @@
           "reason": "断线前未付款可重入，已付款或已领取则等下次刷新。"
         },
         {
-          "id": "tests.store.test_purchase.PurchaseReplayTests.test_cn_insufficient_silver_skips_only_after_confirmed_cancellation",
-          "category": "流程回放",
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_transmit_dialog_identity_on_both_servers",
+          "category": "规则",
           "requires_device": false,
           "has_automatic_assertion": true,
           "fixtures": [],
           "status": "已纳入",
-          "reason": "银光传承石不足时不付款，取消后须确认回到货架"
+          "reason": "模拟两服单件和多件弹窗文案，识别传承石商品并拒绝未知商品"
         },
         {
           "id": "tests.store.test_purchase.PurchaseReplayTests.test_stalled_flag_purchase_cancels_without_repaying",
@@ -20220,6 +20325,51 @@
           "original_source": "test/test_store_inheritance_cooldown.py"
         },
         {
+          "id": "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_silver_balance_with_and_without_background_battle",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "legacy-store-inheritance-charms",
+            "legacy-store-inheritance-cooldown-20260925"
+          ],
+          "status": "已纳入",
+          "reason": "对照有无后台战斗的货架，读取银光传承石余额"
+        },
+        {
+          "id": "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_entry_budget_skips_before_search_and_debits_settled_units",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "legacy-store-inheritance-cooldown-20260925"
+          ],
+          "status": "已纳入",
+          "reason": "余额不足时跳过商品，只按已结算数量扣减预算"
+        },
+        {
+          "id": "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_partial_budget_limits_units_after_weekly_target",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "legacy-store-inheritance-charms"
+          ],
+          "status": "已纳入",
+          "reason": "周限购余量确定后再按余额限制购买数量"
+        },
+        {
+          "id": "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_unknown_entry_balance_never_submits",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "legacy-store-inheritance-cooldown-20260925"
+          ],
+          "status": "已纳入",
+          "reason": "无法确认银光传承石余额时不提交订单"
+        },
+        {
           "id": "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_no_enabled_items_does_not_enter_store",
           "original_id": "test.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_no_enabled_items_does_not_enter_store",
           "category": "截图识别",
@@ -24425,6 +24575,26 @@
           "fixtures": [],
           "status": "已纳入",
           "reason": "异界两片递增、奇数取整、真实计数和点击确认回归"
+        },
+        {
+          "id": "tests.combat.test_repeat_leif_count.RepeatLeifTests.test_pet_limit_comes_from_the_counter_on_each_frame",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/shared/repeat_leif/MuMu-20261004-224702-554.png"
+          ],
+          "status": "已纳入",
+          "reason": "每次调节后按当前宠物计数确认托管数量"
+        },
+        {
+          "id": "tests.combat.test_repeat_leif_count.RepeatLeifTests.test_budget_over_fifty_clamps_only_to_the_selected_pet",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "超过五十片的预算按所选宠物的上限截取本批用量"
         },
         {
           "id": "tests.combat.test_repeat_leif_count.RepeatLeifTests.test_game_cap_rounds_down_before_confirming_target",

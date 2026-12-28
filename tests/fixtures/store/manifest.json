@@ -96,6 +96,8 @@
         ]
       ],
       "used_by": [
+        "tests.store.test_purchase.PurchaseReplayTests.test_single_digit_price_keeps_the_whole_amount",
+        "tests.store.test_purchase.PurchaseReplayTests.test_conquest_payment_requires_points_and_matching_total",
         "tests.store.test_purchase.PurchaseReplayTests.test_dashboard_after_store_timeout_cancels_only_the_visible_dialog",
         "tests.store.test_purchase.PurchaseReplayTests.test_store_wrong_gift_and_zero_quantity_never_authorize_payment",
         "tests.store.test_purchase.PurchaseReplayTests.test_dashboard_never_navigates_from_an_obscured_store_frame",
