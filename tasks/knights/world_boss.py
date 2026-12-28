@@ -2,7 +2,9 @@ import re
 
 import numpy as np
 
+from module.base.button import ClickButton
 from module.base.timer import Timer
+from module.exception import RequestHumanTakeover
 from module.logger import logger
 from module.ocr.ocr import Ocr
 from tasks.base.assets.assets_base_page import BACK
@@ -180,6 +182,20 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
             return True
         return False
 
+    def _check_empty_support_team(self) -> None:
+        if not self.appear(BACK) or self._get_world_boss_ocr_lang() != "cn":
+            return
+        title = ClickButton(area=(62, 10, 225, 55), name="WorldBossSupportTitle")
+        if Ocr(title, lang="cn").ocr_single_line(self.device.image) != "管理辅助队伍":
+            return
+        # Digit converts unreadable text to zero. Only accept a visible zero.
+        power = ClickButton(area=(123, 550, 326, 598), name="WorldBossSupportPower")
+        text = Ocr(power, lang="cn").ocr_single_line(self.device.image).strip()
+        if text in ("0", "O", "o"):
+            message = "世界首领辅助队伍为空，请手动配置后重启脚本，或关闭世界首领任务。"
+            logger.critical(message)
+            raise RequestHumanTakeover(message)
+
     def _enter_world_boss(self, skip_first_screenshot=True) -> str:
         logger.info("Knights: enter world boss")
         timeout = Timer(self.WORLD_BOSS_ENTRY_TIMEOUT_SECONDS, count=60).start()
@@ -199,6 +215,7 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
             if self._is_world_boss_home(interval=1) or self.appear(RANK, interval=1) or self.appear(FORM_A_TEAM, interval=1):
                 return "entered"
 
+            self._check_empty_support_team()
             if self.handle_network_error() or self.handle_touch_to_close(interval=0.6):
                 timeout.reset()
                 continue
@@ -258,6 +275,8 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
                 continue
 
             home = self._is_world_boss_home(interval=0) and self.appear(CHOOSE_TEAM)
+            if not home and stage == self.WORLD_BOSS_STAGE_ENTRY:
+                self._check_empty_support_team()
             if settlement_progress and home:
                 return 'completed'
             if self._world_boss_no_stamina_pending_back:

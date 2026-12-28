@@ -6,7 +6,6 @@ from module.base.utils import area_offset
 from module.exception import RequestHumanTakeover
 from module.logger import logger
 from module.ocr.ocr import DigitCounter, Ocr
-from tasks.base.assets.assets_base_page import BACK
 from tasks.base.assets.assets_base_popup import POPUP_CONFIRM, TOUCH_TO_CLOSE
 from tasks.base.page import KNIGHTS_CREST_SIMILARITY, page_knights
 from tasks.knights.assets.assets_knights_gvg import (
@@ -144,29 +143,6 @@ class KnightsTeamBattleMixin(KnightsTeamBattleStatusMixin):
         text = Ocr(region, lang="cn").ocr_single_line(self.device.image)
         return text.rstrip("。.") == "前往骑士团团战防御队配置界面"
 
-    def _leave_defense_setup(self) -> bool:
-        # The setup screen also shows a crest counter. Never schedule an
-        # attack reminder or edit the lineup while following this notice.
-        title = Ocr(ClickButton(area=(62, 10, 203, 55), name="GuildDefenseTitle"), lang="cn")
-        timeout = Timer(25, count=30).start()
-        returning = False
-        self.appear_then_click(TOUCH_TO_CLOSE, interval=3)
-        while not timeout.reached():
-            self.device.screenshot()
-            if self._is_defense_notice():
-                self.appear_then_click(TOUCH_TO_CLOSE, interval=3)
-            elif returning and self._is_knights_home():
-                self._set_team_battle_dashboard_value("待配置防御队")
-                logger.info("Team battle: defense setup required, returned to guild")
-                return True
-            elif self.appear(BACK) and title.ocr_single_line(self.device.image) == "配置防御队":
-                if self.appear_then_click(BACK, interval=3):
-                    returning = True
-            else:
-                self.handle_network_error()
-        logger.warning("Team battle: timeout leaving defense setup")
-        return False
-
     def run_team_battle(self, skip_first_screenshot=True) -> bool:
         logger.info("Knights: team battle")
         timeout = Timer(self.TEAM_BATTLE_FLOW_TIMEOUT_SECONDS, count=360).start()
@@ -189,7 +165,10 @@ class KnightsTeamBattleMixin(KnightsTeamBattleStatusMixin):
                 )
 
             if self._is_defense_notice():
-                return self._leave_defense_setup()
+                self._set_team_battle_dashboard_value("待配置防御队")
+                message = "骑士团团战未配置防御队，请手动配置后重启脚本，或关闭骑士团团战任务。"
+                logger.critical(message)
+                raise RequestHumanTakeover(message)
 
             if self._is_team_battle_member_insufficient():
                 logger.info("Team battle: not enough people, skip for now")
