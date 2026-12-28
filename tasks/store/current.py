@@ -30,6 +30,7 @@ from tasks.base.ui import UI
 from tasks.store.friendship_gift import FriendshipGiftMixin
 from tasks.store.assets.assets_store_friendship_gift import FRIENDSHIP_GIFT_ITEM
 from tasks.store.purchase import (
+    TRANSMIT_TITLES,
     ItemPurchasePlan,
     PurchaseCounterPreset,
     PurchaseResult,
@@ -801,9 +802,8 @@ class CurrentStore(FriendshipGiftMixin, UI):
             # Check the wallet before attempting quantity changes, then recheck
             # the total on each new quantity frame before authorizing payment.
             if (receipt is not None and receipt.store_check is INHERITANCE_STONE_STORE_CHECK
-                    and server.lang == 'cn' and not skipping_purchase
-                    and item.asset in (MOROGORA, EQUIPMENT_REFORGING_STONE_SELECTION_CHEST)):
-                expected = '魔罗戈拉' if item.asset is MOROGORA else '装备炼制石选择箱'
+                    and server.lang == 'cn' and not skipping_purchase):
+                expected = TRANSMIT_TITLES[item.name]
                 affordable = silver_purchase_affordable(self.device, single=layout == 'single', expected=expected)
                 if affordable is None:
                     continue

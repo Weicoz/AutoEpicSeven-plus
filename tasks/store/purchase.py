@@ -15,6 +15,20 @@ PurchaseQuantityStrategy = Literal["once", "target", "max"]
 PurchaseAdjustAction = Literal["none", "min", "max", "plus", "minus"]
 
 
+TRANSMIT_SINGLE = {
+    'inheritance_reforging_stone_selection_chest': '装备炼制石选择箱',
+    'inheritance_greater_artifact_charm': '上级神器强化石',
+    'inheritance_greater_accessory_charm': '上级饰品强化石',
+}
+TRANSMIT_MULTI = {
+    'inheritance_potential_fragments': '潜能开发碎片',
+    'inheritance_morogora': '魔罗戈拉',
+    'inheritance_lesser_artifact_charm': '下级神器强化石',
+    'inheritance_lesser_accessory_charm': '下级饰品强化石',
+}
+TRANSMIT_TITLES = TRANSMIT_SINGLE | TRANSMIT_MULTI
+
+
 def _store_dialog_item(device, *, single=False) -> str | None:
     """Only dismiss verified Simplified Chinese purchase dialogs."""
     lang = resolve_ocr_lang(getattr(device, "config", None))
@@ -30,11 +44,15 @@ def _store_dialog_item(device, *, single=False) -> str | None:
         if read("StoreDialogTitle", (565, 132, 715, 180)) != "购买商品":
             return None
         item = read("StoreDialogItem", (637, 335, 850, 365))
-        return item if item in {"装备炼制石选择箱", "上级神器强化石", "5面旗帜", "魔罗戈拉"} else None
+        if item == '2个上级饰品强化石':
+            item = '上级饰品强化石'
+        return item if item in TRANSMIT_SINGLE.values() or item in {'5面旗帜', '魔罗戈拉'} else None
     if read("StoreDialogTitle", (565, 102, 715, 149)) != "购买商品":
         return None
     item = read("StoreDialogItem", (644, 300, 815, 329))
-    return item if item in {"混沌票券", "魔罗戈拉"} else None
+    if item == '2个下级饰品强化石':
+        item = '下级饰品强化石'
+    return item if item in TRANSMIT_MULTI.values() or item == '混沌票券' else None
 
 
 def silver_purchase_affordable(device, *, single: bool, expected: str) -> bool | None:
