@@ -676,57 +676,20 @@ class PurchaseReplayTests(unittest.TestCase):
                 self.assertEqual(r.clicks('DAILY_FREE_ITEM'), [1], r.actions)
                 self.assert_no_confirm(r)
 
-    def test_cn_insufficient_silver_skips_only_after_confirmed_cancellation(self):
-        from tasks.store.assets.assets_store_entries import (
-            INHERITANCE_STONE_STORE_CHECK,
-        )
-        from tasks.store.assets.assets_store_items import MOROGORA
-
-        self.store_config('cn')
-        item = ItemPurchasePlan('inheritance_morogora', MOROGORA, quantity_strategy='target')
-        tab = 'INHERITANCE_STONE_STORE_CHECK'
-        for cleared, final_tab in ((True, tab), (False, tab), (True, 'FREE_STORE_CHECK')):
-            with self.subTest(cleared=cleared, final_tab=final_tab):
-                r = self.replay([scene(tab, 'MOROGORA')] * 2 + [scene(final_tab, 'BUY_CONFIRM_MULTI', 'BUY_MAX')])
-                r.task._click_purchase_target = Mock(return_value=True)
-                with (patch('tasks.store.current.silver_purchase_affordable', return_value=False),
-                      patch('tasks.store.current.dismiss_store_purchase', return_value=cleared) as cancel):
-                    self.assertEqual(r.task._pay_and_settle(item, INHERITANCE_STONE_STORE_CHECK),
-                                     cleared and final_tab == tab)
-                cancel.assert_called_once_with(r)
-                self.assertEqual(r.actions, [])
-
-    def test_cn_transmit_store_skips_unaffordable_goods_without_paying(self):
-        from tasks.store.assets.assets_store_entries import INHERITANCE_STONE_STORE_CHECK
+    def test_transmit_dialog_identity_on_both_servers(self):
         from tasks.store.purchase import _store_dialog_item
 
-        config = self.store_config('cn')
-        tab = 'INHERITANCE_STONE_STORE_CHECK'
-        store = self.replay([scene(tab)]).task
-        store.config = config
-        config.StoreWeekly_BuyInheritancePotentialFragments = 2
-        config.StoreWeekly_BuyInheritanceEquipmentReforgingStoneSelectionChest = True
-        config.StoreWeekly_BuyInheritanceMorogora = 2
-        config.StoreWeekly_BuyInheritanceLesserArtifactCharm = 3
-        config.StoreWeekly_BuyInheritanceGreaterArtifactCharm = True
-        config.StoreWeekly_BuyInheritanceLesserAccessoryCharm = 3
-        config.StoreWeekly_BuyInheritanceGreaterAccessoryCharm = True
-        for item in store._build_inheritance_store_items():
-            with self.subTest(item=item.name):
-                single = item.quantity_strategy == 'once'
-                popup = scene(tab, 'BUY_CONFIRM_SINGLE') if single else scene(tab, 'BUY_CONFIRM_MULTI', 'BUY_MAX')
-                r = self.replay([scene(tab, item.asset.name)] * 2 + [popup])
-                r.task._click_purchase_target = Mock(return_value=True)
-                with (patch('tasks.store.current.silver_purchase_affordable', return_value=False) as wallet,
-                      patch('tasks.store.current.dismiss_store_purchase', return_value=True)):
-                    self.assertTrue(r.task._pay_and_settle(item, INHERITANCE_STONE_STORE_CHECK))
-                self.assertEqual(r.actions, [])
-                title = wallet.call_args.kwargs['expected']
-                device = SimpleNamespace(config=config, image=None)
-                with patch('tasks.store.purchase.OcrWhiteLetterOnComplexBackground') as reader:
-                    reader.return_value.ocr_single_line.side_effect = ['购买商品', title, '购买商品', '未知商品']
-                    self.assertEqual(_store_dialog_item(device, single=single), title)
-                    self.assertIsNone(_store_dialog_item(device, single=single))
+        for lang in ('cn', 'global_cn'):
+            device = SimpleNamespace(config=self.store_config(lang), image=None)
+            for single, titles in ((True, ('装备炼制石选择箱', '上级神器强化石', '上级饰品强化石')),
+                                   (False, ('潜能开发碎片', '魔罗戈拉', '下级神器强化石', '下级饰品强化石'))):
+                for title in titles:
+                    with self.subTest(lang=lang, title=title), patch(
+                        'tasks.store.purchase.OcrWhiteLetterOnComplexBackground'
+                    ) as reader:
+                        reader.return_value.ocr_single_line.side_effect = ['购买商品', title, '购买商品', '未知商品']
+                        self.assertEqual(_store_dialog_item(device, single=single), title)
+                        self.assertIsNone(_store_dialog_item(device, single=single))
 
     def test_stalled_flag_purchase_cancels_without_repaying(self):
         from tasks.store.assets.assets_store_entries import FREE_STORE_CHECK

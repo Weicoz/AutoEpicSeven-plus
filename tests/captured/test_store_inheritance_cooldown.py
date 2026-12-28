@@ -45,7 +45,8 @@ class StoreInheritanceCooldownTest(unittest.TestCase):
     def make_store(self, image=None):
         store = CurrentStore.__new__(CurrentStore)
         start_image = self.complete_image if image is None else image
-        store.device = SimpleNamespace(image=start_image, screenshot=Mock(), swipe=Mock())
+        store.device = SimpleNamespace(image=start_image, screenshot=Mock(), swipe=Mock(), stuck_record_add=Mock())
+        store.interval_timer = {}
         store._load_shared_item_search()
         store._build_inheritance_store_items = Mock(return_value=[
             ItemPurchasePlan("fragments", POTENTIAL_FRAGMENTS),
@@ -65,6 +66,10 @@ class StoreInheritanceCooldownTest(unittest.TestCase):
         return store
 
     def scroll_replay(self, clock, frames):
+        # Synthetic dialogs have no price pixels. Shelf and balance use real frames.
+        verify = patch('tasks.store.current.verify_transmit_payment', return_value=True)
+        verify.start()
+        self.addCleanup(verify.stop)
         # Views A and B are the registered shelf before/after a simulated
         # overlapping drag. Only the goods move; the tab and header stay put.
         replay = StorePurchaseReplay([scene()] + frames, clock)
@@ -163,7 +168,8 @@ class StoreInheritanceCooldownTest(unittest.TestCase):
                       + [scene(fixture='shelf', seconds=0.2)] * 3)
             replay = self.scroll_replay(clock, frames)
             task = replay.task
-            item = ItemPurchasePlan('chest', EQUIPMENT_REFORGING_STONE_SELECTION_CHEST, direct_click=True)
+            item = ItemPurchasePlan('inheritance_reforging_stone_selection_chest',
+                                    EQUIPMENT_REFORGING_STONE_SELECTION_CHEST, direct_click=True)
             task._build_inheritance_store_items = lambda: [item]
             task._goto_inheritance_stone_store = Mock()
             task._purchase_switch_cooldown = Timer(1)
@@ -172,7 +178,7 @@ class StoreInheritanceCooldownTest(unittest.TestCase):
             self.assertEqual(replay.index, len(frames))
             self.assertEqual(replay.actions, [(3, 'swipe'), (5, 'swipe'), (9, item.asset.name),
                                               (10, 'BUY_CONFIRM_SINGLE')])
-            self.assertEqual(task.purchase_stats, {'chest': 1})
+            self.assertEqual(task.purchase_stats, {'inheritance_reforging_stone_selection_chest': 1})
             task._save_debug_image.assert_not_called()
 
     def order_replay(self, clock, multi, after_confirm):
@@ -355,6 +361,45 @@ class StoreInheritanceCooldownTest(unittest.TestCase):
         self.assertTrue(store._run_inheritance_store())
         self.assertEqual(store._purchase_item.call_count, 3)
         store._reset_inheritance_store_view.assert_not_called()
+
+    def test_silver_balance_with_and_without_background_battle(self):
+        from tasks.store.purchase import read_transmit_balance
+
+        for image, expected in ((self.full_image, 2923), (self.complete_image, 4175)):
+            self.assertEqual(read_transmit_balance(SimpleNamespace(image=image)), expected)
+
+    def test_entry_budget_skips_before_search_and_debits_settled_units(self):
+        from tasks.store.assets.assets_store_items import LESSER_ACCESSORY_CHARM
+
+        for balance, expected in ((0, []), (4, []), (5, ['cheap']), (12, ['fragments']),
+                                  (17, ['fragments', 'cheap']), (27, ['fragments', 'chest'])):
+            with self.subTest(balance=balance):
+                store = self.make_store()
+                store._build_inheritance_store_items.return_value.append(
+                    ItemPurchasePlan('cheap', LESSER_ACCESSORY_CHARM))
+                store._item_ready_for_purchase = Mock(return_value=True)
+                with patch('tasks.store.current.read_transmit_balance', return_value=balance) as read:
+                    self.assertTrue(store._run_inheritance_store())
+                read.assert_called_once()
+                self.assertEqual([c.args[0].name for c in store._purchase_item.call_args_list], expected)
+                self.assertEqual(store._item_ready_for_purchase.call_count, len(expected))
+
+    def test_partial_budget_limits_units_after_weekly_target(self):
+        with ControlledClock() as clock:
+            shelf = scene(fixture='shelf', seconds=1.1)
+            replay = self.order_replay(clock, True, [shelf] * 3)
+            replay.task._ocr_purchase_counter = lambda _: (1, 0, 1)
+            with patch('tasks.store.current.read_transmit_balance', return_value=12) as read:
+                self.assertTrue(replay.task._run_inheritance_store())
+            read.assert_called_once()
+            self.assertEqual(replay.task.purchase_stats, {'inheritance_potential_fragments': 1})
+            self.assertEqual(replay.actions, [(3, 'POTENTIAL_FRAGMENTS'), (4, 'BUY_CONFIRM_MULTI')])
+
+    def test_unknown_entry_balance_never_submits(self):
+        store = self.make_store()
+        with patch('tasks.store.current.read_transmit_balance', return_value=None):
+            self.assertFalse(store._run_inheritance_store())
+        store._purchase_item.assert_not_called()
 
     def test_no_enabled_items_does_not_enter_store(self):
         store = self.make_store()
