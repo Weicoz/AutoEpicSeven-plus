@@ -3,6 +3,7 @@
 import subprocess
 import sys
 import unittest
+from copy import deepcopy
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -18,7 +19,7 @@ from module.exception import GameStuckError
 from module.idle import IdleWindow
 from module.ocr.ocr import Ocr
 from tasks.activity.artena_forge import ArtenaForge, lobby_storage_full
-from tasks.activity.artena_schedule import ForgeSchedule
+from tasks.activity.artena_schedule import ForgeSchedule, _forge_mode
 from tasks.activity.assets.assets_activity_artena_forge import (
     ARTENA_CHECK,
     ARTENA_FEVER,
@@ -735,6 +736,73 @@ class ArtenaTests(unittest.TestCase):
         self.assertEqual(plan.seconds_per_item, 2.5)
         plan.depart(later, (40, 100), hit_rate=33360, box_value=350000)
         self.assertIsNone(plan.seconds_per_item)
+
+        mode_key = "SpecialActivity.SpecialActivity.ArtenaMode"
+
+        def worker(values, name="first"):
+            runner = object.__new__(AutoEpicSeven)
+            runner.config = SimpleNamespace(
+                config_name=name, Emulator_PackageName="CN-Official", Emulator_GameLanguage="cn",
+                Emulator_Serial="replay", cross_get=lambda key, default=None: values.get(key, default),
+                cross_set=values.__setitem__,
+            )
+            self.assertEqual(_forge_mode(runner), "smart")
+            return runner
+
+        with patch("tasks.activity.calendar.datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime.fromisoformat("2026-12-12T12:00:00+08:00")
+            values = {mode_key: "smart", "SpecialActivity.SpecialActivity.RunArtenaForge": True}
+            runner = worker(values)
+            plan = runner._forge_schedule
+            plan.depart(now, (10, 100), hit_rate=25590)
+            self.assertEqual(plan.ready_at, now + timedelta(seconds=150))
+            plan.arrive(later, (50, 100), hit_rate=25590)
+            plan.depart(later, (0, 100), hit_rate=25590)
+            self.assertEqual(plan.seconds_per_item, 4)
+            prefix = "SpecialActivity.ActivityRuntime.CheckedEvents.artena_idle_forge_2026_12_10."
+            self.assertTrue(any(key.startswith(prefix) for key in values))
+            saved = deepcopy(values)
+
+            returned = later
+            for mode in ("normal", "accelerated"):
+                with self.subTest(mode=mode):
+                    values[mode_key] = mode
+                    self.assertEqual(_forge_mode(runner), mode)
+                    values[mode_key] = "smart"
+                    self.assertEqual(_forge_mode(runner), "smart")
+                    plan = runner._forge_schedule
+                    returned += timedelta(seconds=60)
+                    # Counting these 20 items as unattended production would give 3 s/item.
+                    plan.arrive(returned, (20, 100), hit_rate=25590)
+                    plan.depart(returned, (0, 100), hit_rate=25590)
+                    self.assertEqual(plan.seconds_per_item, 4)
+                    self.assertEqual(plan.ready_at, returned + timedelta(seconds=400))
+
+            for stock, rate in ((None, 25590), ((20, 100), None)):
+                with self.subTest(stock=stock, hit_rate=rate):
+                    plan = worker(deepcopy(saved))._forge_schedule
+                    plan.arrive(returned, stock, hit_rate=rate)
+                    self.assertIsNone(plan.seconds_per_item)
+                    plan.depart(returned, (20, 100), hit_rate=25590)
+                    self.assertEqual(plan.ready_at, returned + timedelta(seconds=320))
+
+            for name, age, rate, capacity, reuse in (
+                ("first", 1800, 25590, 100, True),
+                ("first", 1801, 25590, 100, False),
+                ("first", 60, 33360, 100, False),
+                ("first", 60, 25590, 175, False),
+                ("second", 60, 25590, 100, False),
+            ):
+                with self.subTest(account=name, age=age, hit_rate=rate, capacity=capacity):
+                    plan = worker(deepcopy(saved), name)._forge_schedule
+                    self.assertIsNone(plan.seconds_per_item)
+                    resumed = later + timedelta(seconds=age)
+                    stock = (20, capacity)
+                    plan.arrive(resumed, stock, hit_rate=rate)
+                    self.assertEqual(plan.seconds_per_item, 4 if reuse else None)
+                    plan.depart(resumed, stock, hit_rate=rate)
+                    self.assertEqual(plan.ready_at, resumed + timedelta(seconds=320 if reuse else 150))
+                    self.assertEqual(plan.full_at, plan.ready_at if reuse else None)
         self.assertEqual(ArtenaForge._number("33.36K/秒", suffix="/秒"), 33360)
         self.assertIsNone(ArtenaForge._number("33.36K", suffix="/秒"))
         self.assertIsNone(ArtenaForge._number("！"))
