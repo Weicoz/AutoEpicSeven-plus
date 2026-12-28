@@ -192,7 +192,10 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
         power = ClickButton(area=(123, 550, 326, 598), name="WorldBossSupportPower")
         text = Ocr(power, lang="cn").ocr_single_line(self.device.image).strip()
         if text in ("0", "O", "o"):
-            message = "世界首领辅助队伍为空，请手动配置后重启脚本，或关闭世界首领任务。"
+            message = (
+                "World Boss support team is empty. "
+                "Set it up manually and restart AES, or disable the World Boss task."
+            )
             logger.critical(message)
             raise RequestHumanTakeover(message)
 

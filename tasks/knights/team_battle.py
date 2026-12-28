@@ -166,7 +166,10 @@ class KnightsTeamBattleMixin(KnightsTeamBattleStatusMixin):
 
             if self._is_defense_notice():
                 self._set_team_battle_dashboard_value("待配置防御队")
-                message = "骑士团团战未配置防御队，请手动配置后重启脚本，或关闭骑士团团战任务。"
+                message = (
+                    "Guild War defense team is not configured. "
+                    "Set it up manually and restart AES, or disable the Guild War task."
+                )
                 logger.critical(message)
                 raise RequestHumanTakeover(message)
 
