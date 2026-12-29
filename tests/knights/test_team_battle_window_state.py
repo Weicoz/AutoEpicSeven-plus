@@ -151,6 +151,9 @@ class TeamBattleWindowStateTests(unittest.TestCase):
             )
             self.assertEqual(json.loads(state_path.read_text(encoding="utf-8")), sentinel)
 
+            self.assertFalse(TeamBattleCrestStatus(current=2, remain=-1, total=3).is_valid())
+            self.assertFalse(TeamBattleCrestStatus(current=2, remain=4, total=3).is_valid())
+
     def test_write_error_logs_warning_and_does_not_raise(self):
         with tempfile.TemporaryDirectory() as tmp:
             state_path = Path(tmp) / "gvg_window_state.json"

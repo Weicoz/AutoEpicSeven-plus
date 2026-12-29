@@ -413,6 +413,71 @@ class EpicPassTests(unittest.TestCase):
             self.assertEqual(task._handle_popup_fail_closed(), "none")
         ocr_mock.assert_not_called()
 
+    def test_enter_epic_pass_retries_after_swallowed_first_click_and_shifts_click_upward(self):
+        task, _, device = self._make_pass()
+        task.LOBBY_ENTRY_RETRY_INTERVAL_SECONDS = 0
+        task.LOBBY_ENTRY_TIMEOUT_SECONDS = 2
+        state = {"page": "main", "entry_clicks": 0}
+
+        orig_click = device.click
+
+        def tracked_click(button):
+            orig_click(button)
+            if getattr(button, "name", "") == "EpicPassEntry":
+                state["entry_clicks"] += 1
+                # First click swallowed (e.g. MAATOUCH INIT); 2nd click enters Epic Pass.
+                if state["entry_clicks"] >= 2:
+                    state["page"] = "epic_pass"
+
+        device.click = tracked_click
+
+        def fake_ocr_lines(area, name):
+            if name == "EpicPassLobbyEntry":
+                return [(EPIC_PASS_TITLE, (13, 412, 104, 442))]
+            return []
+
+        def fake_single(area, name):
+            if name == "EpicPassTitle":
+                return EPIC_PASS_TITLE if state["page"] == "epic_pass" else ""
+            return ""
+
+        with (
+            patch.object(task, "is_in_main", side_effect=lambda interval=0: state["page"] == "main"),
+            patch.object(task, "_ocr_lines", side_effect=fake_ocr_lines),
+            patch.object(task, "_ocr_single_line", side_effect=fake_single),
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+        ):
+            self.assertEqual(task._enter_epic_pass_from_lobby(), "entered")
+
+        entry_clicks = [c for c in device.clicks if c[0] == "EpicPassEntry"]
+        self.assertEqual(len(entry_clicks), 2)
+        # Shifted upward by 16px from (13, 412, 104, 442) -> (13, 396, 104, 426).
+        self.assertEqual(entry_clicks[0][1], (13, 396, 104, 426))
+        self.assertEqual(entry_clicks[1][1], (13, 396, 104, 426))
+
+    def test_enter_epic_pass_stops_at_max_retries_and_fails_safely(self):
+        task, _, device = self._make_pass()
+        task.LOBBY_ENTRY_RETRY_INTERVAL_SECONDS = 0
+        task.LOBBY_ENTRY_TIMEOUT_SECONDS = 0.05
+
+        def fake_ocr_lines(area, name):
+            if name == "EpicPassLobbyEntry":
+                return [(EPIC_PASS_TITLE, (13, 412, 104, 442))]
+            return []
+
+        with (
+            patch.object(task, "is_in_main", return_value=True),
+            patch.object(task, "_ocr_lines", side_effect=fake_ocr_lines),
+            patch.object(task, "_ocr_single_line", return_value=""),
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+        ):
+            self.assertEqual(task._enter_epic_pass_from_lobby(), "failed")
+
+        entry_clicks = [c for c in device.clicks if c[0] == "EpicPassEntry"]
+        self.assertEqual(len(entry_clicks), task.MAX_LOBBY_ENTRY_CLICKS)
+
 
 if __name__ == "__main__":
     unittest.main()

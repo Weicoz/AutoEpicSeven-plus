@@ -30,6 +30,7 @@ FORBIDDEN_SPEND_PATTERN = re.compile(r"天空石|购买|升级|超值|解锁|900
 
 # Calibrated against 1280x720 global_cn PR-0 captures (01_lobby.png / 02_epic_pass.png).
 LOBBY_ENTRY_SEARCH_AREA = (0, 240, 140, 560)
+LOBBY_ENTRY_CLICK_Y_OFFSET = 16
 TITLE_AREA = (40, 10, 240, 62)
 REWARD_TAB_AREA = (290, 96, 365, 140)
 MISSION_TAB_AREA = (485, 96, 560, 140)
@@ -103,6 +104,21 @@ def _expand_area(
     )
 
 
+def _lobby_entry_click_area(
+    box: tuple[int, int, int, int],
+    *,
+    y_offset: int = LOBBY_ENTRY_CLICK_Y_OFFSET,
+    width: int = 1280,
+    height: int = 720,
+) -> tuple[int, int, int, int]:
+    """Shift OCR label bbox upward onto the left-sidebar icon+label safe click center."""
+    x1 = max(0, min(width - 1, box[0]))
+    x2 = max(x1 + 1, min(width, box[2]))
+    y1 = max(0, min(height - 1, box[1] - y_offset))
+    y2 = max(y1 + 1, min(height, box[3] - y_offset))
+    return (x1, y1, x2, y2)
+
+
 def _checked_storage_path(config) -> str:
     family = server.server_family(config.Emulator_PackageName)
     return f"{CHECKED_PATH_PREFIX}.{family}"
@@ -147,6 +163,9 @@ class EpicPass(UI):
 
     CLAIM_TIMEOUT_SECONDS = 20
     MAX_CLAIMS_PER_TAB = 6
+    LOBBY_ENTRY_TIMEOUT_SECONDS = 10
+    LOBBY_ENTRY_RETRY_INTERVAL_SECONDS = 2.5
+    MAX_LOBBY_ENTRY_CLICKS = 3
     POPUP_CANCEL_TIMEOUT_SECONDS = 6
     MAX_POPUP_CANCEL_CLICKS = 3
     RETURN_TO_LOBBY_TIMEOUT_SECONDS = 15
@@ -309,15 +328,38 @@ class EpicPass(UI):
         if entry_box is None:
             logger.info("EpicPass: lobby entry not visible, skip")
             return "missing"
-        if not self._safe_click_area(entry_box, "EpicPassEntry", surrounding_text=EPIC_PASS_TITLE):
+        h, w = self.device.image.shape[:2] if self.device.image is not None else (720, 1280)
+        click_area = _lobby_entry_click_area(entry_box, width=w, height=h)
+        if not self._safe_click_area(click_area, "EpicPassEntry", surrounding_text=EPIC_PASS_TITLE):
             return "failed"
-        timeout = Timer(10).start()
+        clicks = 1
+        timeout = Timer(self.LOBBY_ENTRY_TIMEOUT_SECONDS, count=0).start()
+        retry_timer = Timer(self.LOBBY_ENTRY_RETRY_INTERVAL_SECONDS, count=0).start()
         while not timeout.reached():
             self.device.screenshot()
             if self._handle_popup_fail_closed() == "spend_blocked":
                 return "failed"
             if self._is_on_epic_pass():
                 return "entered"
+            if (
+                clicks < self.MAX_LOBBY_ENTRY_CLICKS
+                and retry_timer.reached()
+                and self.is_in_main(interval=0)
+            ):
+                refreshed_box = self._find_lobby_entry()
+                target_box = (
+                    _lobby_entry_click_area(refreshed_box, width=w, height=h)
+                    if refreshed_box is not None
+                    else click_area
+                )
+                logger.info(
+                    f"EpicPass: still in lobby after entry click, retrying "
+                    f"({clicks + 1}/{self.MAX_LOBBY_ENTRY_CLICKS})"
+                )
+                if not self._safe_click_area(target_box, "EpicPassEntry", surrounding_text=EPIC_PASS_TITLE):
+                    return "failed"
+                clicks += 1
+                retry_timer.reset()
         logger.warning("EpicPass: failed to confirm title anchor after clicking lobby entry")
         return "failed"
 

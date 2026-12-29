@@ -44,7 +44,11 @@ class TeamBattleCrestStatus:
         # this as a hard semantic check prevents OCR spill from a neighbouring
         # digit (for example, reading 3/3 as 3/34) from reaching the dashboard
         # or reminder scheduler as an otherwise well-formed counter.
-        return self.total == self.TOTAL_ATTACKS and 0 <= self.current <= self.total
+        return (
+            self.total == self.TOTAL_ATTACKS
+            and 0 <= self.current <= self.total
+            and 0 <= self.remain <= self.total
+        )
 
     def to_counter(self) -> str:
         return f"{self.current}/{self.total}"
