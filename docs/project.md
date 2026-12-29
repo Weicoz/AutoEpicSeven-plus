@@ -114,6 +114,10 @@
 28. PR-5a：骑士团团战 `240` 分钟提醒选项与 `log/gvg_window_state.json` v1 原子导出（2026-12-29）：
     - 配置项：`Knights.KnightsTeamBattle.ReminderLeadMinutes` 新增 `240` 选项（同步 `argument.yaml`/`args.json`/`config_generated.py` 与 5 语种 `i18n`，默认值保持 `60`）。
     - 状态导出：`tasks/knights/team_battle_status.py` 在更新团战状态时经同目录 `.tmp` + `os.replace()` 原子导出 `log/gvg_window_state.json`（`schema_version: 1`，`updated_at` 与 `war_end_at` 统一 CST `+08:00`，`source: "AutoEpicSeven.KnightsTeamBattle"`），覆盖活跃团战期、`within_last_4h` 与未开放/人数不足/非活跃期；OCR `识别失败` 或非法计数跳过写入保留旧文件，写入异常仅打告警不中断 `Knights` 主流程；补齐离线单测 [tests/knights/test_team_battle_window_state.py](../tests/knights/test_team_battle_window_state.py)。
+29. PR-3：暗影委托防溢出提醒与异界食人魔光谱核心自动消耗（零叶子/零花钻，2026-12-29）：
+    - 配置项（同步 `argument.yaml`/`args.json`/`config_generated.py`/`config/template.json`/`config_updater.py` 与 5 语种 `i18n`）：`Combat.Combat.OtherworldCoreBurnEnable`（默认 `false`，严格 Fail-Closed）、`OtherworldCoreBurnThreshold`（默认 `20`）、`OtherworldCoreBurnMaxRuns`（默认 `10`）、`OtherworldCoreBurnMinReserve`（默认 `0`）、`Combat.UrgentTasks.ShadowCommissionWarnThreshold`（默认 `25`）。
+    - 核心实现（[tasks/dungeon/otherworld_core.py](../tasks/dungeon/otherworld_core.py)、[tasks/dungeon/dungeon.py](../tasks/dungeon/dungeon.py)）：纯决策 `plan_otherworld_core_burn()` 对非 `int`/`bool`/负数/`None` 严格 Fail-Closed；`temporary_otherworld_core_burn_config()` 通过 `object.__setattr__` 仅在内存临时覆写 `Combat_Domain="Hunt"`、`Combat_HuntBoss="Ogre"`、`Combat_RepeatCombatLeifCount=0`（硬锁 0 叶子）、`Combat_RepeatCombatPrioritizeStamina=False`（绝不触碰 `config.modified` 或 `config.save()` 落盘污染用户 `Wyvern` 配置），`finally` 无条件恢复；基于 `ResourceCoordinator` 新鲜 `spectral_core` 观测按有界 `planned_runs` 复用现有 `OGRE_DIMENSIONAL` 与前景战斗执行；`check_shadow_commission_overflow()` 在 `Dashboard.ShadowCommission >= ShadowCommissionWarnThreshold` 时输出防溢出 `WARNING` 并标明 `UrgentTasks` 状态。
+    - 验证与边界：补齐 [tests/combat/test_otherworld_core_burn.py](../tests/combat/test_otherworld_core_burn.py) 离线回归。**待实机验证边界**：在实机上开启开关并采用 **1 颗光谱核心金丝雀**验证 `Ogre` 异界导航、单把结算、0 叶子/0 天空石消耗及 `e7_global.json` 原 `Wyvern` 配置零改写。
 
 ## 相关文档
 

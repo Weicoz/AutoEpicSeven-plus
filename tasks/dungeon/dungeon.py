@@ -29,6 +29,12 @@ from tasks.dungeon.episode import EpisodeNavigateMixin
 from tasks.dungeon.entry import CombatEntryMixin
 from tasks.dungeon.execute import CombatExecuteMixin
 from tasks.dungeon.hunt import HuntNavigateMixin
+from tasks.dungeon.otherworld_core import (
+    check_shadow_commission_overflow,
+    plan_otherworld_core_burn,
+    read_observed_spectral_core,
+    temporary_otherworld_core_burn_config,
+)
 from tasks.dungeon.plan import COMBAT_PLANS, HUNT_PLAN
 from tasks.dungeon.prepare import CombatPrepare
 from tasks.dungeon.repeat import (
@@ -351,6 +357,56 @@ class Combat(
         self.ui_goto_main(recover=recover)
         self.device.screenshot()
 
+    def _run_otherworld_core_burn_if_ready(self) -> int:
+        """Run bounded zero-leif/zero-skystone Dimensional Ogre runs if spectral core threshold is met."""
+        if self._combat_is_farm_task():
+            return 0
+        enabled = bool(getattr(self.config, "Combat_OtherworldCoreBurnEnable", False))
+        if not enabled:
+            return 0
+        spectral_core = read_observed_spectral_core(self.config)
+        plan = plan_otherworld_core_burn(
+            enabled=enabled,
+            spectral_core=spectral_core,
+            threshold=getattr(self.config, "Combat_OtherworldCoreBurnThreshold", 20),
+            max_runs=getattr(self.config, "Combat_OtherworldCoreBurnMaxRuns", 10),
+            min_reserve=getattr(self.config, "Combat_OtherworldCoreBurnMinReserve", 0),
+        )
+        if not plan["should_burn"]:
+            logger.info(
+                f"Combat OtherworldCore: skip burn (reason={plan['reason']}, "
+                f"spectral_core={plan['spectral_core']})"
+            )
+            return 0
+
+        planned_runs = plan["planned_runs"]
+        logger.info(
+            f"Combat OtherworldCore: starting bounded zero-leif Ogre burn "
+            f"(spectral_core={plan['spectral_core']}, planned_runs={planned_runs})"
+        )
+        completed = 0
+        with temporary_otherworld_core_burn_config(self.config, planned_runs=planned_runs):
+            if not self._dungeon_navigate(skip_first_screenshot=True):
+                logger.warning("Combat OtherworldCore: failed to navigate to Dimensional Ogre")
+                self._leave_to_main(skip_first_screenshot=True)
+                return 0
+            for run_idx in range(planned_runs):
+                if not self._run_normal_combat(
+                    completion_check=self._is_prepare_page,
+                    skip_first_screenshot=True,
+                ):
+                    logger.warning(
+                        f"Combat OtherworldCore: stopped at run {run_idx + 1}/{planned_runs}"
+                    )
+                    break
+                completed += 1
+                ResourceCoordinator(self.config).invalidate("spectral_core")
+            self._leave_to_main(skip_first_screenshot=True)
+        logger.info(
+            f"Combat OtherworldCore: finished {completed}/{planned_runs} zero-leif Ogre runs"
+        )
+        return completed
+
     def _dungeon_navigate(self, skip_first_screenshot=True) -> bool:
         domain = self._dungeon_domain()
         if domain == "Episode4":
@@ -484,6 +540,11 @@ class Combat(
             and server.lang == "global_cn"
             and self._urgent_tasks_checked_today()
         )
+        check_shadow_commission_overflow(
+            self.config,
+            urgent_tasks_enabled=urgent_tasks_enabled,
+            urgent_tasks_checked=urgent_tasks_checked,
+        )
 
         if (
             urgent_tasks_enabled
@@ -549,6 +610,8 @@ class Combat(
                 schedule_activity_after_battle(self.config)
             self._combat_delay_after_settled()
             return True
+
+        completed_sessions += self._run_otherworld_core_burn_if_ready()
 
         domain = self._dungeon_domain()
 

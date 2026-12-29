@@ -347,6 +347,10 @@ Combat:
   RepeatCombatExcludeOtherworldLegendary: false
   StaminaReserveNext0300: true
   StaminaCap: 360
+  OtherworldCoreBurnEnable: false
+  OtherworldCoreBurnThreshold: 20
+  OtherworldCoreBurnMaxRuns: 10
+  OtherworldCoreBurnMinReserve: 0
   Saint37AutoRecycle: false
 
 UrgentTasks:
@@ -354,6 +358,7 @@ UrgentTasks:
   Difficulty:
     value: Superior
     option: [ Normal, Superior ]
+  ShadowCommissionWarnThreshold: 25
   LastCheckAt:
     keepvalue: true
     display: hide

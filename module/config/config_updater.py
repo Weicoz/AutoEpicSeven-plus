@@ -759,6 +759,14 @@ class ConfigUpdater:
             default=True,
         ) is False:
             yield f'{task_prefix}.StaminaCap'
+        if deep_get(
+            data,
+            f'{task_prefix}.OtherworldCoreBurnEnable',
+            default=False,
+        ) is False:
+            yield f'{task_prefix}.OtherworldCoreBurnThreshold'
+            yield f'{task_prefix}.OtherworldCoreBurnMaxRuns'
+            yield f'{task_prefix}.OtherworldCoreBurnMinReserve'
 
     def get_hidden_args(self, data) -> t.Set[str]:
         """

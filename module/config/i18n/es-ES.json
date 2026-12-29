@@ -934,6 +934,22 @@
       "name": "Tope de estamina",
       "help": "Tope de estamina de la cuenta usado para la reserva hasta las 03:00. Por defecto 360 (UI observada en esta cuenta); se puede sobrescribir."
     },
+    "OtherworldCoreBurnEnable": {
+      "name": "Consumo automático de núcleos espectrales de Ogro dimensional",
+      "help": "Desactivado por defecto. Si se activa con una observación válida igual o superior al umbral, cambia temporalmente en memoria a Cacería de Ogro dimensional (bloqueado a 0 hojas y 0 piedras celestes, sin sobrescribir la configuración guardada) por un número acotado de combates."
+    },
+    "OtherworldCoreBurnThreshold": {
+      "name": "Umbral de núcleos espectrales",
+      "help": "Cantidad mínima observada de núcleos espectrales (>=1) para iniciar el consumo automático. Por defecto 20."
+    },
+    "OtherworldCoreBurnMaxRuns": {
+      "name": "Máximo de combates por pasada",
+      "help": "Límite máximo de combates de Ogro dimensional en una sola ejecución. Por defecto 10."
+    },
+    "OtherworldCoreBurnMinReserve": {
+      "name": "Reserva mínima de núcleos espectrales",
+      "help": "Cantidad mínima de núcleos espectrales que se conservarán sin consumir. Por defecto 0."
+    },
     "Saint37AutoRecycle": {
       "name": "Venta Automática de Equipo",
       "help": "Solo se aplica a Saint 3-7. Tras liquidar el combate repetido en segundo plano, abre la bolsa temporal, selecciona rápido el equipo blanco y verde, lo vende y vuelve a la pantalla principal."
@@ -953,6 +969,10 @@
       "help": "Elige dificultad General o Superior.",
       "Normal": "General",
       "Superior": "Superior"
+    },
+    "ShadowCommissionWarnThreshold": {
+      "name": "Umbral de aviso de desbordamiento de Encargos sombríos",
+      "help": "Registra una advertencia cuando los Encargos sombríos alcanzan o superan este umbral (de 30). Por defecto 25."
     },
     "LastCheckAt": {
       "name": "Hora de última comprobación",

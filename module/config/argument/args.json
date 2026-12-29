@@ -1325,6 +1325,22 @@
         "type": "input",
         "value": 360
       },
+      "OtherworldCoreBurnEnable": {
+        "type": "checkbox",
+        "value": false
+      },
+      "OtherworldCoreBurnThreshold": {
+        "type": "input",
+        "value": 20
+      },
+      "OtherworldCoreBurnMaxRuns": {
+        "type": "input",
+        "value": 10
+      },
+      "OtherworldCoreBurnMinReserve": {
+        "type": "input",
+        "value": 0
+      },
       "Saint37AutoRecycle": {
         "type": "checkbox",
         "value": false
@@ -1342,6 +1358,10 @@
           "Normal",
           "Superior"
         ]
+      },
+      "ShadowCommissionWarnThreshold": {
+        "type": "input",
+        "value": 25
       },
       "LastCheckAt": {
         "type": "datetime",

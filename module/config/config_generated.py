@@ -157,11 +157,16 @@ class GeneratedConfig:
     Combat_RepeatCombatExcludeOtherworldLegendary = False
     Combat_StaminaReserveNext0300 = True
     Combat_StaminaCap = 360
+    Combat_OtherworldCoreBurnEnable = False
+    Combat_OtherworldCoreBurnThreshold = 20
+    Combat_OtherworldCoreBurnMaxRuns = 10
+    Combat_OtherworldCoreBurnMinReserve = 0
     Combat_Saint37AutoRecycle = False
 
     # Group `UrgentTasks`
     UrgentTasks_Enable = True
     UrgentTasks_Difficulty = 'Superior'  # Normal, Superior
+    UrgentTasks_ShadowCommissionWarnThreshold = 25
     UrgentTasks_LastCheckAt = datetime.datetime(2020, 1, 1, 0, 0)
 
     # Group `CombatRuntime`

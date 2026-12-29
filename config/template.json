@@ -272,11 +272,16 @@
       "RepeatCombatExcludeOtherworldLegendary": false,
       "StaminaReserveNext0300": true,
       "StaminaCap": 360,
+      "OtherworldCoreBurnEnable": false,
+      "OtherworldCoreBurnThreshold": 20,
+      "OtherworldCoreBurnMaxRuns": 10,
+      "OtherworldCoreBurnMinReserve": 0,
       "Saint37AutoRecycle": false
     },
     "UrgentTasks": {
       "Enable": true,
       "Difficulty": "Superior",
+      "ShadowCommissionWarnThreshold": 25,
       "LastCheckAt": "2020-01-01 00:00:00"
     },
     "CombatRuntime": {
