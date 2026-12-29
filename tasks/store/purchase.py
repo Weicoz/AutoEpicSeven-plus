@@ -21,6 +21,71 @@ def _valid_store_dialog_item(text: str) -> str | None:
     return text
 
 
+def _is_same_dialog_item_for_cancel(previous: str | None, current: str | None) -> bool:
+    """Compare two dialog item reads strictly for the POPUP_CANCEL path.
+
+    Exact matches always pass. To tolerate a single trailing OCR noise glyph
+    observed on real frames (e.g. ``下级神器强化石围`` vs ``下级神器强化石``),
+    only a pure 1-character suffix insertion/deletion is accepted when the
+    shorter read has at least 4 characters. All other differences—including
+    prefix/middle edits, length deltas >= 2, and replaced items—are rejected.
+    """
+    if not previous or not current:
+        return False
+    if previous == current:
+        return True
+    shorter, longer = (previous, current) if len(previous) <= len(current) else (current, previous)
+    if len(shorter) < 4:
+        return False
+    if len(longer) - len(shorter) == 1 and longer.startswith(shorter):
+        return True
+    return False
+
+
+def store_card_title_area(area: tuple[int, int, int, int], width: int = 1280) -> tuple[int, int, int, int]:
+    """Return the shelf card title OCR region above a matched item icon."""
+    x1, y1, x2, _ = area
+    cx = (x1 + x2) // 2
+    return (max(0, cx - 92), max(0, y1 - 62), min(width, cx + 92), max(0, y1 - 24))
+
+
+def verify_store_card_title(
+    image,
+    config,
+    area: tuple[int, int, int, int],
+    *,
+    expected_keywords: tuple[str, ...] = (),
+    forbidden_keywords: tuple[str, ...] = (),
+) -> bool:
+    """Verify the shelf card title above ``area`` before clicking to open it.
+
+    Only enforced for Simplified Chinese (``cn``) OCR where the card title
+    keywords are calibrated. Fail-closed on forbidden keywords or missing
+    expected keywords.
+    """
+    if not expected_keywords and not forbidden_keywords:
+        return True
+    lang = resolve_ocr_lang(config)
+    if lang != "cn":
+        return True
+    if image is None or area is None:
+        return False
+    height, width = image.shape[:2]
+    title_area = store_card_title_area(area, width=width)
+    if title_area[2] <= title_area[0] or title_area[3] <= title_area[1] or title_area[3] > height:
+        return False
+    ocr = OcrWhiteLetterOnComplexBackground(ClickButton(title_area, name="StoreCardTitle"), lang=lang)
+    raw = ocr.ocr_single_line(image)
+    text = "".join(raw.split()) if raw else ""
+    if not text:
+        return False
+    if any(word in text for word in forbidden_keywords):
+        return False
+    if expected_keywords and not any(word in text for word in expected_keywords):
+        return False
+    return True
+
+
 def _store_dialog_item(device, *, single=False) -> str | None:
     """Return the verified Simplified Chinese purchase dialog item identity.
 
@@ -165,7 +230,7 @@ def dismiss_store_purchase(device, *, other_page: Callable[[], bool] | None = No
     device.screenshot()
     if clear_page(dimmed):
         return True
-    if not STORE_CHECK.match_template(device.image) or identify() != previous:
+    if not STORE_CHECK.match_template(device.image) or not _is_same_dialog_item_for_cancel(previous, identify()):
         return False
     device.click(cancel)
     timeout = Timer(4, count=4).start()
@@ -200,6 +265,9 @@ class ItemPurchasePlan:
     requires_reward_popup: bool = False
     # Rising-price gifts fulfill the period target through separate payments.
     single_purchase: bool = False
+    # Optional shelf card title guard (cn OCR) checked before opening a card.
+    expected_title_keywords: tuple[str, ...] = ()
+    forbidden_title_keywords: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

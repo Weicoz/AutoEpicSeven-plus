@@ -49,6 +49,7 @@ from tasks.store.purchase import (
     ocr_remaining_buy_times,
     plan_purchase_selection,
     resolve_period_purchase_quantity,
+    verify_store_card_title,
 )
 from tasks.store.assets.assets_store_actions import (
     BUY_CONFIRM_MULTI,
@@ -221,6 +222,8 @@ class CurrentStore(FriendshipGiftMixin, UI):
                 ),
                 quantity_strategy='once',
                 direct_click=True,
+                expected_title_keywords=('炼制石', '选择箱'),
+                forbidden_title_keywords=('强化石', '神器', '饰品', '精灵', '书签', '荣耀', '召唤'),
             ),
             ItemPurchasePlan(
                 name='inheritance_morogora',
@@ -466,6 +469,19 @@ class CurrentStore(FriendshipGiftMixin, UI):
     def _click_purchase_target(self, item: ItemPurchasePlan) -> bool:
         if not self._match_purchaseable_item(item.asset):
             return False
+
+        if item.expected_title_keywords or item.forbidden_title_keywords:
+            if not verify_store_card_title(
+                self.device.image,
+                self.config,
+                item.asset.button,
+                expected_keywords=item.expected_title_keywords,
+                forbidden_keywords=item.forbidden_title_keywords,
+            ):
+                logger.warning(
+                    f'{item.name}: card title verification rejected click at {item.asset.button}'
+                )
+                return False
 
         logger.info(f'{item.name} -> {item.asset.button}')
         self.device.click(item.asset)
@@ -1205,7 +1221,22 @@ class CurrentStore(FriendshipGiftMixin, UI):
             # accept two empty frames as a view and restart the timeout even on
             # a failed swipe. A target outranks a clock in the same viewport.
             if self._item_ready_for_purchase(item):
-                state = ('active', item.asset.button)
+                if (
+                    (item.expected_title_keywords or item.forbidden_title_keywords)
+                    and not verify_store_card_title(
+                        self.device.image,
+                        self.config,
+                        item.asset.button,
+                        expected_keywords=item.expected_title_keywords,
+                        forbidden_keywords=item.forbidden_title_keywords,
+                    )
+                ):
+                    logger.warning(
+                        f'{item.name}: matched area {item.asset.button} failed card title guard, waiting for stable frame'
+                    )
+                    state = None
+                else:
+                    state = ('active', item.asset.button)
             elif (target := self._first_item_button(item.asset, self.device.image, axis='x')) is not None:
                 state = ('gray', target.area)
             elif (tail := self._first_item_button(ITEM_IN_CD, self.device.image, axis='x')) is not None:

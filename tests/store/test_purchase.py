@@ -1320,3 +1320,129 @@ class PurchaseReplayTests(unittest.TestCase):
         ):
             recovered = store._ocr_purchase_counter(item)
             self.assertFalse(is_valid_purchase_counter(recovered))
+
+    def test_dismiss_store_purchase_tolerates_single_trailing_ocr_noise_only(self):
+        from tasks.base.assets.assets_base_popup import POPUP_CANCEL
+        from tasks.store.purchase import _is_same_dialog_item_for_cancel, dismiss_store_purchase
+
+        # Pure 1-char trailing noise on names with shorter length >= 4 passes.
+        self.assertTrue(_is_same_dialog_item_for_cancel('下级神器强化石围', '下级神器强化石'))
+        self.assertTrue(_is_same_dialog_item_for_cancel('下级神器强化石', '下级神器强化石围'))
+        self.assertTrue(_is_same_dialog_item_for_cancel('下级神器强化石', '下级神器强化石'))
+        # Real item switch, prefix/middle change, length delta >= 2, or short name must reject.
+        for prev, curr in (
+            ('下级神器强化石', '上级神器强化石'),
+            ('下级神器强化石', '下级神器强化石甲乙'),
+            ('强化石', '强化石围'),
+            ('装备炼制石选择箱', '下级神器强化石'),
+            ('下级神器强化石', ''),
+            (None, '下级神器强化石'),
+        ):
+            with self.subTest(prev=prev, curr=curr):
+                self.assertFalse(_is_same_dialog_item_for_cancel(prev, curr))
+
+        manifest = Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json'
+        config = self.store_config('global_cn')
+        dialog = fixture_image(manifest, '20261228-031723-550')
+        shelf = fixture_image(manifest, '20261214-165440-270')
+
+        reads = iter(['购买商品', '下级神器强化石围', '购买商品', '下级神器强化石'])
+
+        class NoiseOcr:
+            def __init__(self, button, *args, **kwargs):
+                self.name = button.name
+
+            def ocr_single_line(self, image):
+                return next(reads)
+
+        probe = SimpleNamespace(config=config, image=dialog, click=Mock(), screenshot=Mock())
+        probe.screenshot.side_effect = lambda: setattr(
+            probe, 'image', shelf if probe.click.called else dialog
+        )
+        with patch('tasks.store.purchase.OcrWhiteLetterOnComplexBackground', NoiseOcr):
+            self.assertTrue(dismiss_store_purchase(probe))
+        probe.click.assert_called_once()
+        self.assertEqual(probe.click.call_args.args[0].file, POPUP_CANCEL.buttons[0].file)
+
+        # A real item replacement must still refuse to click POPUP_CANCEL.
+        replace_reads = iter(['购买商品', '下级神器强化石', '购买商品', '上级神器强化石'])
+
+        class ReplaceOcr:
+            def __init__(self, button, *args, **kwargs):
+                self.name = button.name
+
+            def ocr_single_line(self, image):
+                return next(replace_reads)
+
+        probe2 = SimpleNamespace(config=config, image=dialog, click=Mock(), screenshot=Mock())
+        with patch('tasks.store.purchase.OcrWhiteLetterOnComplexBackground', ReplaceOcr):
+            self.assertFalse(dismiss_store_purchase(probe2))
+        probe2.click.assert_not_called()
+
+    def test_reforging_stone_chest_card_title_guard_blocks_charm_mismatch(self):
+        import numpy as np
+        from tasks.store.assets.assets_store_items import EQUIPMENT_REFORGING_STONE_SELECTION_CHEST
+        from tasks.store.current import CurrentStore
+        from tasks.store.purchase import verify_store_card_title
+
+        config = self.store_config('global_cn')
+        config.StoreWeekly_BuyInheritancePotentialFragments = 2
+        config.StoreWeekly_BuyInheritanceEquipmentReforgingStoneSelectionChest = True
+        config.StoreWeekly_BuyInheritanceMorogora = 0
+        config.StoreWeekly_BuyInheritanceLesserArtifactCharm = 0
+        config.StoreWeekly_BuyInheritanceGreaterArtifactCharm = False
+        config.StoreWeekly_BuyInheritanceLesserAccessoryCharm = 0
+        config.StoreWeekly_BuyInheritanceGreaterAccessoryCharm = False
+        store = CurrentStore(config, device=SimpleNamespace(config=config, image=np.zeros((720, 1280, 3), dtype=np.uint8), click=Mock()))
+        chest_plan = next(
+            item for item in store._build_inheritance_store_items()
+            if item.name == 'inheritance_reforging_stone_selection_chest'
+        )
+        self.assertTrue(chest_plan.expected_title_keywords)
+        self.assertTrue(chest_plan.forbidden_title_keywords)
+
+        def fake_ocr_factory(text):
+            class TitleOcr:
+                def __init__(self, button, *args, **kwargs):
+                    self.name = button.name
+
+                def ocr_single_line(self, image):
+                    return text
+            return TitleOcr
+
+        with patch('tasks.store.purchase.OcrWhiteLetterOnComplexBackground', fake_ocr_factory('下级神器强化石')):
+            self.assertFalse(verify_store_card_title(
+                store.device.image,
+                config,
+                (964, 214, 1050, 310),
+                expected_keywords=chest_plan.expected_title_keywords,
+                forbidden_keywords=chest_plan.forbidden_title_keywords,
+            ))
+            with patch.object(store, '_match_purchaseable_item', return_value=True):
+                self.assertFalse(store._click_purchase_target(chest_plan))
+            store.device.click.assert_not_called()
+
+        with patch('tasks.store.purchase.OcrWhiteLetterOnComplexBackground', fake_ocr_factory('装备炼制石选择箱')):
+            self.assertTrue(verify_store_card_title(
+                store.device.image,
+                config,
+                (762, 458, 848, 554),
+                expected_keywords=chest_plan.expected_title_keywords,
+                forbidden_keywords=chest_plan.forbidden_title_keywords,
+            ))
+            with (
+                patch.object(store, '_match_purchaseable_item', return_value=True),
+                patch.object(store, '_clear_purchase_popup_intervals'),
+            ):
+                self.assertTrue(store._click_purchase_target(chest_plan))
+            store.device.click.assert_called_once_with(EQUIPMENT_REFORGING_STONE_SELECTION_CHEST)
+
+        # Unreadable card title fails closed.
+        with patch('tasks.store.purchase.OcrWhiteLetterOnComplexBackground', fake_ocr_factory('')):
+            self.assertFalse(verify_store_card_title(
+                store.device.image,
+                config,
+                (762, 458, 848, 554),
+                expected_keywords=chest_plan.expected_title_keywords,
+                forbidden_keywords=chest_plan.forbidden_title_keywords,
+            ))
