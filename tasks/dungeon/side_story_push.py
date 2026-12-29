@@ -147,7 +147,10 @@ class SideStoryPushMixin:
         elif page == 'side_story_complete':
             msg = '当前支线列表已完成，无需继续推进'
         elif page == 'main':
-            msg = '当前在大厅：请设置 Mode=Side 后使用 navigate_from_main=True 或手动进入支线列表'
+            if navigate_from_main and not issues:
+                msg = '当前仍在大厅：自动导航至支线总览超时，请检查大厅界面或手动进入支线列表'
+            else:
+                msg = '当前在大厅：未启用自动导航，请设置 Mode=Side 后使用 navigate_from_main=True 或手动进入支线列表'
         else:
             msg = f'支线前置自检未就绪（page={page}, issues={issues}）'
         return {

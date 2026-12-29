@@ -114,6 +114,7 @@ class CurrentStore(FriendshipGiftMixin, UI):
     POST_PURCHASE_SETTLE_TIMEOUT_SECONDS = 4
     POST_PURCHASE_STABLE_FRAMES = 2
     INHERITANCE_SCROLL_INTERVAL_SECONDS = 1
+    MAX_TITLE_REJECTED_CANDIDATES = 6
     # Purchase popup counter area is shared across store items.
     # If only one purchase remains, the `x/y` counter may disappear.
     BUY_COUNTER_AREA = OCR_BUY_TIMES.area
@@ -463,25 +464,105 @@ class CurrentStore(FriendshipGiftMixin, UI):
         """
         return item_asset.match_template_color(self.device.image, threshold=30)
 
-    def _item_ready_for_purchase(self, item: ItemPurchasePlan) -> bool:
-        return self._match_purchaseable_item(item.asset)
+    def _first_verified_item_button(self, item: ItemPurchasePlan, image, axis='x') -> ClickButton | None:
+        matches = item.asset.match_multi_template(image, threshold=30)
+        if not matches:
+            return None
 
-    def _click_purchase_target(self, item: ItemPurchasePlan) -> bool:
-        if not self._match_purchaseable_item(item.asset):
-            return False
+        ordered = (
+            sorted(matches, key=lambda x: (x.area[0], x.area[1]))
+            if axis == 'x'
+            else sorted(matches, key=lambda x: (x.area[1], x.area[0]))
+        )
+        if not (item.expected_title_keywords or item.forbidden_title_keywords):
+            return ordered[0]
 
-        if item.expected_title_keywords or item.forbidden_title_keywords:
-            if not verify_store_card_title(
-                self.device.image,
+        for candidate in ordered:
+            if verify_store_card_title(
+                image,
                 self.config,
-                item.asset.button,
+                candidate.area,
                 expected_keywords=item.expected_title_keywords,
                 forbidden_keywords=item.forbidden_title_keywords,
             ):
-                logger.warning(
-                    f'{item.name}: card title verification rejected click at {item.asset.button}'
+                return candidate
+        return None
+
+    def _find_purchaseable_item(self, item: ItemPurchasePlan) -> bool:
+        """Locate an active-colored card matching ``item`` and its optional title guard.
+
+        When an unrelated card (such as row-1 ``下级神器强化石``) falsely matches
+        ``item.asset`` with a higher score than the real card on another row,
+        masking rejected regions on a working copy lets template matching advance
+        to remaining candidates instead of stalling or aborting the page.
+        """
+        if not self._match_purchaseable_item(item.asset):
+            return False
+
+        if not (item.expected_title_keywords or item.forbidden_title_keywords):
+            return True
+
+        image = self.device.image
+        if image is None:
+            return False
+
+        area = item.asset.button
+        if verify_store_card_title(
+            image,
+            self.config,
+            area,
+            expected_keywords=item.expected_title_keywords,
+            forbidden_keywords=item.forbidden_title_keywords,
+        ):
+            return True
+
+        logger.warning(
+            f'{item.name}: matched area {area} failed card title guard, searching remaining candidates'
+        )
+        masked_image = image.copy()
+        rejected_areas = [area]
+        height, width = masked_image.shape[:2]
+        for _ in range(self.MAX_TITLE_REJECTED_CANDIDATES - 1):
+            x1, y1, x2, y2 = rejected_areas[-1]
+            mx1, my1 = max(0, int(x1)), max(0, int(y1))
+            mx2, my2 = min(width, int(x2)), min(height, int(y2))
+            if mx2 <= mx1 or my2 <= my1:
+                break
+            masked_image[my1:my2, mx1:mx2] = 0
+
+            if not item.asset.match_template_color(masked_image, threshold=30):
+                break
+
+            candidate_area = item.asset.button
+            if candidate_area in rejected_areas:
+                break
+
+            if verify_store_card_title(
+                image,
+                self.config,
+                candidate_area,
+                expected_keywords=item.expected_title_keywords,
+                forbidden_keywords=item.forbidden_title_keywords,
+            ):
+                logger.info(
+                    f'{item.name}: skipped {len(rejected_areas)} mismatched candidate(s) '
+                    f'and matched {candidate_area}'
                 )
-                return False
+                return True
+
+            logger.warning(
+                f'{item.name}: matched area {candidate_area} failed card title guard, masking and continuing'
+            )
+            rejected_areas.append(candidate_area)
+
+        return False
+
+    def _item_ready_for_purchase(self, item: ItemPurchasePlan) -> bool:
+        return self._find_purchaseable_item(item)
+
+    def _click_purchase_target(self, item: ItemPurchasePlan) -> bool:
+        if not self._find_purchaseable_item(item):
+            return False
 
         logger.info(f'{item.name} -> {item.asset.button}')
         self.device.click(item.asset)
@@ -1221,23 +1302,8 @@ class CurrentStore(FriendshipGiftMixin, UI):
             # accept two empty frames as a view and restart the timeout even on
             # a failed swipe. A target outranks a clock in the same viewport.
             if self._item_ready_for_purchase(item):
-                if (
-                    (item.expected_title_keywords or item.forbidden_title_keywords)
-                    and not verify_store_card_title(
-                        self.device.image,
-                        self.config,
-                        item.asset.button,
-                        expected_keywords=item.expected_title_keywords,
-                        forbidden_keywords=item.forbidden_title_keywords,
-                    )
-                ):
-                    logger.warning(
-                        f'{item.name}: matched area {item.asset.button} failed card title guard, waiting for stable frame'
-                    )
-                    state = None
-                else:
-                    state = ('active', item.asset.button)
-            elif (target := self._first_item_button(item.asset, self.device.image, axis='x')) is not None:
+                state = ('active', item.asset.button)
+            elif (target := self._first_verified_item_button(item, self.device.image, axis='x')) is not None:
                 state = ('gray', target.area)
             elif (tail := self._first_item_button(ITEM_IN_CD, self.device.image, axis='x')) is not None:
                 state = ('tail', tail.area)

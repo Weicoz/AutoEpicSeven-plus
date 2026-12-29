@@ -948,3 +948,26 @@ class StoryIntroTests(unittest.TestCase):
             self.assertTrue(result['navigated'])
             self.assertEqual(result['page'], 'side_story_overview')
             self.assertEqual(replay.actions, [(0, MAIN_GOTO_SIDE_STORY.name)])
+
+    def test_preflight_side_story_main_message_distinguishes_disabled_vs_timeout(self):
+        from tasks.base.assets.assets_base_page import MAIN_GOTO_SIDE_STORY
+
+        with ControlledClock() as clock:
+            replay = EpisodeReplay([scene(main=True, seconds=.5)], clock)
+            replay.task.config.Episode_Mode = 'Side'
+            replay.task.config.Episode_MaxStages = 0
+            disabled = replay.task.preflight_side_story(navigate_from_main=False)
+            self.assertFalse(disabled['ready'])
+            self.assertEqual(disabled['page'], 'main')
+            self.assertIn('未启用自动导航', disabled['message'])
+
+        with ControlledClock() as clock:
+            frames = [scene(MAIN_GOTO_SIDE_STORY.name, main=True, seconds=20)] * 3
+            replay = EpisodeReplay(frames, clock)
+            replay.task.config.Episode_Mode = 'Side'
+            replay.task.config.Episode_MaxStages = 0
+            timed_out = replay.task.preflight_side_story(navigate_from_main=True)
+            self.assertFalse(timed_out['ready'])
+            self.assertFalse(timed_out['navigated'])
+            self.assertEqual(timed_out['page'], 'main')
+            self.assertIn('超时', timed_out['message'])

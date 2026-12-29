@@ -1446,3 +1446,123 @@ class PurchaseReplayTests(unittest.TestCase):
                 expected_keywords=chest_plan.expected_title_keywords,
                 forbidden_keywords=chest_plan.forbidden_title_keywords,
             ))
+
+    def test_reforging_stone_chest_skips_row1_mismatch_and_matches_row2_card(self):
+        import numpy as np
+        from tasks.store.assets.assets_store_items import EQUIPMENT_REFORGING_STONE_SELECTION_CHEST
+        from tasks.store.current import CurrentStore
+
+        config = self.store_config('global_cn')
+        config.StoreWeekly_BuyInheritancePotentialFragments = 0
+        config.StoreWeekly_BuyInheritanceEquipmentReforgingStoneSelectionChest = True
+        config.StoreWeekly_BuyInheritanceMorogora = 0
+        config.StoreWeekly_BuyInheritanceLesserArtifactCharm = 0
+        config.StoreWeekly_BuyInheritanceGreaterArtifactCharm = False
+        config.StoreWeekly_BuyInheritanceLesserAccessoryCharm = 0
+        config.StoreWeekly_BuyInheritanceGreaterAccessoryCharm = False
+
+        image = np.full((720, 1280, 3), 200, dtype=np.uint8)
+        row1_area = (964, 214, 1050, 310)
+        row2_area = (762, 458, 848, 554)
+        device = SimpleNamespace(config=config, image=image, click=Mock(), screenshot=Mock())
+        store = CurrentStore(config, device=device)
+        chest_plan = next(
+            item for item in store._build_inheritance_store_items()
+            if item.name == 'inheritance_reforging_stone_selection_chest'
+        )
+
+        class _FakeChestAsset:
+            name = EQUIPMENT_REFORGING_STONE_SELECTION_CHEST.name
+
+            def __init__(self):
+                self.button = row1_area
+
+            def match_template_color(self, img, threshold=30):
+                # Row 1 matches only before its pixels are masked to zero.
+                if img[row1_area[1]:row1_area[3], row1_area[0]:row1_area[2]].any():
+                    self.button = row1_area
+                    return True
+                if img[row2_area[1]:row2_area[3], row2_area[0]:row2_area[2]].any():
+                    self.button = row2_area
+                    return True
+                return False
+
+            def match_multi_template(self, img, threshold=30):
+                return []
+
+        fake_asset = _FakeChestAsset()
+        chest_with_fake = ItemPurchasePlan(
+            name=chest_plan.name,
+            asset=fake_asset,
+            desired_quantity=chest_plan.desired_quantity,
+            quantity_strategy=chest_plan.quantity_strategy,
+            direct_click=True,
+            expected_title_keywords=chest_plan.expected_title_keywords,
+            forbidden_title_keywords=chest_plan.forbidden_title_keywords,
+        )
+
+        class _RowAwareTitleOcr:
+            def __init__(self, button, *args, **kwargs):
+                self.area = button.area
+
+            def ocr_single_line(self, img):
+                # Row-1 title sits above y=214; row-2 title sits above y=458.
+                return '下级神器强化石' if self.area[3] < 250 else '装备炼制石选择箱'
+
+        with (
+            patch('tasks.store.purchase.OcrWhiteLetterOnComplexBackground', _RowAwareTitleOcr),
+            patch.object(store, '_clear_purchase_popup_intervals'),
+            patch.object(store, 'ui_additional', return_value=False),
+            patch.object(store, 'handle_network_error', return_value=False),
+            patch('tasks.store.current.INHERITANCE_STONE_STORE_CHECK.match_template_color', return_value=True),
+        ):
+            self.assertTrue(store._item_ready_for_purchase(chest_with_fake))
+            self.assertEqual(fake_asset.button, row2_area)
+            self.assertTrue(store._locate_inheritance_item(chest_with_fake))
+            self.assertEqual(fake_asset.button, row2_area)
+            self.assertTrue(store._click_purchase_target(chest_with_fake))
+            self.assertEqual(fake_asset.button, row2_area)
+            device.click.assert_called_once_with(fake_asset)
+
+    def test_inheritance_view_complete_mismatch_skips_chest_without_aborting_morogora(self):
+        import numpy as np
+        from tasks.store.current import CurrentStore
+
+        config = self.store_config('global_cn')
+        config.StoreWeekly_BuyInheritancePotentialFragments = 0
+        config.StoreWeekly_BuyInheritanceEquipmentReforgingStoneSelectionChest = True
+        config.StoreWeekly_BuyInheritanceMorogora = 1
+        config.StoreWeekly_BuyInheritanceLesserArtifactCharm = 0
+        config.StoreWeekly_BuyInheritanceGreaterArtifactCharm = False
+        config.StoreWeekly_BuyInheritanceLesserAccessoryCharm = 0
+        config.StoreWeekly_BuyInheritanceGreaterAccessoryCharm = False
+
+        image = np.full((720, 1280, 3), 200, dtype=np.uint8)
+        device = SimpleNamespace(config=config, image=image, click=Mock(), screenshot=Mock())
+        store = CurrentStore(config, device=device)
+
+        paid_items = []
+
+        def fake_pay(item, store_check):
+            paid_items.append(item.name)
+            return True
+
+        class _AlwaysWrongTitleOcr:
+            def __init__(self, button, *args, **kwargs):
+                self.name = button.name
+
+            def ocr_single_line(self, img):
+                return '下级神器强化石'
+
+        with (
+            patch('tasks.store.purchase.OcrWhiteLetterOnComplexBackground', _AlwaysWrongTitleOcr),
+            patch.object(store, '_goto_inheritance_stone_store', return_value=True),
+            patch.object(store, '_wait_purchase_cooldown_before_switch'),
+            patch.object(store, '_inheritance_store_view_complete', return_value=True),
+            patch.object(store, '_match_purchaseable_item', return_value=True),
+            patch('tasks.store.assets.assets_store_items.EQUIPMENT_REFORGING_STONE_SELECTION_CHEST.match_template_color', return_value=False),
+            patch.object(store, '_pay_and_settle', side_effect=fake_pay),
+        ):
+            self.assertTrue(store._run_inheritance_store())
+
+        self.assertEqual(paid_items, ['inheritance_morogora'])
