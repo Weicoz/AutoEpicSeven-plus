@@ -56,6 +56,8 @@ class CombatExecuteMixin:
     ZERO_SPEND_POPUP_TEXT_AREA = (260, 110, 1020, 620)
     ZERO_SPEND_POPUP_CANCEL_TIMEOUT_SECONDS = 6
     ZERO_SPEND_POPUP_CANCEL_MAX_CLICKS = 3
+    ZERO_SPEND_NO_HUD_OCR_SECONDS = 8
+    ZERO_SPEND_NO_HUD_OCR_COUNT = 6
 
     def _ocr_zero_spend_popup_text(self) -> str:
         image = getattr(self.device, "image", None)
@@ -93,6 +95,14 @@ class CombatExecuteMixin:
                 return f"spend_keyword:{text}"
         return None
 
+    def _has_zero_spend_popup_visible(self) -> bool:
+        return (
+            self.appear(POPUP_CANCEL)
+            or self.appear(POPUP_CONFIRM)
+            or self.appear(LEIF_SELECTED)
+            or self.appear(LEIF_NOT_SELECTED)
+        )
+
     def _dismiss_zero_spend_popup(self, reason: str) -> bool:
         """Cancel a spend/refill popup via POPUP_CANCEL only; never click POPUP_CONFIRM."""
         logger.warning(
@@ -102,14 +112,10 @@ class CombatExecuteMixin:
         timeout = Timer(self.ZERO_SPEND_POPUP_CANCEL_TIMEOUT_SECONDS, count=0).start()
         for attempt in range(self.ZERO_SPEND_POPUP_CANCEL_MAX_CLICKS):
             if not self.appear(POPUP_CANCEL):
-                return not (self.appear(LEIF_SELECTED) or self.appear(LEIF_NOT_SELECTED))
+                return not self._has_zero_spend_popup_visible()
             self.device.click(POPUP_CANCEL)
             self.device.screenshot()
-            if (
-                not self.appear(POPUP_CANCEL)
-                and not self.appear(LEIF_SELECTED)
-                and not self.appear(LEIF_NOT_SELECTED)
-            ):
+            if not self._has_zero_spend_popup_visible():
                 return True
             if timeout.reached():
                 break
@@ -118,6 +124,15 @@ class CombatExecuteMixin:
                 f"{attempt + 1}/{self.ZERO_SPEND_POPUP_CANCEL_MAX_CLICKS}"
             )
         return False
+
+    def _raise_if_zero_spend_popup_undismissed(self, reason: str, *, context: str = "Combat") -> None:
+        if not self._dismiss_zero_spend_popup(reason):
+            message = (
+                f"{context}: strict zero-spend popup ({reason}) could not be dismissed "
+                "without clicking POPUP_CONFIRM; human takeover required."
+            )
+            logger.critical(message)
+            raise RequestHumanTakeover(message)
 
     def _is_fast_combat_locked(self) -> bool:
         return self.match_template_luma(FAST_COMBAT_LOCKED, similarity=self.COMBAT_CHECK_SIMILARITY)
@@ -244,6 +259,10 @@ class CombatExecuteMixin:
             self.AUTO_COMBAT_UNKNOWN_WARN_SECONDS,
             count=0,
         ).clear()
+        no_hud_ocr_timer = Timer(
+            self.ZERO_SPEND_NO_HUD_OCR_SECONDS,
+            count=self.ZERO_SPEND_NO_HUD_OCR_COUNT,
+        ).clear()
         battle_result_seen = False
 
         while 1:
@@ -261,7 +280,7 @@ class CombatExecuteMixin:
             if strict_zero_spend:
                 popup_reason = self._detect_zero_spend_popup(check_ocr=False)
                 if popup_reason is not None:
-                    self._dismiss_zero_spend_popup(popup_reason)
+                    self._raise_if_zero_spend_popup_undismissed(popup_reason)
                     return False
 
             if self.appear(COMBAT_RESULT_FAILED):
@@ -274,6 +293,8 @@ class CombatExecuteMixin:
 
             if self.appear(COMBAT_RESULT_CLEAR):
                 battle_result_seen = True
+                start_pending.clear()
+                no_hud_ocr_timer.clear()
                 if self.interval_is_reached(
                     COMBAT_RESULT_CLEAR,
                     interval=self.COMBAT_RESULT_INTERVAL_SECONDS,
@@ -291,6 +312,8 @@ class CombatExecuteMixin:
                 interval=self.COMBAT_RESULT_INTERVAL_SECONDS,
             ):
                 battle_result_seen = True
+                start_pending.clear()
+                no_hud_ocr_timer.clear()
                 logger.info("Combat: confirm foreground battle rewards")
                 continue
 
@@ -299,6 +322,8 @@ class CombatExecuteMixin:
                 interval=self.COMBAT_RESULT_INTERVAL_SECONDS,
             ):
                 battle_result_seen = True
+                start_pending.clear()
+                no_hud_ocr_timer.clear()
                 logger.info("Combat: leave foreground battle")
                 continue
 
@@ -350,16 +375,21 @@ class CombatExecuteMixin:
                     start_pending.reset()
                     auto_enter.reset()
                     auto_warning.reset()
+                    no_hud_ocr_timer.clear()
                     continue
 
             if stage == "battle":
                 auto_state = self._detect_auto_combat_state()
                 if auto_state is True:
                     auto_warning.reset()
+                    start_pending.clear()
+                    no_hud_ocr_timer.clear()
                     self.device.stuck_record_clear()
                     continue
                 if auto_state is False:
                     auto_warning.reset()
+                    start_pending.clear()
+                    no_hud_ocr_timer.clear()
                     self.device.stuck_record_clear()
                     if auto_enter.reached() and self.interval_is_reached(
                         AUTO_COMBAT,
@@ -375,7 +405,11 @@ class CombatExecuteMixin:
                     continue
 
                 if self.appear(AUTO_COMBAT_EXIST):
+                    start_pending.clear()
+                    no_hud_ocr_timer.clear()
                     self.device.stuck_record_clear()
+                elif not battle_result_seen and not no_hud_ocr_timer.started():
+                    no_hud_ocr_timer.start()
 
                 if auto_warning.reached():
                     logger.warning(
@@ -387,19 +421,35 @@ class CombatExecuteMixin:
                 if start_pending.reached() and self._is_prepare_page():
                     logger.info("Combat: normal battle start pending timeout, retry")
                     stage = "prepare"
+                    no_hud_ocr_timer.clear()
                     continue
 
             if strict_zero_spend:
                 if self._handle_dungeon_network_error(interval=1):
                     continue
-                should_check_ocr = (
-                    self.appear(TOUCH_TO_CLOSE)
-                    or (stage == "battle" and not self.appear(AUTO_COMBAT_EXIST))
-                    or (stage == "prepare" and not self._is_prepare_page())
+                has_popup_signal = (
+                    self.appear(POPUP_CONFIRM)
+                    or self.appear(POPUP_CANCEL)
+                    or self.appear(TOUCH_TO_CLOSE)
+                    or self.appear(LEIF_SELECTED)
+                    or self.appear(LEIF_NOT_SELECTED)
                 )
+                in_start_pending = (
+                    stage == "battle"
+                    and start_pending.started()
+                    and not start_pending.reached()
+                )
+                stuck_no_hud = (
+                    stage == "battle"
+                    and not battle_result_seen
+                    and not self.appear(AUTO_COMBAT_EXIST)
+                    and no_hud_ocr_timer.started()
+                    and no_hud_ocr_timer.reached()
+                )
+                should_check_ocr = has_popup_signal or in_start_pending or stuck_no_hud
                 popup_reason = self._detect_zero_spend_popup(check_ocr=should_check_ocr)
                 if popup_reason is not None:
-                    self._dismiss_zero_spend_popup(popup_reason)
+                    self._raise_if_zero_spend_popup_undismissed(popup_reason)
                     return False
             elif self._handle_dungeon_additional():
                 continue

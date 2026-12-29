@@ -15,6 +15,7 @@ import yaml
 
 from module.config.config import AzurLaneConfig
 from module.config.config_generated import GeneratedConfig
+from module.exception import RequestHumanTakeover
 from tasks.base.assets.assets_base_popup import (
     AD_BUFF_X_CLOSE,
     POPUP_CANCEL,
@@ -24,8 +25,13 @@ from tasks.base.assets.assets_base_popup import (
 from tasks.base.page import page_combat
 from tasks.base.resource_bar import RESOURCE_KIND_INT, ResourceBarSpec, ResourceBarValue
 from tasks.base.resource_scheduling import ResourceCoordinator
+from tasks.dungeon.assets.assets_dungeon_action import COMBAT_START
 from tasks.dungeon.assets.assets_dungeon_popup import LEIF_NOT_SELECTED, LEIF_SELECTED
 from tasks.dungeon.assets.assets_dungeon_repeat_common import REPEAT_COMBAT_MENU
+from tasks.dungeon.assets.assets_dungeon_state import (
+    AUTO_COMBAT_EXIST,
+    COMBAT_RESULT_CLEAR,
+)
 from tasks.dungeon.dungeon import Combat
 from tasks.dungeon.otherworld_core import (
     check_shadow_commission_overflow,
@@ -775,6 +781,238 @@ class OtherworldCoreBurnTests(unittest.TestCase):
         self.assertTrue(ok)
         task.config.task_call.assert_called_once_with("MissionReward", force_call=False)
         sched_act_mock.assert_called_once_with(task.config)
+
+    def test_r2_p0_1_confirm_only_spend_popup_e2e_raises_takeover_zero_confirm_clicks(self):
+        """R2-P0-1 E2E regression: confirm_only_spend_popup through _run_otherworld_core_burn_if_ready()
+        must NEVER click POPUP_CONFIRM (even via _leave_to_main/_handle_dungeon_additional) and
+        must raise RequestHumanTakeover while restoring user config.
+        """
+        task = _make_stub_combat()
+        _observe_spectral_core(task.config, 25)
+        clicked = []
+
+        def _fake_appear(btn, interval=0):
+            return btn is POPUP_CONFIRM
+
+        def _fake_click(btn):
+            clicked.append(btn)
+
+        task.device.click = MagicMock(side_effect=_fake_click)
+        task.appear = MagicMock(side_effect=_fake_appear)
+        task.appear_then_click = MagicMock(return_value=False)
+        task._is_in_dungeon_context = MagicMock(return_value=True)
+        task.is_in_main = MagicMock(return_value=False)
+        task._dungeon_navigate = MagicMock(return_value=True)
+        task._read_live_otherworld_spectral_core = MagicMock(return_value=25)
+        task._raise_if_package_full = MagicMock()
+        task._is_prepare_page = MagicMock(return_value=False)
+        task._handle_dungeon_network_error = MagicMock(return_value=False)
+        task._ocr_zero_spend_popup_text = MagicMock(
+            return_value="光谱核心不足，是否消耗天空石购买"
+        )
+        task.ui_additional = MagicMock(return_value=False)
+        task.handle_popup_confirm = MagicMock(
+            side_effect=lambda interval=1: (clicked.append(POPUP_CONFIRM), True)[1]
+        )
+
+        with self.assertRaises(RequestHumanTakeover):
+            task._run_otherworld_core_burn_if_ready()
+
+        self.assertEqual(clicked.count(POPUP_CONFIRM), 0)
+        self.assertEqual(clicked, [])
+        task.handle_popup_confirm.assert_not_called()
+        self.assertEqual(task.config.Combat_Domain, "Hunt")
+        self.assertEqual(task.config.Combat_HuntBoss, "Wyvern")
+
+    def test_r2_p0_1_cancel_retry_exhausted_popup_e2e_raises_takeover_zero_confirm_clicks(self):
+        """R2-P0-1 E2E regression: LEIF_SELECTED + POPUP_CANCEL + POPUP_CONFIRM persisting after 3
+        POPUP_CANCEL retries through _run_otherworld_core_burn_if_ready() must raise
+        RequestHumanTakeover and record strictly 0 POPUP_CONFIRM clicks.
+        """
+        task = _make_stub_combat()
+        _observe_spectral_core(task.config, 25)
+        clicked = []
+
+        def _fake_appear(btn, interval=0):
+            return btn in (LEIF_SELECTED, POPUP_CANCEL, POPUP_CONFIRM)
+
+        def _fake_click(btn):
+            clicked.append(btn)
+
+        task.device.click = MagicMock(side_effect=_fake_click)
+        task.appear = MagicMock(side_effect=_fake_appear)
+        task.appear_then_click = MagicMock(return_value=False)
+        task._is_in_dungeon_context = MagicMock(return_value=True)
+        task.is_in_main = MagicMock(return_value=False)
+        task._dungeon_navigate = MagicMock(return_value=True)
+        task._read_live_otherworld_spectral_core = MagicMock(return_value=25)
+        task._raise_if_package_full = MagicMock()
+        task._is_prepare_page = MagicMock(return_value=False)
+        task._handle_dungeon_network_error = MagicMock(return_value=False)
+        task.ui_additional = MagicMock(return_value=False)
+        task.handle_popup_confirm = MagicMock(
+            side_effect=lambda interval=1: (clicked.append(POPUP_CONFIRM), True)[1]
+        )
+
+        with self.assertRaises(RequestHumanTakeover):
+            task._run_otherworld_core_burn_if_ready()
+
+        self.assertEqual(clicked, [POPUP_CANCEL, POPUP_CANCEL, POPUP_CANCEL])
+        self.assertEqual(clicked.count(POPUP_CONFIRM), 0)
+        task.handle_popup_confirm.assert_not_called()
+        self.assertEqual(task.config.Combat_Domain, "Hunt")
+        self.assertEqual(task.config.Combat_HuntBoss, "Wyvern")
+
+    def test_r2_p0_1_leave_to_main_strict_zero_spend_blocks_confirm_and_raises_on_stuck_popup(self):
+        """R2-P0-1 regression: _leave_to_main(strict_zero_spend=True) disables _handle_dungeon_additional,
+        dismisses cancelable popups with POPUP_CANCEL only, and raises RequestHumanTakeover if stuck.
+        """
+        # Subcase A: cancelable popup dismissed then reaches main
+        task = _make_stub_combat()
+        state = {"popup": True, "main": False}
+        clicked = []
+
+        def _fake_appear(btn, interval=0):
+            return state["popup"] and btn in (POPUP_CANCEL, POPUP_CONFIRM)
+
+        def _fake_click(btn):
+            clicked.append(btn)
+            if btn is POPUP_CANCEL:
+                state["popup"] = False
+                state["main"] = True
+
+        task.device.click = MagicMock(side_effect=_fake_click)
+        task.appear = MagicMock(side_effect=_fake_appear)
+        task.is_in_main = MagicMock(side_effect=lambda interval=0: state["main"])
+        task.sync_pending_resources = MagicMock()
+        task._handle_dungeon_network_error = MagicMock(return_value=False)
+        task._handle_dungeon_additional = MagicMock(
+            side_effect=AssertionError("_handle_dungeon_additional must not be called")
+        )
+        task.handle_popup_confirm = MagicMock(
+            side_effect=AssertionError("handle_popup_confirm must not be called")
+        )
+
+        self.assertTrue(task._leave_to_main(skip_first_screenshot=True, strict_zero_spend=True))
+        self.assertEqual(clicked, [POPUP_CANCEL])
+        task._handle_dungeon_additional.assert_not_called()
+        task.handle_popup_confirm.assert_not_called()
+
+        # Subcase B: confirm-only popup on _leave_to_main(strict_zero_spend=True) raises RequestHumanTakeover
+        task2 = _make_stub_combat()
+        task2.appear = MagicMock(side_effect=lambda btn, interval=0: btn is POPUP_CONFIRM)
+        task2.is_in_main = MagicMock(return_value=False)
+        task2._handle_dungeon_network_error = MagicMock(return_value=False)
+        task2._ocr_zero_spend_popup_text = MagicMock(return_value="消耗天空石购买")
+        task2._handle_dungeon_additional = MagicMock(
+            side_effect=AssertionError("_handle_dungeon_additional must not be called")
+        )
+        task2.handle_popup_confirm = MagicMock(
+            side_effect=AssertionError("handle_popup_confirm must not be called")
+        )
+
+        with self.assertRaises(RequestHumanTakeover):
+            task2._leave_to_main(skip_first_screenshot=True, strict_zero_spend=True)
+        task2.device.click.assert_not_called()
+
+    def test_r2_p2_1_daily_budget_active_still_schedules_rewards_after_otherworld_burn(self):
+        """R2-P2-1 regression: when DailyBudget.active is True and Otherworld burn already completed
+        runs, entering _run_daily_combat_batch (even if deferred) must still schedule rewards.
+        """
+        task = _make_stub_combat()
+        task.config.task_call = MagicMock()
+        task.config.task_delay = MagicMock()
+
+        budget = SimpleNamespace(active=True)
+        task._rune_balance_enabled = MagicMock(return_value=False)
+        task._new_daily_combat_budget = MagicMock(return_value=budget)
+        task._prepare_background_repeat_check_context = MagicMock()
+        task._adopt_existing_background_repeat_combat = MagicMock()
+        task._combat_runtime_active = MagicMock(return_value=False)
+        task._urgent_tasks_enabled = MagicMock(return_value=False)
+        task._run_otherworld_core_burn_if_ready = MagicMock(return_value=2)
+        task._prepare_rune_balance_target = MagicMock()
+        task._is_in_dungeon_context = MagicMock(return_value=True)
+        task._combat_fast_enabled = MagicMock(return_value=False)
+        task._combat_should_use_fast = MagicMock(return_value=False)
+        task._combat_fast_count = MagicMock(return_value=0)
+        task._uses_server_repeat_combat = MagicMock(return_value=True)
+        task._combat_burnout_enabled = MagicMock(return_value=False)
+        task._repeat_leif_step = MagicMock(return_value=1)
+        task._repeat_combat_leif_count = MagicMock(return_value=1)
+        task._repeat_prioritize_stamina = MagicMock(return_value=True)
+        task._repeat_gear_mode = MagicMock(return_value="Extract")
+        task._combat_supports_fast_combat = MagicMock(return_value=True)
+        task._dungeon_navigate = MagicMock(return_value=True)
+        task._update_prepare_resource_snapshot = MagicMock(
+            return_value={
+                "stamina": SimpleNamespace(value=10),
+                "leif": SimpleNamespace(value=0),
+            }
+        )
+        task._combat_available_stamina = MagicMock(return_value=10)
+        task._run_daily_combat_batch = MagicMock(return_value=True)
+
+        with (
+            patch("tasks.dungeon.dungeon.server.is_oversea_server", return_value=False),
+            patch("tasks.dungeon.dungeon.should_schedule_mission_reward", return_value=True),
+            patch("tasks.dungeon.dungeon.schedule_activity_after_battle") as sched_act_mock,
+        ):
+            ok = task.run()
+
+        self.assertTrue(ok)
+        task._run_daily_combat_batch.assert_called_once()
+        task.config.task_call.assert_called_once_with("MissionReward", force_call=False)
+        sched_act_mock.assert_called_once_with(task.config)
+
+    def test_r2_p2_2_brief_no_hud_ultimate_animation_does_not_trigger_wide_ocr_false_abort(self):
+        """R2-P2-2 regression: after HUD is seen in battle, brief no-HUD frames (ultimate cut-in
+        or settlement transition) must NOT run wide OCR and falsely abort on incidental keywords.
+        """
+        task = _make_stub_combat()
+        # Frame sequence:
+        # 0: prepare page + COMBAT_START -> clicks start, enters battle
+        # 1: battle HUD visible (AUTO_COMBAT_EXIST) -> clears start_pending & no_hud timer
+        # 2: ultimate cut-in (no HUD at all) -> MUST NOT call _ocr_zero_spend_popup_text
+        # 3: COMBAT_RESULT_CLEAR -> marks battle_result_seen
+        # 4: completion_check() -> returns True
+        frame = {"idx": 0}
+
+        def _fake_screenshot():
+            frame["idx"] += 1
+            return task.device.image
+
+        def _fake_is_prepare():
+            return frame["idx"] in (0, 4)
+
+        def _fake_appear(btn, interval=0):
+            idx = frame["idx"]
+            if idx == 0 and btn is COMBAT_START:
+                return True
+            if idx == 1 and btn is AUTO_COMBAT_EXIST:
+                return True
+            return bool(idx == 3 and btn is COMBAT_RESULT_CLEAR)
+
+        task.device.screenshot = MagicMock(side_effect=_fake_screenshot)
+        task.appear = MagicMock(side_effect=_fake_appear)
+        task.appear_then_click = MagicMock(return_value=False)
+        task._raise_if_package_full = MagicMock()
+        task._is_prepare_page = MagicMock(side_effect=_fake_is_prepare)
+        task._ensure_fast_combat_state = MagicMock(return_value=True)
+        task._combat_stamina_cost_status = MagicMock(return_value=(0, "non_stamina"))
+        task._combat_stamina_click_allowed = MagicMock(return_value=True)
+        task._record_combat_stamina_spend = MagicMock()
+        task._detect_auto_combat_state = MagicMock(return_value=None)
+        task._handle_dungeon_network_error = MagicMock(return_value=False)
+        task._ocr_zero_spend_popup_text = MagicMock(return_value="技能消耗灵魂")
+
+        ok = task._run_normal_combat(
+            completion_check=lambda: frame["idx"] >= 4,
+            skip_first_screenshot=True,
+            strict_zero_spend=True,
+        )
+        self.assertTrue(ok)
+        task._ocr_zero_spend_popup_text.assert_not_called()
 
     def test_schema_defaults_and_i18n_consistency(self):
         # GeneratedConfig defaults

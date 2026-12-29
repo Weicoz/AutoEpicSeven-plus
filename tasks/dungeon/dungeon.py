@@ -391,7 +391,10 @@ class Combat(
 
             popup_reason = self._detect_zero_spend_popup(check_ocr=False)
             if popup_reason is not None:
-                self._dismiss_zero_spend_popup(popup_reason)
+                self._raise_if_zero_spend_popup_undismissed(
+                    popup_reason,
+                    context="Combat OtherworldCore",
+                )
                 return None
 
             if close_pending:
@@ -505,7 +508,10 @@ class Combat(
                 logger.warning(
                     "Combat OtherworldCore: failed to navigate to Dimensional Ogre"
                 )
-                self._leave_to_main(skip_first_screenshot=True)
+                self._leave_to_main(
+                    skip_first_screenshot=True,
+                    strict_zero_spend=True,
+                )
                 return 0
 
             live_core = self._read_live_otherworld_spectral_core(
@@ -523,7 +529,10 @@ class Combat(
                     f"Combat OtherworldCore: live prepare-page balance check skipped burn "
                     f"(reason={live_plan['reason']}, spectral_core={live_plan['spectral_core']})"
                 )
-                self._leave_to_main(skip_first_screenshot=True)
+                self._leave_to_main(
+                    skip_first_screenshot=True,
+                    strict_zero_spend=True,
+                )
                 return 0
 
             remaining_runs = live_plan["planned_runs"]
@@ -566,7 +575,10 @@ class Combat(
                 completed += 1
                 remaining_runs -= 1
                 ResourceCoordinator(self.config).invalidate("spectral_core")
-            self._leave_to_main(skip_first_screenshot=True)
+            self._leave_to_main(
+                skip_first_screenshot=True,
+                strict_zero_spend=True,
+            )
         logger.info(
             f"Combat OtherworldCore: finished {completed}/{planned_total} zero-leif Ogre runs"
         )
@@ -939,6 +951,8 @@ class Combat(
 
         if success and server_repeat_available:
             if self._daily_combat_budget.active:
+                if completed_sessions > 0:
+                    self._schedule_rewards_if_needed(completed_sessions)
                 leif = prepare_resources.get("leif")
                 return self._run_daily_combat_batch(
                     self._daily_combat_budget, current_stamina or 0,

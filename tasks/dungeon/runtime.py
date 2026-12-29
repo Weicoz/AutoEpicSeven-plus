@@ -1,7 +1,7 @@
 from module.base.timer import Timer
+from module.exception import RequestHumanTakeover
 from module.logger import logger
 from tasks.base.assets.assets_base_page import BACK
-
 
 BACKGROUND_REPEAT_COMBAT_RUNTIME_PATHS = (
     "Combat.CombatRuntime.Session.active",
@@ -91,7 +91,11 @@ class CombatRuntimeMixin:
         return True
 
 
-    def _leave_to_main(self, skip_first_screenshot=True) -> bool:
+    def _leave_to_main(
+        self,
+        skip_first_screenshot=True,
+        strict_zero_spend: bool = False,
+    ) -> bool:
         """
         Recover back to main from dungeon-local pages.
 
@@ -101,16 +105,10 @@ class CombatRuntimeMixin:
         routing nodes. A generic ui_goto(page_main) is fine on clean success
         paths, but failure cleanup still needs a dungeon-aware unwind helper.
 
-        Why unwind one layer at a time:
-        - dungeon entry is not fixed; different combat branches may leave us on
-          different local pages, but they still converge back into the same
-          closed BACK chain toward prepare / stage / main
-        - some transitions are "swallowed" locally, for example side-story
-          supporter -> choose team -> prepare. Once prepare is open, BACK no
-          longer returns to supporter directly, so local unwind is more
-          reliable than trying to globally route from an inferred old page
-        - in short: not every dungeon-local page is suitable for global route
-          planning, but the BACK-based unwind path is closed and deterministic
+        When ``strict_zero_spend=True``, ``_handle_dungeon_additional()`` and
+        ``handle_popup_confirm()`` are disabled. Only network recovery and
+        ``POPUP_CANCEL``-only dismissal are permitted; an undismissible spend
+        popup raises ``RequestHumanTakeover`` immediately.
 
         Pages:
             in: dungeon-local pages (combat or side story)
@@ -133,7 +131,23 @@ class CombatRuntimeMixin:
                 self.sync_pending_resources()
                 return True
 
-            if self._handle_dungeon_additional():
+            if strict_zero_spend:
+                if self._handle_dungeon_network_error(interval=1):
+                    timeout.reset()
+                    continue
+                popup_reason = self._detect_zero_spend_popup(check_ocr=False)
+                if popup_reason is not None:
+                    if not self._dismiss_zero_spend_popup(popup_reason):
+                        message = (
+                            f"Dungeon: strict zero-spend popup ({popup_reason}) "
+                            "remained visible while returning to main; "
+                            "human takeover required."
+                        )
+                        logger.critical(message)
+                        raise RequestHumanTakeover(message)
+                    timeout.reset()
+                    continue
+            elif self._handle_dungeon_additional():
                 timeout.reset()
                 continue
 
