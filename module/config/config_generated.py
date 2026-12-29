@@ -220,6 +220,7 @@ class GeneratedConfig:
     LimitedActivity_GetRoyalMaidReward = True
     LimitedActivity_GetNilWinterReward = True
     LimitedActivity_GetEpicPassFreeReward = False
+    LimitedActivity_GetWebEventEnergy = False
 
     # Group `SpecialActivity`
     SpecialActivity_GetAlenciaDailyReward = True

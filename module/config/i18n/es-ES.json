@@ -1219,6 +1219,10 @@
     "GetEpicPassFreeReward": {
       "name": "Reclamar recompensas gratuitas del Pase Épico",
       "help": "Desactivado por defecto. Solo chino simplificado Global: reclama EXP de misión y recompensas gratuitas, bloqueando cualquier compra o mejora."
+    },
+    "GetWebEventEnergy": {
+      "name": "Reclamar energía de eventos web",
+      "help": "Desactivado por defecto. Detecta eventos web bajo Eventos Especiales y solo pulsa botones gratuitos permitidos, omitiendo tras completarse hoy. Bloquea estrictamente compras, recargas, tiendas, enlaces externos y confirmaciones de gasto."
     }
   },
   "SpecialActivity": {

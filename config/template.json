@@ -333,7 +333,8 @@
       "GetCarrotReward": true,
       "GetRoyalMaidReward": true,
       "GetNilWinterReward": true,
-      "GetEpicPassFreeReward": false
+      "GetEpicPassFreeReward": false,
+      "GetWebEventEnergy": false
     }
   },
   "SpecialActivity": {

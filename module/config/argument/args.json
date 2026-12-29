@@ -1542,6 +1542,10 @@
       "GetEpicPassFreeReward": {
         "type": "checkbox",
         "value": false
+      },
+      "GetWebEventEnergy": {
+        "type": "checkbox",
+        "value": false
       }
     }
   },

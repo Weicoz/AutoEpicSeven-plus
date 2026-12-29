@@ -43,7 +43,11 @@ class SpecialActivityEntry:
             self.SCHEDULER_TASK == "LimitedActivity"
             and bool(getattr(self.config, "LimitedActivity_GetEpicPassFreeReward", False))
         )
-        if not activities and not epic_pass_enabled:
+        web_event_enabled = (
+            self.SCHEDULER_TASK == "LimitedActivity"
+            and getattr(self.config, "LimitedActivity_GetWebEventEnergy", False) is True
+        )
+        if not activities and not epic_pass_enabled and not web_event_enabled:
             logger.info(f"{self.SCHEDULER_TASK}: no supported active event, skip task")
             delay_next_activity_check(self.config, task=self.SCHEDULER_TASK)
             return True
@@ -111,6 +115,35 @@ class SpecialActivityEntry:
                 return False
             # The historical summer flow returns to main itself.
             last_activity = None
+
+        if web_event_enabled:
+            from tasks.activity.web_event import (
+                WebEventEnergy,
+                is_web_event_checked_today,
+            )
+
+            if is_web_event_checked_today(self.config):
+                logger.info(f"{self.SCHEDULER_TASK}: web event energy already checked today, skip")
+            else:
+                reused_activity_page = (
+                    isinstance(last_activity, CommonActivityBatch)
+                    and bool(last_activity.entered_activity_page)
+                )
+                if last_activity is not None and not reused_activity_page:
+                    logger.info(f"{self.SCHEDULER_TASK}: activity batch finished, return to main")
+                    last_activity.ui_goto(page_main, skip_first_screenshot=True)
+                    last_activity = None
+
+                web_event = WebEventEnergy(
+                    config=self.config, device=self.device, task=self.task
+                )
+                self.device = web_event.device
+                ok = web_event.run_claim(already_on_activity_page=reused_activity_page)
+                # WebEventEnergy returns to page_main via strict zero-spend BACK loop
+                # without calling handle_popup_confirm().
+                last_activity = None
+                if not ok:
+                    return False
 
         if last_activity is not None:
             logger.info(f"{self.SCHEDULER_TASK}: activity batch finished, return to main")

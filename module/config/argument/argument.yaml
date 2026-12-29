@@ -440,6 +440,7 @@ LimitedActivity:
   GetRoyalMaidReward: true
   GetNilWinterReward: true
   GetEpicPassFreeReward: false
+  GetWebEventEnergy: false
 
 SpecialActivity:
   GetAlenciaDailyReward: true
