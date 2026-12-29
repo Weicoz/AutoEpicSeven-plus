@@ -11,10 +11,12 @@ if __name__ == "__main__":
     raise SystemExit(0)
 
 import module.config.server as server
+from module.base.timer import Timer
 from module.config.config import TaskDeferred
 from module.exception import RequestHumanTakeover
 from module.logger import logger
 from tasks.activity.scheduling import schedule_activity_after_battle
+from tasks.base.assets.assets_base_popup import AD_BUFF_X_CLOSE
 from tasks.base.page import (
     page_combat,
     page_episode,
@@ -23,6 +25,7 @@ from tasks.base.page import (
 from tasks.base.resource_bar import RESOURCE_BAR_LAYOUT_COMBAT
 from tasks.base.resource_scheduling import ResourceCoordinator
 from tasks.base.ui import UI
+from tasks.dungeon.assets.assets_dungeon_repeat_common import REPEAT_COMBAT_MENU
 from tasks.dungeon.burnout import CombatBurnoutMixin
 from tasks.dungeon.daily import DailyCombatMixin
 from tasks.dungeon.episode import EpisodeNavigateMixin
@@ -33,6 +36,8 @@ from tasks.dungeon.otherworld_core import (
     check_shadow_commission_overflow,
     plan_otherworld_core_burn,
     read_observed_spectral_core,
+    record_spectral_core_probe,
+    should_probe_spectral_core,
     temporary_otherworld_core_burn_config,
 )
 from tasks.dungeon.plan import COMBAT_PLANS, HUNT_PLAN
@@ -357,55 +362,230 @@ class Combat(
         self.ui_goto_main(recover=recover)
         self.device.screenshot()
 
+    def _read_live_otherworld_spectral_core(
+        self, skip_first_screenshot: bool = True
+    ) -> int | None:
+        """Read live spectral_core balance on Dimensional Ogre prepare page without any spend."""
+        timeout = Timer(self.COMBAT_PREPARE_TIMEOUT_SECONDS, count=60).start()
+        ocr_timeout = Timer(5, count=5).clear()
+        live_value: int | None = None
+        close_pending = False
+
+        while 1:
+            if skip_first_screenshot:
+                skip_first_screenshot = False
+            else:
+                self.device.screenshot()
+
+            if timeout.reached():
+                logger.warning(
+                    "Combat OtherworldCore: live spectral_core snapshot timeout"
+                )
+                if self._is_repeat_menu_open() and self.appear(AD_BUFF_X_CLOSE):
+                    self.device.click(AD_BUFF_X_CLOSE)
+                return None
+
+            if self._handle_dungeon_network_error(interval=1):
+                timeout.reset()
+                continue
+
+            popup_reason = self._detect_zero_spend_popup(check_ocr=False)
+            if popup_reason is not None:
+                self._dismiss_zero_spend_popup(popup_reason)
+                return None
+
+            if close_pending:
+                if self._is_prepare_page() and not self._is_repeat_menu_open():
+                    return live_value
+                if self.appear_then_click(AD_BUFF_X_CLOSE, interval=1):
+                    logger.info(
+                        "Combat OtherworldCore: close repeat menu after live spectral_core read"
+                    )
+                continue
+
+            if self._is_repeat_menu_open():
+                if not ocr_timeout.started():
+                    ocr_timeout.start()
+                parsed = self._ocr_server_repeat_resources()
+                if parsed is not None and "spectral_core" in parsed:
+                    core_entry = parsed["spectral_core"]
+                    raw_val = getattr(core_entry, "value", None)
+                    if (
+                        isinstance(raw_val, int)
+                        and not isinstance(raw_val, bool)
+                        and raw_val >= 0
+                    ):
+                        self.write_resource_bar_status(parsed, source="server_repeat")
+                        live_value = raw_val
+                        close_pending = True
+                        if self.appear_then_click(AD_BUFF_X_CLOSE, interval=1):
+                            logger.info(
+                                "Combat OtherworldCore: close repeat menu after live spectral_core read"
+                            )
+                        continue
+                if ocr_timeout.reached():
+                    logger.warning(
+                        "Combat OtherworldCore: live spectral_core OCR failed on repeat menu; closing fail-closed"
+                    )
+                    live_value = None
+                    close_pending = True
+                    if self.appear_then_click(AD_BUFF_X_CLOSE, interval=1):
+                        logger.info(
+                            "Combat OtherworldCore: close repeat menu after OCR timeout"
+                        )
+                continue
+
+            if self._is_prepare_page():
+                if self._is_repeat_combat_unavailable():
+                    logger.warning(
+                        "Combat OtherworldCore: repeat resource panel unavailable; "
+                        "cannot verify live spectral_core fail-closed"
+                    )
+                    return None
+                if self.appear_then_click(REPEAT_COMBAT_MENU, interval=1):
+                    logger.info(
+                        "Combat OtherworldCore: open repeat menu for read-only spectral_core snapshot"
+                    )
+                    ocr_timeout.clear()
+                    timeout.reset()
+                    continue
+
     def _run_otherworld_core_burn_if_ready(self) -> int:
         """Run bounded zero-leif/zero-skystone Dimensional Ogre runs if spectral core threshold is met."""
         if self._combat_is_farm_task():
             return 0
-        enabled = bool(getattr(self.config, "Combat_OtherworldCoreBurnEnable", False))
-        if not enabled:
+        enabled = getattr(self.config, "Combat_OtherworldCoreBurnEnable", False)
+        if enabled is not True:
             return 0
-        spectral_core = read_observed_spectral_core(self.config)
-        plan = plan_otherworld_core_burn(
-            enabled=enabled,
-            spectral_core=spectral_core,
-            threshold=getattr(self.config, "Combat_OtherworldCoreBurnThreshold", 20),
-            max_runs=getattr(self.config, "Combat_OtherworldCoreBurnMaxRuns", 10),
-            min_reserve=getattr(self.config, "Combat_OtherworldCoreBurnMinReserve", 0),
-        )
-        if not plan["should_burn"]:
-            logger.info(
-                f"Combat OtherworldCore: skip burn (reason={plan['reason']}, "
-                f"spectral_core={plan['spectral_core']})"
-            )
-            return 0
+        threshold = getattr(self.config, "Combat_OtherworldCoreBurnThreshold", 20)
+        max_runs = getattr(self.config, "Combat_OtherworldCoreBurnMaxRuns", 10)
+        min_reserve = getattr(self.config, "Combat_OtherworldCoreBurnMinReserve", 0)
 
-        planned_runs = plan["planned_runs"]
-        logger.info(
-            f"Combat OtherworldCore: starting bounded zero-leif Ogre burn "
-            f"(spectral_core={plan['spectral_core']}, planned_runs={planned_runs})"
-        )
+        spectral_core = read_observed_spectral_core(self.config)
+        initial_planned_runs = 0
+        if spectral_core is not None:
+            initial_plan = plan_otherworld_core_burn(
+                enabled=enabled,
+                spectral_core=spectral_core,
+                threshold=threshold,
+                max_runs=max_runs,
+                min_reserve=min_reserve,
+            )
+            if not initial_plan["should_burn"]:
+                logger.info(
+                    f"Combat OtherworldCore: skip burn (reason={initial_plan['reason']}, "
+                    f"spectral_core={initial_plan['spectral_core']})"
+                )
+                return 0
+            initial_planned_runs = initial_plan["planned_runs"]
+        else:
+            if not should_probe_spectral_core(self.config):
+                logger.info(
+                    "Combat OtherworldCore: skip burn (reason=no_fresh_observation_cooldown)"
+                )
+                return 0
+            record_spectral_core_probe(self.config)
+            logger.info(
+                "Combat OtherworldCore: no fresh spectral_core observation; "
+                "entering Dimensional Ogre prepare page for read-only probe"
+            )
+
         completed = 0
-        with temporary_otherworld_core_burn_config(self.config, planned_runs=planned_runs):
+        planned_total = initial_planned_runs
+        with temporary_otherworld_core_burn_config(
+            self.config, planned_runs=initial_planned_runs
+        ):
+            if not self._is_in_dungeon_context() and not self.is_in_main(interval=0):
+                logger.info(
+                    "Combat OtherworldCore: route to combat hub before Dimensional Ogre navigation"
+                )
+                self.ui_goto(page_combat, skip_first_screenshot=True)
+
             if not self._dungeon_navigate(skip_first_screenshot=True):
-                logger.warning("Combat OtherworldCore: failed to navigate to Dimensional Ogre")
+                logger.warning(
+                    "Combat OtherworldCore: failed to navigate to Dimensional Ogre"
+                )
                 self._leave_to_main(skip_first_screenshot=True)
                 return 0
-            for run_idx in range(planned_runs):
+
+            live_core = self._read_live_otherworld_spectral_core(
+                skip_first_screenshot=True
+            )
+            live_plan = plan_otherworld_core_burn(
+                enabled=enabled,
+                spectral_core=live_core,
+                threshold=threshold,
+                max_runs=max_runs,
+                min_reserve=min_reserve,
+            )
+            if not live_plan["should_burn"]:
+                logger.info(
+                    f"Combat OtherworldCore: live prepare-page balance check skipped burn "
+                    f"(reason={live_plan['reason']}, spectral_core={live_plan['spectral_core']})"
+                )
+                self._leave_to_main(skip_first_screenshot=True)
+                return 0
+
+            remaining_runs = live_plan["planned_runs"]
+            planned_total = remaining_runs
+            logger.info(
+                f"Combat OtherworldCore: starting bounded zero-leif Ogre burn "
+                f"(live_spectral_core={live_plan['spectral_core']}, planned_runs={planned_total})"
+            )
+
+            while remaining_runs > 0:
+                if completed > 0:
+                    live_core = self._read_live_otherworld_spectral_core(
+                        skip_first_screenshot=True
+                    )
+                    step_plan = plan_otherworld_core_burn(
+                        enabled=enabled,
+                        spectral_core=live_core,
+                        threshold=1,
+                        max_runs=remaining_runs,
+                        min_reserve=min_reserve,
+                    )
+                    if not step_plan["should_burn"]:
+                        logger.warning(
+                            f"Combat OtherworldCore: live balance check stopped burn "
+                            f"before run {completed + 1} (reason={step_plan['reason']}, "
+                            f"spectral_core={step_plan['spectral_core']})"
+                        )
+                        break
+                    remaining_runs = step_plan["planned_runs"]
+
                 if not self._run_normal_combat(
                     completion_check=self._is_prepare_page,
                     skip_first_screenshot=True,
+                    strict_zero_spend=True,
                 ):
                     logger.warning(
-                        f"Combat OtherworldCore: stopped at run {run_idx + 1}/{planned_runs}"
+                        f"Combat OtherworldCore: stopped at run {completed + 1}/{planned_total}"
                     )
                     break
                 completed += 1
+                remaining_runs -= 1
                 ResourceCoordinator(self.config).invalidate("spectral_core")
             self._leave_to_main(skip_first_screenshot=True)
         logger.info(
-            f"Combat OtherworldCore: finished {completed}/{planned_runs} zero-leif Ogre runs"
+            f"Combat OtherworldCore: finished {completed}/{planned_total} zero-leif Ogre runs"
         )
         return completed
+
+    def _schedule_rewards_if_needed(
+        self, completed_sessions: int, *, runtime_active: bool = False
+    ) -> None:
+        should_schedule_reward = (
+            self._combat_should_call_mission_reward()
+            and self._should_schedule_mission_reward(
+                completed_sessions,
+                runtime_active=runtime_active,
+            )
+        )
+        if should_schedule_reward:
+            if should_schedule_mission_reward(self.config):
+                self.config.task_call("MissionReward", force_call=False)
+            schedule_activity_after_battle(self.config)
 
     def _dungeon_navigate(self, skip_first_screenshot=True) -> bool:
         domain = self._dungeon_domain()
@@ -597,17 +777,10 @@ class Combat(
 
         if normal_session_settled:
             self._rune_balance_after_settled(settled_session)
-            should_schedule_reward = (
-                self._combat_should_call_mission_reward()
-                and self._should_schedule_mission_reward(
-                    completed_sessions,
-                    runtime_active=self._combat_runtime_active(),
-                )
+            self._schedule_rewards_if_needed(
+                completed_sessions,
+                runtime_active=self._combat_runtime_active(),
             )
-            if should_schedule_reward:
-                if should_schedule_mission_reward(self.config):
-                    self.config.task_call("MissionReward", force_call=False)
-                schedule_activity_after_battle(self.config)
             self._combat_delay_after_settled()
             return True
 
@@ -739,8 +912,10 @@ class Combat(
                         self._combat_runtime_clear()
                         self._combat_stamina_deferred = True
                         if self._leave_to_main(skip_first_screenshot=True):
+                            self._schedule_rewards_if_needed(completed_sessions)
                             self._combat_delay_after_settled()
                             return True
+                        self._schedule_rewards_if_needed(completed_sessions)
                         self.config.task_delay(success=False)
                         return False
                     else:
@@ -926,6 +1101,7 @@ class Combat(
             self._combat_stamina_deferred = False
             self._combat_runtime_clear()
             self._leave_to_main(skip_first_screenshot=True)
+            self._schedule_rewards_if_needed(completed_sessions)
             if self._combat_burnout_schedule():
                 return True
             if self._combat_delay_for_stamina_reserve():
@@ -934,17 +1110,10 @@ class Combat(
             return True
 
         if success:
-            should_schedule_reward = (
-                self._combat_should_call_mission_reward()
-                and self._should_schedule_mission_reward(
-                    completed_sessions,
-                    runtime_active=repeat_combat_started,
-                )
+            self._schedule_rewards_if_needed(
+                completed_sessions,
+                runtime_active=repeat_combat_started,
             )
-            if should_schedule_reward:
-                if should_schedule_mission_reward(self.config):
-                    self.config.task_call("MissionReward", force_call=False)
-                schedule_activity_after_battle(self.config)
             if repeat_combat_started:
                 self._combat_runtime_set(self._combat_runtime_build())
                 self._delay_running_repeat_combat()
@@ -957,17 +1126,10 @@ class Combat(
 
         self._combat_runtime_clear()
         self._leave_to_main(skip_first_screenshot=True)
-        should_schedule_reward = (
-            self._combat_should_call_mission_reward()
-            and self._should_schedule_mission_reward(
-                completed_sessions,
-                runtime_active=self._combat_runtime_active(),
-            )
+        self._schedule_rewards_if_needed(
+            completed_sessions,
+            runtime_active=self._combat_runtime_active(),
         )
-        if should_schedule_reward:
-            if should_schedule_mission_reward(self.config):
-                self.config.task_call("MissionReward", force_call=False)
-            schedule_activity_after_battle(self.config)
         self.config.task_delay(success=False)
         if getattr(self, "_repeat_combat_start_rejected", False):
             self._repeat_combat_start_rejected = False

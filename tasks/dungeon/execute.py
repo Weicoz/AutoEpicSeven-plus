@@ -1,6 +1,13 @@
+from module.base.button import ClickButton
 from module.base.timer import Timer
 from module.exception import RequestHumanTakeover
 from module.logger import logger
+from module.ocr.ocr import OcrWhiteLetterOnComplexBackground
+from tasks.base.assets.assets_base_popup import (
+    POPUP_CANCEL,
+    POPUP_CONFIRM,
+    TOUCH_TO_CLOSE,
+)
 from tasks.base.resource_scheduling import ResourceCoordinator
 from tasks.dungeon.assets.assets_dungeon_action import (
     AUTO_COMBAT,
@@ -16,6 +23,10 @@ from tasks.dungeon.assets.assets_dungeon_fast_combat import (
     FAST_COMBAT_RESULT_CLOSE,
     FAST_COMBAT_WINDOW,
 )
+from tasks.dungeon.assets.assets_dungeon_popup import (
+    LEIF_NOT_SELECTED,
+    LEIF_SELECTED,
+)
 from tasks.dungeon.assets.assets_dungeon_state import (
     AUTO_COMBAT_EXIST,
     AUTO_COMBAT_SKILL_CLOSED,
@@ -24,6 +35,7 @@ from tasks.dungeon.assets.assets_dungeon_state import (
     COMBAT_RESULT_FAILED,
     ENEMY_NUM_EXIST,
 )
+from tasks.dungeon.otherworld_core import contains_zero_spend_forbidden_keyword
 
 
 def detect_auto_combat_state(appear):
@@ -41,6 +53,71 @@ class CombatExecuteMixin:
     AUTO_COMBAT_CLICK_INTERVAL_SECONDS = 2
     AUTO_COMBAT_UNKNOWN_WARN_SECONDS = 15
     FAST_COMBAT_WAIT_TIMEOUT_SECONDS = 90
+    ZERO_SPEND_POPUP_TEXT_AREA = (260, 110, 1020, 620)
+    ZERO_SPEND_POPUP_CANCEL_TIMEOUT_SECONDS = 6
+    ZERO_SPEND_POPUP_CANCEL_MAX_CLICKS = 3
+
+    def _ocr_zero_spend_popup_text(self) -> str:
+        image = getattr(self.device, "image", None)
+        if image is None:
+            return ""
+        ocr = OcrWhiteLetterOnComplexBackground(
+            ClickButton(self.ZERO_SPEND_POPUP_TEXT_AREA, name="CombatZeroSpendPopup"),
+            lang=self._ocr_lang(),
+        )
+        if hasattr(ocr, "detect_and_ocr"):
+            results = ocr.detect_and_ocr(image)
+            return " ".join(
+                str(getattr(row, "ocr_text", "") or "").strip()
+                for row in results
+                if str(getattr(row, "ocr_text", "") or "").strip()
+            )
+        return str(ocr.ocr_single_line(image) or "").strip()
+
+    def _detect_zero_spend_popup(self, *, check_ocr: bool = False) -> str | None:
+        """Detect any resource-refill / cancelable / confirmable spend dialog fail-closed."""
+        if self.appear(LEIF_SELECTED):
+            return "leif_selected"
+        if self.appear(LEIF_NOT_SELECTED):
+            return "leif_not_selected"
+        if self.appear(POPUP_CANCEL):
+            return "popup_cancel"
+        if self.appear(POPUP_CONFIRM):
+            text = self._ocr_zero_spend_popup_text()
+            if contains_zero_spend_forbidden_keyword(text):
+                return f"popup_confirm_spend:{text}"
+            return "popup_confirm_blocked"
+        if check_ocr:
+            text = self._ocr_zero_spend_popup_text()
+            if contains_zero_spend_forbidden_keyword(text):
+                return f"spend_keyword:{text}"
+        return None
+
+    def _dismiss_zero_spend_popup(self, reason: str) -> bool:
+        """Cancel a spend/refill popup via POPUP_CANCEL only; never click POPUP_CONFIRM."""
+        logger.warning(
+            f"Combat: strict zero-spend guard blocked popup ({reason}); "
+            "clicking POPUP_CANCEL if visible and aborting"
+        )
+        timeout = Timer(self.ZERO_SPEND_POPUP_CANCEL_TIMEOUT_SECONDS, count=0).start()
+        for attempt in range(self.ZERO_SPEND_POPUP_CANCEL_MAX_CLICKS):
+            if not self.appear(POPUP_CANCEL):
+                return not (self.appear(LEIF_SELECTED) or self.appear(LEIF_NOT_SELECTED))
+            self.device.click(POPUP_CANCEL)
+            self.device.screenshot()
+            if (
+                not self.appear(POPUP_CANCEL)
+                and not self.appear(LEIF_SELECTED)
+                and not self.appear(LEIF_NOT_SELECTED)
+            ):
+                return True
+            if timeout.reached():
+                break
+            logger.warning(
+                "Combat: zero-spend popup still visible after cancel attempt "
+                f"{attempt + 1}/{self.ZERO_SPEND_POPUP_CANCEL_MAX_CLICKS}"
+            )
+        return False
 
     def _is_fast_combat_locked(self) -> bool:
         return self.match_template_luma(FAST_COMBAT_LOCKED, similarity=self.COMBAT_CHECK_SIMILARITY)
@@ -138,12 +215,16 @@ class CombatExecuteMixin:
         self,
         completion_check,
         skip_first_screenshot=True,
+        strict_zero_spend: bool = False,
     ) -> bool:
         """Run one foreground combat and return on a caller-owned page.
 
         Args:
             completion_check: Side-effect-free predicate for the page reached
                 after leaving the battle result.
+            strict_zero_spend: When True, never calls ``handle_popup_confirm``
+                or ``_handle_dungeon_additional``; any refill/cancel/spend popup
+                is dismissed via ``POPUP_CANCEL`` only and aborts fail-closed.
 
         Pages:
             in: combat prepare
@@ -176,6 +257,12 @@ class CombatExecuteMixin:
                 return True
 
             self._raise_if_package_full()
+
+            if strict_zero_spend:
+                popup_reason = self._detect_zero_spend_popup(check_ocr=False)
+                if popup_reason is not None:
+                    self._dismiss_zero_spend_popup(popup_reason)
+                    return False
 
             if self.appear(COMBAT_RESULT_FAILED):
                 message = (
@@ -250,7 +337,12 @@ class CombatExecuteMixin:
                     # action. Persist invalidation before dispatch so a dropped
                     # acknowledgement or a crash cannot revive the pre-battle
                     # balance. Merely opening this loop must keep it valid.
-                    ResourceCoordinator(self.config).invalidate("stamina", "leif")
+                    invalidate_keys = (
+                        ("stamina", "leif", "spectral_core")
+                        if strict_zero_spend
+                        else ("stamina", "leif")
+                    )
+                    ResourceCoordinator(self.config).invalidate(*invalidate_keys)
                     self.device.click(COMBAT_START)
                     logger.info("Combat: start normal foreground battle")
                     self._record_combat_stamina_spend(stamina_cost or 0)
@@ -297,7 +389,19 @@ class CombatExecuteMixin:
                     stage = "prepare"
                     continue
 
-            if self._handle_dungeon_additional():
+            if strict_zero_spend:
+                if self._handle_dungeon_network_error(interval=1):
+                    continue
+                should_check_ocr = (
+                    self.appear(TOUCH_TO_CLOSE)
+                    or (stage == "battle" and not self.appear(AUTO_COMBAT_EXIST))
+                    or (stage == "prepare" and not self._is_prepare_page())
+                )
+                popup_reason = self._detect_zero_spend_popup(check_ocr=should_check_ocr)
+                if popup_reason is not None:
+                    self._dismiss_zero_spend_popup(popup_reason)
+                    return False
+            elif self._handle_dungeon_additional():
                 continue
 
     def _run_fast_combat(self, skip_first_screenshot=True) -> bool:

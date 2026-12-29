@@ -3,15 +3,119 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from datetime import datetime
 from typing import Any
 
+from module.config import server
 from module.logger import logger
-from tasks.base.resource_scheduling import ResourceCoordinator
+from tasks.base.resource_scheduling import ResourceCoordinator, local_now
 
 DEFAULT_SHADOW_COMMISSION_TOTAL = 30
 DEFAULT_SHADOW_COMMISSION_WARN_THRESHOLD = 25
+DEFAULT_SPECTRAL_CORE_PROBE_COOLDOWN_SECONDS = 6 * 3600
+
+ZERO_SPEND_FORBIDDEN_KEYWORDS_CN: tuple[str, ...] = (
+    "天空石",
+    "生命之叶",
+    "生命之葉",
+    "购买",
+    "購買",
+    "补充",
+    "補充",
+    "充能",
+    "消耗",
+    "花费",
+    "花費",
+    "商店",
+    "商城",
+    "钻石",
+    "鑽石",
+    "充值",
+    "儲值",
+    "礼包",
+    "禮包",
+    "行动力不足",
+    "行動力不足",
+    "光谱核心不足",
+    "光譜核心不足",
+)
+ZERO_SPEND_FORBIDDEN_KEYWORDS_EN: tuple[str, ...] = (
+    "skystone",
+    "leif",
+    "purchase",
+    "buy",
+    "refill",
+    "recharge",
+    "shop",
+    "store",
+    "spend",
+    "diamond",
+    "ruby",
+    "rubies",
+    "pack",
+)
 
 _MISSING = object()
+_SPECTRAL_CORE_PROBE_AT: dict[tuple[str, str], datetime] = {}
+_SHADOW_COMMISSION_WARNED: dict[tuple[str, str], tuple[str, int]] = {}
+
+
+def clear_otherworld_core_runtime_caches() -> None:
+    """Clear process-level probe cooldown and warning dedup caches (for tests)."""
+    _SPECTRAL_CORE_PROBE_AT.clear()
+    _SHADOW_COMMISSION_WARNED.clear()
+
+
+def _runtime_named_key(config: Any) -> tuple[str, str] | None:
+    name = getattr(config, "config_name", None)
+    if isinstance(name, str) and name:
+        srv = server.normalize_server(getattr(config, "Emulator_PackageName", ""))
+        return (name, srv)
+    return None
+
+
+def contains_zero_spend_forbidden_keyword(text: str | None) -> bool:
+    """Return True if popup text contains any resource-spend/refill keyword."""
+    raw = str(text or "")
+    if not raw.strip():
+        return False
+    compact = "".join(raw.split())
+    if any(kw in compact for kw in ZERO_SPEND_FORBIDDEN_KEYWORDS_CN):
+        return True
+    lower = raw.lower()
+    return any(kw in lower for kw in ZERO_SPEND_FORBIDDEN_KEYWORDS_EN)
+
+
+def should_probe_spectral_core(
+    config: Any,
+    *,
+    now: datetime | None = None,
+    cooldown_seconds: int = DEFAULT_SPECTRAL_CORE_PROBE_COOLDOWN_SECONDS,
+) -> bool:
+    """Return whether a low-frequency read-only Ogre prepare-page probe is due."""
+    current = now or local_now()
+    named_key = _runtime_named_key(config)
+    if named_key is not None:
+        last_at = _SPECTRAL_CORE_PROBE_AT.get(named_key)
+    else:
+        last_at = getattr(config, "_spectral_core_probe_at", None)
+    if not isinstance(last_at, datetime):
+        return True
+    try:
+        elapsed = (current - last_at).total_seconds()
+    except TypeError:
+        return True
+    return elapsed < 0 or elapsed >= cooldown_seconds
+
+
+def record_spectral_core_probe(config: Any, *, now: datetime | None = None) -> None:
+    """Record the timestamp of a read-only Ogre prepare-page spectral_core probe."""
+    current = now or local_now()
+    named_key = _runtime_named_key(config)
+    if named_key is not None:
+        _SPECTRAL_CORE_PROBE_AT[named_key] = current
+    else:
+        object.__setattr__(config, "_spectral_core_probe_at", current)
 
 
 def _strict_int(value: Any) -> int | None:
@@ -131,8 +235,10 @@ def plan_otherworld_core_burn(
 def temporary_otherworld_core_burn_config(config: Any, *, planned_runs: int | None = None):
     """Temporarily override Combat config in memory only for zero-leif/zero-skystone Ogre burn.
 
-    Uses ``object.__setattr__`` so ``AzurLaneConfig.__setattr__`` is bypassed and
-    neither ``config.modified`` nor ``config.save()`` is ever touched.
+    Updates both ``config.overridden`` (so ``config.update() -> bind()`` under
+    ``auto_update=True`` preserves the overrides in memory) and instance
+    attributes via ``object.__setattr__`` (bypassing ``AzurLaneConfig.__setattr__``
+    so neither ``config.modified`` nor ``config.save()`` ever persists these keys).
     """
     overrides: dict[str, Any] = {
         "Combat_Domain": "Hunt",
@@ -141,12 +247,19 @@ def temporary_otherworld_core_burn_config(config: Any, *, planned_runs: int | No
         "Combat_RepeatCombatPrioritizeStamina": False,
     }
     previous: dict[str, Any] = {}
+    previous_overridden: dict[str, Any] = {}
     config_dict = getattr(config, "__dict__", None)
+    overridden = getattr(config, "overridden", None)
+    has_overridden_dict = isinstance(overridden, dict)
+
     for key, value in overrides.items():
         if isinstance(config_dict, dict):
             previous[key] = config_dict.get(key, _MISSING)
         else:
             previous[key] = getattr(config, key, _MISSING)
+        if has_overridden_dict:
+            previous_overridden[key] = overridden.get(key, _MISSING)
+            overridden[key] = value
         object.__setattr__(config, key, value)
     try:
         yield {
@@ -154,6 +267,12 @@ def temporary_otherworld_core_burn_config(config: Any, *, planned_runs: int | No
             "overrides": dict(overrides),
         }
     finally:
+        if has_overridden_dict:
+            for key, old_ovr in previous_overridden.items():
+                if old_ovr is _MISSING:
+                    overridden.pop(key, None)
+                else:
+                    overridden[key] = old_ovr
         for key, old_value in previous.items():
             if old_value is _MISSING:
                 if isinstance(config_dict, dict) and key in config_dict:
@@ -181,8 +300,13 @@ def check_shadow_commission_overflow(
     *,
     urgent_tasks_enabled: bool,
     urgent_tasks_checked: bool,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Emit a warning when Dashboard.ShadowCommission reaches or exceeds the configured threshold."""
+    """Emit a warning when Dashboard.ShadowCommission reaches or exceeds the configured threshold.
+
+    Deduplicates warnings by same calendar day and same level value so a maxed
+    season pass does not spam every subsequent Combat run.
+    """
     raw_threshold = getattr(
         config,
         "UrgentTasks_ShadowCommissionWarnThreshold",
@@ -197,6 +321,7 @@ def check_shadow_commission_overflow(
     if shadow is None:
         return {
             "warned": False,
+            "deduplicated": False,
             "value": None,
             "total": DEFAULT_SHADOW_COMMISSION_TOTAL,
             "threshold": threshold,
@@ -209,6 +334,7 @@ def check_shadow_commission_overflow(
     if value is None or value < 0:
         return {
             "warned": False,
+            "deduplicated": False,
             "value": None,
             "total": total,
             "threshold": threshold,
@@ -218,6 +344,7 @@ def check_shadow_commission_overflow(
     if value < threshold:
         return {
             "warned": False,
+            "deduplicated": False,
             "value": value,
             "total": total,
             "threshold": threshold,
@@ -226,19 +353,43 @@ def check_shadow_commission_overflow(
 
     if not urgent_tasks_enabled:
         status = "urgent_tasks_disabled"
-        note = "UrgentTasks is disabled"
+        note = "紧急任务未开启"
     elif urgent_tasks_checked:
         status = "urgent_tasks_checked_today"
-        note = "UrgentTasks already checked today"
+        note = "今日已检查紧急任务"
     else:
         status = "urgent_tasks_prioritized"
-        note = "UrgentTasks enabled and will be prioritized now"
+        note = "将优先执行紧急任务"
+
+    day_key = (now or local_now()).date().isoformat()
+    state_key = (day_key, value)
+    named_key = _runtime_named_key(config)
+    if named_key is not None:
+        last_warned = _SHADOW_COMMISSION_WARNED.get(named_key)
+    else:
+        last_warned = getattr(config, "_shadow_commission_warn_state", None)
+
+    if last_warned == state_key:
+        return {
+            "warned": False,
+            "deduplicated": True,
+            "value": value,
+            "total": total,
+            "threshold": threshold,
+            "status": status,
+        }
+
+    if named_key is not None:
+        _SHADOW_COMMISSION_WARNED[named_key] = state_key
+    else:
+        object.__setattr__(config, "_shadow_commission_warn_state", state_key)
 
     logger.warning(
-        f"ShadowCommission overflow warning: {value}/{total} >= threshold {threshold} ({note})"
+        f"暗影情报委托赛季等级（{value}/{total}）接近或达到上限（阈值 {threshold}，{note}）"
     )
     return {
         "warned": True,
+        "deduplicated": False,
         "value": value,
         "total": total,
         "threshold": threshold,
