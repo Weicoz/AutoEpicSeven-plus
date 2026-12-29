@@ -263,6 +263,8 @@ class CurrentStore(FriendshipGiftMixin, UI):
                     name='StoreInheritanceLesserArtifactCharmRemainingTimes',
                     area=self.REMAINING_BUY_TIMES_AREA,
                 ),
+                expected_title_keywords=('下级神器强化石', '下級神器強化石'),
+                forbidden_title_keywords=('炼制石', '选择箱', '精灵', '书签', '荣耀', '召唤', '企鹅'),
             ),
             ItemPurchasePlan(
                 name='inheritance_greater_artifact_charm',
@@ -272,6 +274,8 @@ class CurrentStore(FriendshipGiftMixin, UI):
                 ),
                 quantity_strategy='once',
                 direct_click=True,
+                expected_title_keywords=('上级神器强化石', '上級神器強化石'),
+                forbidden_title_keywords=('炼制石', '选择箱', '精灵', '书签', '荣耀', '召唤', '企鹅'),
             ),
             ItemPurchasePlan(
                 name='inheritance_lesser_accessory_charm',
@@ -291,6 +295,8 @@ class CurrentStore(FriendshipGiftMixin, UI):
                     name='StoreInheritanceLesserAccessoryCharmRemainingTimes',
                     area=self.REMAINING_BUY_TIMES_AREA,
                 ),
+                expected_title_keywords=('下级饰品强化石', '下級飾品強化石'),
+                forbidden_title_keywords=('炼制石', '选择箱', '精灵', '书签', '荣耀', '召唤', '企鹅'),
             ),
             ItemPurchasePlan(
                 name='inheritance_greater_accessory_charm',
@@ -300,6 +306,8 @@ class CurrentStore(FriendshipGiftMixin, UI):
                 ),
                 quantity_strategy='once',
                 direct_click=True,
+                expected_title_keywords=('上级饰品强化石', '上級飾品強化石'),
+                forbidden_title_keywords=('炼制石', '选择箱', '精灵', '书签', '荣耀', '召唤', '企鹅'),
             ),
         ]
 

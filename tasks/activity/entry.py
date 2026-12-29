@@ -33,6 +33,8 @@ class SpecialActivityEntry:
             in: page_main, any
             out: page_main after claims; current page when all events skip
         """
+        if hasattr(self.config, "bind"):
+            self.config.bind(self.task)
         # Only this task's entrances may participate. A common-sidebar failure
         # can then delay LimitedActivity without consuming SpecialActivity's
         # pending run, and shop failures cannot suppress the daily claims.

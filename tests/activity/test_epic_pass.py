@@ -403,6 +403,16 @@ class EpicPassTests(unittest.TestCase):
         self.assertGreaterEqual(device.screenshots, 1)
         delay_mock.assert_called_once()
 
+    def test_handle_popup_fail_closed_skips_ocr_when_no_popup_marker(self):
+        task, _, _ = self._make_pass()
+        with (
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+            patch.object(task, "_ocr_joined_text") as ocr_mock,
+        ):
+            self.assertEqual(task._handle_popup_fail_closed(), "none")
+        ocr_mock.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

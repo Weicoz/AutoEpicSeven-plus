@@ -213,11 +213,12 @@ class EpicPass(UI):
         """Inspect active popup. Returns ``'none'``, ``'reward_closed'``, or ``'spend_blocked'``."""
         if self.device.image is None:
             self.device.screenshot()
-        popup_text = self._ocr_joined_text(POPUP_TEXT_AREA, "EpicPassPopup")
         if POPUP_CANCEL.match_template_color(self.device.image):
+            popup_text = self._ocr_joined_text(POPUP_TEXT_AREA, "EpicPassPopup")
             self._dismiss_cancel_popup_fail_closed(popup_text)
             return "spend_blocked"
         if TOUCH_TO_CLOSE.match_template_color(self.device.image):
+            popup_text = self._ocr_joined_text(POPUP_TEXT_AREA, "EpicPassPopup")
             if contains_forbidden_spend_text(popup_text):
                 logger.warning(f"EpicPass: forbidden spend text on overlay ({popup_text}), abort")
                 return "spend_blocked"

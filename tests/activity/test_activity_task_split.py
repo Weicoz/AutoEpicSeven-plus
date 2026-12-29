@@ -372,3 +372,24 @@ class SchedulingTests(unittest.TestCase):
                     self.assertTrue(success_entry(config, device=device).run())
                     run.assert_called_once()
                 self.assertEqual(config.task.command, other)
+
+    def test_limited_activity_entry_binds_config_before_reading_epic_pass_flag(self):
+        from tasks.activity.epic_pass import EpicPass
+
+        raw = ConfigUpdater().config_update(old_config())
+        raw['LimitedActivity']['LimitedActivity']['GetEpicPassFreeReward'] = True
+        config = MemoryConfig(raw)
+        # Drop the pre-bound attribute to simulate SpecialActivityEntry running
+        # without config.bind('LimitedActivity') having been called yet.
+        config.__dict__.pop('LimitedActivity_GetEpicPassFreeReward', None)
+        self.assertFalse(getattr(config, 'LimitedActivity_GetEpicPassFreeReward', False))
+
+        with (
+            patch('tasks.activity.entry.active_activities', return_value=()),
+            patch('tasks.activity.entry.delay_next_activity_check'),
+            patch.object(EpicPass, 'run_claim', return_value=True) as claim_mock,
+        ):
+            self.assertTrue(LimitedActivityEntry(config, device=SimpleNamespace(image=None)).run())
+
+        claim_mock.assert_called_once()
+        self.assertTrue(config.LimitedActivity_GetEpicPassFreeReward)

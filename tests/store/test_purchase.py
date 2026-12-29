@@ -1524,6 +1524,86 @@ class PurchaseReplayTests(unittest.TestCase):
             self.assertEqual(fake_asset.button, row2_area)
             device.click.assert_called_once_with(fake_asset)
 
+    def test_inheritance_charm_title_guards_skip_row1_mismatch_and_match_row2_card(self):
+        import numpy as np
+        from tasks.store.assets.assets_store_items import GREATER_ARTIFACT_CHARM
+        from tasks.store.current import CurrentStore
+
+        config = self.store_config('global_cn')
+        config.StoreWeekly_BuyInheritancePotentialFragments = 0
+        config.StoreWeekly_BuyInheritanceEquipmentReforgingStoneSelectionChest = False
+        config.StoreWeekly_BuyInheritanceMorogora = 0
+        config.StoreWeekly_BuyInheritanceLesserArtifactCharm = 3
+        config.StoreWeekly_BuyInheritanceGreaterArtifactCharm = True
+        config.StoreWeekly_BuyInheritanceLesserAccessoryCharm = 3
+        config.StoreWeekly_BuyInheritanceGreaterAccessoryCharm = True
+
+        image = np.full((720, 1280, 3), 200, dtype=np.uint8)
+        row1_area = (972, 229, 1035, 292)
+        row2_area = (771, 473, 836, 537)
+        device = SimpleNamespace(config=config, image=image, click=Mock(), screenshot=Mock())
+        store = CurrentStore(config, device=device)
+        plans = {item.name: item for item in store._build_inheritance_store_items()}
+
+        expected_map = {
+            'inheritance_lesser_artifact_charm': ('下级神器强化石', '下級神器強化石'),
+            'inheritance_greater_artifact_charm': ('上级神器强化石', '上級神器強化石'),
+            'inheritance_lesser_accessory_charm': ('下级饰品强化石', '下級飾品強化石'),
+            'inheritance_greater_accessory_charm': ('上级饰品强化石', '上級飾品強化石'),
+        }
+        for name, expected in expected_map.items():
+            with self.subTest(item=name):
+                self.assertEqual(plans[name].expected_title_keywords, expected)
+                self.assertTrue(plans[name].forbidden_title_keywords)
+
+        charm_plan = plans['inheritance_greater_artifact_charm']
+
+        class _FakeCharmAsset:
+            name = GREATER_ARTIFACT_CHARM.name
+
+            def __init__(self):
+                self.button = row1_area
+
+            def match_template_color(self, img, threshold=30):
+                if img[row1_area[1]:row1_area[3], row1_area[0]:row1_area[2]].any():
+                    self.button = row1_area
+                    return True
+                if img[row2_area[1]:row2_area[3], row2_area[0]:row2_area[2]].any():
+                    self.button = row2_area
+                    return True
+                return False
+
+            def match_multi_template(self, img, threshold=30):
+                return []
+
+        fake_asset = _FakeCharmAsset()
+        charm_with_fake = ItemPurchasePlan(
+            name=charm_plan.name,
+            asset=fake_asset,
+            desired_quantity=charm_plan.desired_quantity,
+            quantity_strategy=charm_plan.quantity_strategy,
+            direct_click=True,
+            expected_title_keywords=charm_plan.expected_title_keywords,
+            forbidden_title_keywords=charm_plan.forbidden_title_keywords,
+        )
+
+        class _CharmTitleOcr:
+            def __init__(self, button, *args, **kwargs):
+                self.area = button.area
+
+            def ocr_single_line(self, img):
+                return '2个下级饰品强化石' if self.area[3] < 250 else '上级神器强化石'
+
+        with (
+            patch('tasks.store.purchase.OcrWhiteLetterOnComplexBackground', _CharmTitleOcr),
+            patch.object(store, '_clear_purchase_popup_intervals'),
+        ):
+            self.assertTrue(store._item_ready_for_purchase(charm_with_fake))
+            self.assertEqual(fake_asset.button, row2_area)
+            self.assertTrue(store._click_purchase_target(charm_with_fake))
+            self.assertEqual(fake_asset.button, row2_area)
+            device.click.assert_called_once_with(fake_asset)
+
     def test_inheritance_view_complete_mismatch_skips_chest_without_aborting_morogora(self):
         import numpy as np
         from tasks.store.current import CurrentStore
