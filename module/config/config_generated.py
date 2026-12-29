@@ -111,6 +111,11 @@ class GeneratedConfig:
     Arena_IgnoreUngearedHeroPopup = False
     Arena_BurnoutMode = 'Daily'  # Daily, Burnout
     Arena_NPCCombatCount = 5
+    Arena_PlayerCombat = False
+    Arena_PlayerCombatStrategy = 'easy_only'  # easy_only, any
+    Arena_PlayerCombatMaxBattles = 5
+    Arena_PlayerCombatMaxLosses = 2
+    Arena_PlayerCombatFreeRefreshOnly = True
 
     # Group `StoreDaily`
     StoreDaily_BuyDailyFreeItem = True

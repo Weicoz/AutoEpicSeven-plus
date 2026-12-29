@@ -663,6 +663,28 @@
     "NPCCombatCount": {
       "name": "NPC Battle Count",
       "help": "Daily priority splits runs at mission milestones, then resumes the remaining fixed allowance. If that allowance is exhausted below 100 activity, wait when other tasks today can fill the gap; otherwise add necessary runs using owned resources only."
+    },
+    "PlayerCombat": {
+      "name": "Clear Regular Player Opponents",
+      "help": "Disabled by default. When enabled outside weekly settlement, spends remaining free flags against regular Arena player opponents with strictly zero Skystone spending (no paid refresh or flag purchase)."
+    },
+    "PlayerCombatStrategy": {
+      "name": "Opponent Selection Strategy",
+      "help": "easy_only prefers 1-2 hero solo/duo defense teams or significantly lower-point/incomplete teams and skips full high-point defenses; any picks the fewest-hero, lowest-point undefeated opponent.",
+      "easy_only": "Easy Teams Only",
+      "any": "Any Available Opponent"
+    },
+    "PlayerCombatMaxBattles": {
+      "name": "Max Player Battles Per Run",
+      "help": "Maximum number of regular player battles per run (1-10) to prevent unbounded loops."
+    },
+    "PlayerCombatMaxLosses": {
+      "name": "Consecutive Loss Stop Limit",
+      "help": "Stop immediately once consecutive losses reach this limit to avoid losing points (default 2)."
+    },
+    "PlayerCombatFreeRefreshOnly": {
+      "name": "Free Refresh Only",
+      "help": "Enabled by default and hard-locked to zero Skystone spending: refreshes only when the button explicitly reads Free with no digits or cost words."
     }
   },
   "StoreDaily": {

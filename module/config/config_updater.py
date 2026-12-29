@@ -655,9 +655,10 @@ class ConfigUpdater:
         # Arena
         if deep_get(data, 'Arena.Arena.ClaimWeeklyRewards', default=True) is False:
             yield 'Arena.Arena.WeeklyReward'
-        if deep_get(data, 'Arena.Arena.NPCCombat', default=False) is False:
+        npc_combat_enabled = deep_get(data, 'Arena.Arena.NPCCombat', default=False) is not False
+        player_combat_enabled = deep_get(data, 'Arena.Arena.PlayerCombat', default=False) is True
+        if not npc_combat_enabled:
             yield 'Arena.Arena.NPCCombatFastBattle'
-            yield 'Arena.Arena.IgnoreUngearedHeroPopup'
             yield 'Arena.Arena.NPCCombatCount'
             # Burnout mode reruns arena when flags refill; without NPC combat
             # nothing consumes flags, so the option is meaningless.
@@ -666,6 +667,13 @@ class ConfigUpdater:
             deep_get(data, 'Arena.Arena.BurnoutMode', default=EXECUTION_MODE_DAILY)
         ) == EXECUTION_MODE_BURNOUT:
             yield 'Arena.Arena.NPCCombatCount'
+        if not npc_combat_enabled and not player_combat_enabled:
+            yield 'Arena.Arena.IgnoreUngearedHeroPopup'
+        if not player_combat_enabled:
+            yield 'Arena.Arena.PlayerCombatStrategy'
+            yield 'Arena.Arena.PlayerCombatMaxBattles'
+            yield 'Arena.Arena.PlayerCombatMaxLosses'
+            yield 'Arena.Arena.PlayerCombatFreeRefreshOnly'
         # SecretShop
         if deep_get(data, 'SecretShop.SecretShop.OnlyFree', default=True) is True:
             yield 'SecretShop.SecretShop.CompletionMode'

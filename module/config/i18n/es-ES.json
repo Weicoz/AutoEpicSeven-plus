@@ -663,6 +663,28 @@
     "NPCCombatCount": {
       "name": "Cantidad de combates NPC",
       "help": "La prioridad diaria divide las partidas según los objetivos y después completa la cantidad fija restante. Si se agota antes de llegar a 100 de actividad, espera si otras tareas de hoy pueden cubrir la diferencia; de lo contrario, añade las partidas necesarias solo con recursos disponibles."
+    },
+    "PlayerCombat": {
+      "name": "Combates contra jugadores normales",
+      "help": "Desactivado por defecto. Fuera del periodo de liquidación semanal, usa banderas gratuitas restantes contra jugadores normales con cero gasto de Skystones (sin refresco ni compra de banderas)."
+    },
+    "PlayerCombatStrategy": {
+      "name": "Estrategia de selección de rivales",
+      "help": "easy_only prioriza defensas de 1-2 héroes o equipos incompletos/de puntaje claramente inferior y evita defensas completas fuertes; any elige el rival invicto con menos héroes y menor puntaje.",
+      "easy_only": "Solo equipos fáciles",
+      "any": "Cualquier rival disponible"
+    },
+    "PlayerCombatMaxBattles": {
+      "name": "Máximo de combates por turno",
+      "help": "Límite máximo de combates contra jugadores por ejecución (1-10)."
+    },
+    "PlayerCombatMaxLosses": {
+      "name": "Límite de derrotas consecutivas",
+      "help": "Detiene la ronda al alcanzar este número de derrotas seguidas (por defecto 2)."
+    },
+    "PlayerCombatFreeRefreshOnly": {
+      "name": "Solo refresco gratuito",
+      "help": "Activado por defecto y bloqueado a cero Skystones: solo refresca cuando el botón muestra explícitamente gratis sin números ni palabras de costo."
     }
   },
   "StoreDaily": {

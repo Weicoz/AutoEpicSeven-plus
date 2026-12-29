@@ -879,6 +879,30 @@
       "NPCCombatCount": {
         "type": "input",
         "value": 5
+      },
+      "PlayerCombat": {
+        "type": "checkbox",
+        "value": false
+      },
+      "PlayerCombatStrategy": {
+        "type": "select",
+        "value": "easy_only",
+        "option": [
+          "easy_only",
+          "any"
+        ]
+      },
+      "PlayerCombatMaxBattles": {
+        "type": "input",
+        "value": 5
+      },
+      "PlayerCombatMaxLosses": {
+        "type": "input",
+        "value": 2
+      },
+      "PlayerCombatFreeRefreshOnly": {
+        "type": "checkbox",
+        "value": true
       }
     }
   },

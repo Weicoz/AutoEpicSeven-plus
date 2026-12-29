@@ -181,7 +181,12 @@
       "NPCCombatFastBattle": true,
       "IgnoreUngearedHeroPopup": false,
       "BurnoutMode": "Daily",
-      "NPCCombatCount": 5
+      "NPCCombatCount": 5,
+      "PlayerCombat": false,
+      "PlayerCombatStrategy": "easy_only",
+      "PlayerCombatMaxBattles": 5,
+      "PlayerCombatMaxLosses": 2,
+      "PlayerCombatFreeRefreshOnly": true
     }
   },
   "Store": {

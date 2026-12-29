@@ -6,6 +6,7 @@ from tasks.arena.burnout import ArenaBurnoutMixin
 from tasks.arena.dashboard import ArenaDashboardMixin
 from tasks.arena.entry import ArenaEntryMixin, arena_settlement_window
 from tasks.arena.npc_combat import ArenaNpcCombatMixin, OcrFastBattleTimes
+from tasks.arena.player_combat import ArenaPlayerCombatMixin
 from tasks.arena.rewards import ArenaRewardsMixin, next_battle_pass_recheck
 from tasks.base.resource_scheduling import ResourceCoordinator
 from tasks.base.ui import UI
@@ -15,6 +16,7 @@ __all__ = ["Arena", "OcrFastBattleTimes", "next_battle_pass_recheck"]
 
 
 class Arena(
+    ArenaPlayerCombatMixin,
     ArenaNpcCombatMixin,
     ArenaRewardsMixin,
     ArenaBurnoutMixin,
@@ -60,8 +62,12 @@ class Arena(
 
         if status in {"entered", "settling_npc"}:
             self._update_arena_dashboard_snapshot(skip_first_screenshot=True)
-            if getattr(self.config, "Arena_NPCCombat", False):
-                self._arena_entry_status = status
+            self._arena_entry_status = status
+            self._arena_player_completed_rounds = 0
+            npc_enabled = bool(getattr(self.config, "Arena_NPCCombat", False))
+            player_enabled = self._arena_player_combat_enabled()
+
+            if npc_enabled:
                 try:
                     success = self._run_npc_combat(skip_first_screenshot=True)
                 except (SessionInterrupted, SessionRecoveryFailed) as error:
@@ -72,6 +78,14 @@ class Arena(
                     raise
                 if not success and self._arena_entry_status == "settling_unavailable":
                     self._defer_settling_unavailable()
+                if (
+                    success
+                    and player_enabled
+                    and self._arena_entry_status == "entered"
+                ):
+                    flags = self._stored_arena_flag_status()
+                    if flags is None or flags[0] > 0:
+                        self._run_player_combat(skip_first_screenshot=True)
                 # Record combat progress and the next run before reward popups
                 # can interrupt the session after the last consuming action.
                 self._schedule_after_npc(success)
@@ -79,6 +93,22 @@ class Arena(
                     self._claim_weekly_battle_rewards(skip_first_screenshot=True)
                     self._claim_battle_pass_rewards(skip_first_screenshot=True)
                 return success
+
+            if player_enabled:
+                if self._arena_entry_status == "entered":
+                    player_completed = self._run_player_combat(skip_first_screenshot=True)
+                    if player_completed > 0:
+                        if should_schedule_mission_reward(self.config):
+                            self.config.task_call("MissionReward", force_call=False)
+                        schedule_activity_after_battle(self.config, arena=True)
+                    ResourceCoordinator(self.config).request("Arena", keys=("arena_flag",))
+                    self._arena_delay_after_run()
+                    self._claim_weekly_battle_rewards(skip_first_screenshot=True)
+                    self._claim_battle_pass_rewards(skip_first_screenshot=True)
+                    return True
+                logger.info(
+                    "Arena: skip regular player combat during settlement window"
+                )
 
             ResourceCoordinator(self.config).request("Arena", keys=("arena_flag",))
             self._arena_delay_after_run()
@@ -101,9 +131,10 @@ class Arena(
     def _schedule_after_npc(self, success: bool) -> None:
         budget = getattr(self, "_arena_daily_budget", None)
         reason = getattr(self, "_arena_npc_stop_reason", None)
-        if self._should_schedule_mission_reward_after_npc(
-            getattr(self, "_arena_npc_completed_rounds", 0)
-        ):
+        total_completed = getattr(self, "_arena_npc_completed_rounds", 0) + getattr(
+            self, "_arena_player_completed_rounds", 0
+        )
+        if self._should_schedule_mission_reward_after_npc(total_completed):
             if budget is not None and budget.needs_daily:
                 budget.request_review()
             if should_schedule_mission_reward(self.config):

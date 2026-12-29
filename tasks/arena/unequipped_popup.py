@@ -416,6 +416,7 @@ class ArenaUnequippedPopupMixin:
         *,
         action_clicks: int,
         allow_probe: bool = False,
+        allow_dont_show: bool = True,
     ) -> str:
         """Handle the 'unequipped hero' 3-button popup in Arena.
 
@@ -461,11 +462,13 @@ class ArenaUnequippedPopupMixin:
         if not is_unequipped_hero_popup_text(texts):
             return "none"
 
-        dont_show_area = find_dont_show_button_area(boxes)
-        if dont_show_area is not None:
+        dont_show_area = find_dont_show_button_area(boxes) if allow_dont_show else None
+        if allow_dont_show and dont_show_area is not None:
             target = ClickButton(dont_show_area, name="ARENA_UNEQUIPPED_POPUP_DONT_SHOW")
             action_label = "don't-show button (OCR)"
-        elif has_dont_show_hint_text(texts) or _has_three_button_cancel_or_confirm(boxes):
+        elif allow_dont_show and (
+            has_dont_show_hint_text(texts) or _has_three_button_cancel_or_confirm(boxes)
+        ):
             target = ClickButton(
                 ARENA_UNEQUIPPED_POPUP_DONT_SHOW_DEFAULT,
                 name="ARENA_UNEQUIPPED_POPUP_DONT_SHOW",
