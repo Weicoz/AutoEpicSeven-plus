@@ -40,13 +40,19 @@ POPUP_TEXT_AREA = (300, 120, 980, 580)
 BACK_FALLBACK_BUTTON = ClickButton((23, 19, 66, 54), name="EpicPassBackFallback")
 
 # Hard forbidden click rectangles (x1, y1, x2, y2) with safety padding.
-HARD_FORBIDDEN_BOXES: tuple[tuple[str, tuple[int, int, int, int]], ...] = (
+GLOBAL_HARD_FORBIDDEN_BOXES: tuple[tuple[str, tuple[int, int, int, int]], ...] = (
     ("buy_season_rank", (760, 150, 930, 215)),
-    ("upgrade_epic_pass", (990, 545, 1210, 615)),
-    ("premium_reward_row", (250, 445, 980, 625)),
+    ("upgrade_epic_pass", (960, 540, 1240, 625)),
+)
+REWARD_TAB_FORBIDDEN_BOXES: tuple[tuple[str, tuple[int, int, int, int]], ...] = (
+    ("premium_reward_row", (250, 470, 980, 660)),
+)
+HARD_FORBIDDEN_BOXES: tuple[tuple[str, tuple[int, int, int, int]], ...] = (
+    GLOBAL_HARD_FORBIDDEN_BOXES + REWARD_TAB_FORBIDDEN_BOXES
 )
 
 CLAIMABLE_KEYWORDS = ("领取", "全部领取", "一键领取", "可领取")
+MISSION_TAB_MARKER_KEYWORDS = ("前往", "【每周】")
 CHECKED_PATH_PREFIX = "SpecialActivity.ActivityRuntime.CheckedEvents.epic_pass.LastChecked"
 
 
@@ -63,11 +69,26 @@ def _boxes_overlap(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -
     return not (a[2] <= b[0] or a[0] >= b[2] or a[3] <= b[1] or a[1] >= b[3])
 
 
-def is_forbidden_area(area: tuple[int, int, int, int]) -> str | None:
-    """Return the forbidden zone name if ``area`` touches any hard-blocked zone."""
+def is_forbidden_area(
+    area: tuple[int, int, int, int],
+    *,
+    tab: str = "reward",
+) -> str | None:
+    """Return the forbidden zone name if ``area`` touches any hard-blocked zone.
+
+    ``buy_season_rank`` and ``upgrade_epic_pass`` apply across all tabs;
+    ``premium_reward_row`` applies on the Rewards tab (default fail-closed) and
+    is exempt on the Missions tab so valid mission claim buttons at
+    ``x=800..860, y=500..650`` remain clickable under the live OCR spend guard.
+    """
     cx = (area[0] + area[2]) / 2
     cy = (area[1] + area[3]) / 2
-    for name, box in HARD_FORBIDDEN_BOXES:
+    boxes = (
+        GLOBAL_HARD_FORBIDDEN_BOXES
+        if tab == "mission"
+        else HARD_FORBIDDEN_BOXES
+    )
+    for name, box in boxes:
         if _point_in_box(cx, cy, box) or _boxes_overlap(area, box):
             return name
     return None
@@ -163,13 +184,19 @@ class EpicPass(UI):
 
     CLAIM_TIMEOUT_SECONDS = 20
     MAX_CLAIMS_PER_TAB = 6
-    LOBBY_ENTRY_TIMEOUT_SECONDS = 10
+    LOBBY_ENTRY_TIMEOUT_SECONDS = 18
     LOBBY_ENTRY_RETRY_INTERVAL_SECONDS = 2.5
+    LOBBY_ENTRY_POST_CLICK_CONFIRM_SECONDS = 3
     MAX_LOBBY_ENTRY_CLICKS = 3
+    REWARD_TAB_SETTLE_SECONDS = 1.0
+    REWARD_TAB_TRANSITION_TIMEOUT_SECONDS = 3.0
+    REWARD_TAB_POLL_INTERVAL_SECONDS = 0.25
     POPUP_CANCEL_TIMEOUT_SECONDS = 6
     MAX_POPUP_CANCEL_CLICKS = 3
     RETURN_TO_LOBBY_TIMEOUT_SECONDS = 15
+    RETURN_TO_LOBBY_BACK_INTERVAL_SECONDS = 1.5
     MAX_RETURN_TO_LOBBY_STEPS = 8
+    MAX_RETURN_TO_LOBBY_POLLS = 80
 
     def __init__(self, config, device=None, task="LimitedActivity"):
         super().__init__(config, device=device, task=task)
@@ -245,7 +272,14 @@ class EpicPass(UI):
             return "reward_closed"
         return "none"
 
-    def _safe_click_area(self, area: tuple[int, int, int, int], name: str, *, surrounding_text: str = "") -> bool:
+    def _safe_click_area(
+        self,
+        area: tuple[int, int, int, int],
+        name: str,
+        *,
+        surrounding_text: str = "",
+        tab: str = "reward",
+    ) -> bool:
         """Fail-closed click guard verifying popups, hard coordinates, caller text, and live multi-line OCR."""
         popup_state = self._handle_popup_fail_closed()
         if popup_state == "spend_blocked":
@@ -255,7 +289,7 @@ class EpicPass(UI):
             if self._handle_popup_fail_closed() == "spend_blocked":
                 return False
 
-        forbidden = is_forbidden_area(area)
+        forbidden = is_forbidden_area(area, tab=tab)
         if forbidden is not None:
             logger.warning(f"EpicPass: blocked click {name} at {area} (forbidden zone: {forbidden})")
             return False
@@ -282,6 +316,7 @@ class EpicPass(UI):
         name: str,
         *,
         allow_keywords: Sequence[str] = CLAIMABLE_KEYWORDS,
+        tab: str = "reward",
     ) -> list[tuple[str, tuple[int, int, int, int]]]:
         targets = []
         for text, box in self._ocr_lines(area, name):
@@ -290,13 +325,19 @@ class EpicPass(UI):
             if contains_forbidden_spend_text(text):
                 logger.warning(f"EpicPass: skip forbidden candidate {text!r} at {box}")
                 continue
-            if is_forbidden_area(box) is not None:
+            if is_forbidden_area(box, tab=tab) is not None:
                 logger.warning(f"EpicPass: skip candidate in forbidden zone {text!r} at {box}")
                 continue
             targets.append((text, box))
         return targets
 
-    def _claim_visible_in_area(self, area: tuple[int, int, int, int], tag: str) -> tuple[bool, int]:
+    def _claim_visible_in_area(
+        self,
+        area: tuple[int, int, int, int],
+        tag: str,
+        *,
+        tab: str = "reward",
+    ) -> tuple[bool, int]:
         """Claim safe targets in ``area``. Returns ``(ok, claimed_count)``."""
         claimed = 0
         for _ in range(self.MAX_CLAIMS_PER_TAB):
@@ -307,12 +348,17 @@ class EpicPass(UI):
                 self.device.screenshot()
                 continue
 
-            targets = self._collect_claim_targets(area, f"EpicPass{tag}")
+            targets = self._collect_claim_targets(area, f"EpicPass{tag}", tab=tab)
             if not targets:
                 return True, claimed
 
             text, box = targets[0]
-            if not self._safe_click_area(box, f"EpicPass{tag}Claim", surrounding_text=text):
+            if not self._safe_click_area(
+                box,
+                f"EpicPass{tag}Claim",
+                surrounding_text=text,
+                tab=tab,
+            ):
                 return False, claimed
             claimed += 1
             self.device.screenshot()
@@ -322,6 +368,35 @@ class EpicPass(UI):
             if popup_state == "reward_closed":
                 self.device.screenshot()
         return True, claimed
+
+    def _sleep_if_supported(self, seconds: float) -> None:
+        if seconds <= 0:
+            return
+        sleep_fn = getattr(self.device, "sleep", None)
+        if callable(sleep_fn):
+            sleep_fn(seconds)
+
+    def _wait_for_reward_tab_ready(self) -> bool:
+        """Wait briefly for the Rewards tab transition to finish before scanning FREE_ROW_AREA."""
+        self._sleep_if_supported(self.REWARD_TAB_SETTLE_SECONDS)
+        timeout = Timer(self.REWARD_TAB_TRANSITION_TIMEOUT_SECONDS, count=0).start()
+        for _ in range(8):
+            self.device.screenshot()
+            popup_state = self._handle_popup_fail_closed()
+            if popup_state == "spend_blocked":
+                return False
+            if popup_state == "reward_closed":
+                continue
+            page_text = self._ocr_joined_text(MISSION_CLAIM_AREA, "EpicPassRewardTabCheck")
+            if not any(marker in page_text for marker in MISSION_TAB_MARKER_KEYWORDS):
+                return True
+            if timeout.reached():
+                break
+            self._sleep_if_supported(self.REWARD_TAB_POLL_INTERVAL_SECONDS)
+        logger.warning(
+            "EpicPass: mission tab markers still visible after switching to Rewards tab; aborting fail-closed"
+        )
+        return False
 
     def _enter_epic_pass_from_lobby(self) -> str:
         entry_box = self._find_lobby_entry()
@@ -335,14 +410,16 @@ class EpicPass(UI):
         clicks = 1
         timeout = Timer(self.LOBBY_ENTRY_TIMEOUT_SECONDS, count=0).start()
         retry_timer = Timer(self.LOBBY_ENTRY_RETRY_INTERVAL_SECONDS, count=0).start()
-        while not timeout.reached():
+        confirm_timer = Timer(self.LOBBY_ENTRY_POST_CLICK_CONFIRM_SECONDS, count=0).start()
+        while not timeout.reached() or not confirm_timer.reached():
             self.device.screenshot()
             if self._handle_popup_fail_closed() == "spend_blocked":
                 return "failed"
             if self._is_on_epic_pass():
                 return "entered"
             if (
-                clicks < self.MAX_LOBBY_ENTRY_CLICKS
+                not timeout.reached()
+                and clicks < self.MAX_LOBBY_ENTRY_CLICKS
                 and retry_timer.reached()
                 and self.is_in_main(interval=0)
             ):
@@ -360,13 +437,16 @@ class EpicPass(UI):
                     return "failed"
                 clicks += 1
                 retry_timer.reset()
+                confirm_timer.reset()
         logger.warning("EpicPass: failed to confirm title anchor after clicking lobby entry")
         return "failed"
 
     def _return_to_lobby(self) -> bool:
         """Bounded fail-closed return to lobby. Never calls ``ui_goto`` or ``handle_popup_confirm``."""
         timeout = Timer(self.RETURN_TO_LOBBY_TIMEOUT_SECONDS, count=0).start()
-        for _ in range(self.MAX_RETURN_TO_LOBBY_STEPS):
+        back_throttle = Timer(self.RETURN_TO_LOBBY_BACK_INTERVAL_SECONDS, count=0).clear()
+        back_clicks = 0
+        for _ in range(self.MAX_RETURN_TO_LOBBY_POLLS):
             if self.device.image is None:
                 self.device.screenshot()
 
@@ -389,13 +469,16 @@ class EpicPass(UI):
             if self.is_in_main(interval=0):
                 return True
 
-            if timeout.reached():
+            if timeout.reached() or back_clicks >= self.MAX_RETURN_TO_LOBBY_STEPS:
                 break
 
-            if BACK.match_template_color(self.device.image):
-                self.device.click(BACK)
-            else:
-                self.device.click(BACK_FALLBACK_BUTTON)
+            if back_throttle.reached():
+                if BACK.match_template_color(self.device.image):
+                    self.device.click(BACK)
+                else:
+                    self.device.click(BACK_FALLBACK_BUTTON)
+                back_clicks += 1
+                back_throttle.reset()
             self.device.screenshot()
 
         if self.device.image is not None and self.is_in_main(interval=0):
@@ -444,15 +527,20 @@ class EpicPass(UI):
             if not self._safe_click_area(MISSION_TAB_AREA, "EpicPassMissionTab", surrounding_text="任务"):
                 return False
             self.device.screenshot()
-            ok, mission_claimed = self._claim_visible_in_area(MISSION_CLAIM_AREA, "Mission")
+            ok, mission_claimed = self._claim_visible_in_area(
+                MISSION_CLAIM_AREA, "Mission", tab="mission"
+            )
             if not ok:
                 return False
 
-            # 2) Switch back to Rewards tab and claim free tier rewards only.
+            # 2) Switch back to Rewards tab, wait for transition settle, and claim free tier rewards only.
             if not self._safe_click_area(REWARD_TAB_AREA, "EpicPassRewardTab", surrounding_text="奖励"):
                 return False
-            self.device.screenshot()
-            ok, reward_claimed = self._claim_visible_in_area(FREE_ROW_AREA, "FreeReward")
+            if not self._wait_for_reward_tab_ready():
+                return False
+            ok, reward_claimed = self._claim_visible_in_area(
+                FREE_ROW_AREA, "FreeReward", tab="reward"
+            )
             if not ok:
                 return False
 

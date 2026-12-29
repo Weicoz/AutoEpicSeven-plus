@@ -460,6 +460,7 @@ class EpicPassTests(unittest.TestCase):
         task, _, device = self._make_pass()
         task.LOBBY_ENTRY_RETRY_INTERVAL_SECONDS = 0
         task.LOBBY_ENTRY_TIMEOUT_SECONDS = 0.05
+        task.LOBBY_ENTRY_POST_CLICK_CONFIRM_SECONDS = 0.02
 
         def fake_ocr_lines(area, name):
             if name == "EpicPassLobbyEntry":
@@ -477,6 +478,188 @@ class EpicPassTests(unittest.TestCase):
 
         entry_clicks = [c for c in device.clicks if c[0] == "EpicPassEntry"]
         self.assertEqual(len(entry_clicks), task.MAX_LOBBY_ENTRY_CLICKS)
+
+    def test_enter_epic_pass_timeout_is_18s_and_preserves_3s_post_click_confirm_window(self):
+        self.assertEqual(EpicPass.LOBBY_ENTRY_TIMEOUT_SECONDS, 18)
+        self.assertGreaterEqual(EpicPass.LOBBY_ENTRY_POST_CLICK_CONFIRM_SECONDS, 3)
+
+        task, _, device = self._make_pass()
+        clock = {"now": 100.0}
+        state = {"page": "main", "clicks": 0, "polls_after_last_click": 0}
+
+        orig_click = device.click
+
+        def tracked_click(button):
+            orig_click(button)
+            if getattr(button, "name", "") == "EpicPassEntry":
+                state["clicks"] += 1
+
+        def on_screenshot(_dev):
+            if state["clicks"] == 1:
+                # Jump near timeout (t=117.84s) right before final retry click.
+                clock["now"] = 117.84
+            elif state["clicks"] == 2:
+                # Retry #2 occurs at t=117.84s; advance past 18s total timeout (t=118.5s)
+                # but still inside the 3s post-click confirm window -> page finishes loading!
+                state["polls_after_last_click"] += 1
+                clock["now"] = 118.5
+                if state["polls_after_last_click"] >= 2:
+                    state["page"] = "epic_pass"
+
+        device.click = tracked_click
+        device.on_screenshot = on_screenshot
+
+        def fake_ocr_lines(area, name):
+            if name == "EpicPassLobbyEntry":
+                return [(EPIC_PASS_TITLE, (13, 412, 104, 442))]
+            return []
+
+        def fake_single(area, name):
+            if name == "EpicPassTitle":
+                return EPIC_PASS_TITLE if state["page"] == "epic_pass" else ""
+            return ""
+
+        with (
+            patch("module.base.timer.time", side_effect=lambda: clock["now"]),
+            patch.object(task, "is_in_main", side_effect=lambda interval=0: state["page"] == "main"),
+            patch.object(task, "_ocr_lines", side_effect=fake_ocr_lines),
+            patch.object(task, "_ocr_single_line", side_effect=fake_single),
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+        ):
+            self.assertEqual(task._enter_epic_pass_from_lobby(), "entered")
+
+        self.assertEqual(len([c for c in device.clicks if c[0] == "EpicPassEntry"]), 2)
+
+    def test_tab_scoped_forbidden_zones_allow_mission_claim_at_y500_to_650_while_blocking_reward_row(self):
+        # Daily mission claim button at x=800..860, y=500..650:
+        mission_claim_box = (805, 535, 855, 575)
+        self.assertEqual(is_forbidden_area(mission_claim_box, tab="reward"), "premium_reward_row")
+        self.assertIsNone(is_forbidden_area(mission_claim_box, tab="mission"))
+
+        # Global forbidden zones still apply on the Missions tab!
+        self.assertEqual(is_forbidden_area((780, 165, 910, 200), tab="mission"), "buy_season_rank")
+        self.assertEqual(is_forbidden_area((970, 550, 1230, 620), tab="mission"), "upgrade_epic_pass")
+
+        # Live mission claim at y=535..575 succeeds when nearby OCR has no spend keywords,
+        # and is STILL blocked when nearby OCR shows a spend keyword.
+        task, _, device = self._make_pass()
+        with (
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+            patch.object(task, "_ocr_lines", return_value=[("每日任务 领取", mission_claim_box)]),
+        ):
+            self.assertTrue(
+                task._safe_click_area(
+                    mission_claim_box,
+                    "EpicPassMissionClaim",
+                    surrounding_text="领取",
+                    tab="mission",
+                )
+            )
+        self.assertEqual(len(device.clicks), 1)
+
+        task2, _, device2 = self._make_pass()
+        with (
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+            patch.object(task2, "_ocr_lines", return_value=[("900天空石 升级", mission_claim_box)]),
+        ):
+            self.assertFalse(
+                task2._safe_click_area(
+                    mission_claim_box,
+                    "EpicPassMissionClaim",
+                    surrounding_text="领取",
+                    tab="mission",
+                )
+            )
+        self.assertEqual(device2.clicks, [])
+
+    def test_reward_tab_waits_for_mission_markers_to_clear_before_scanning_free_row(self):
+        task, _, device = self._make_pass()
+        sleeps: list[float] = []
+        device.sleep = lambda sec: sleeps.append(sec)
+
+        # Frame 1 still shows residual mission-tab markers ("前往" / "【每周】");
+        # Frame 2 shows Rewards tab cleanly.
+        checks = {"count": 0}
+
+        def fake_ocr_lines(area, name):
+            if name == "EpicPassRewardTabCheck":
+                checks["count"] += 1
+                if checks["count"] == 1:
+                    return [("【每周】挑战", (300, 220, 480, 250)), ("前往", (810, 520, 860, 555))]
+                return [("免费奖励", (340, 310, 420, 340))]
+            return []
+
+        with (
+            patch.object(task, "_ocr_lines", side_effect=fake_ocr_lines),
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+        ):
+            self.assertTrue(task._wait_for_reward_tab_ready())
+
+        self.assertEqual(checks["count"], 2)
+        self.assertGreaterEqual(len(sleeps), 2)
+        self.assertGreaterEqual(sleeps[0], 0.8)
+        self.assertLessEqual(sleeps[0], 1.2)
+
+    def test_return_to_lobby_throttles_back_clicks_to_1_5s_preventing_double_tap_on_avatar(self):
+        self.assertEqual(EpicPass.RETURN_TO_LOBBY_BACK_INTERVAL_SECONDS, 1.5)
+        task, _, device = self._make_pass()
+        clock = {"now": 200.0}
+        state = {"in_main": False, "frames": 0}
+
+        def on_screenshot(_dev):
+            state["frames"] += 1
+            # Simulate real-device 0.29s screenshot cadence:
+            # frame 1: t=200.29s (still transitioning, must NOT double-click BACK!)
+            # frame 2: t=200.58s (lobby now visible -> exit with only 1 BACK click!)
+            if state["frames"] == 1:
+                clock["now"] = 200.29
+            elif state["frames"] >= 2:
+                clock["now"] = 200.58
+                state["in_main"] = True
+
+        device.on_screenshot = on_screenshot
+
+        with (
+            patch("module.base.timer.time", side_effect=lambda: clock["now"]),
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+            patch.object(BACK, "match_template_color", return_value=True),
+            patch.object(task, "is_in_main", side_effect=lambda interval=0: state["in_main"]),
+        ):
+            self.assertTrue(task._return_to_lobby())
+
+        # Only 1 BACK click issued; 0.29s frame was throttled so avatar at (37, 26) is never tapped.
+        self.assertEqual([c[0] for c in device.clicks], [BACK.name])
+
+        # And when staying off-main past 1.5s, a second BACK click IS allowed.
+        task2, _, device2 = self._make_pass()
+        clock2 = {"now": 300.0}
+        state2 = {"in_main": False, "frames": 0}
+
+        def on_screenshot2(_dev):
+            state2["frames"] += 1
+            if state2["frames"] == 1:
+                clock2["now"] = 300.29
+            elif state2["frames"] == 2:
+                clock2["now"] = 301.60
+            elif state2["frames"] >= 3:
+                state2["in_main"] = True
+
+        device2.on_screenshot = on_screenshot2
+        with (
+            patch("module.base.timer.time", side_effect=lambda: clock2["now"]),
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+            patch.object(BACK, "match_template_color", return_value=True),
+            patch.object(task2, "is_in_main", side_effect=lambda interval=0: state2["in_main"]),
+        ):
+            self.assertTrue(task2._return_to_lobby())
+
+        self.assertEqual([c[0] for c in device2.clicks], [BACK.name, BACK.name])
 
 
 if __name__ == "__main__":
