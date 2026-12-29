@@ -262,6 +262,7 @@
       "scene": "support_entry_redacted",
       "capture_type": "emulator_screenshot",
       "used_by": [
+        "tests.knights.test_weekly_task.KnightsWeeklyPageTests.test_cn_support_to_weekly_skips_ad_close_even_with_visible_cross",
         "tests.knights.test_shop.CapturedShopTests.test_shop_body_requires_product_images_after_tab_selection",
         "tests.knights.test_shop.CapturedShopTests.test_support_and_dimmed_popup_are_not_a_usable_shop",
         "tests.knights.test_shop.CapturedShopTests.test_activity_panel_is_not_closed_by_the_generic_ad_handler",
@@ -567,6 +568,7 @@
       "server": "global_cn",
       "scene": "weekly_task_rewards_claimed_navigation_stuck",
       "used_by": [
+        "tests.knights.test_weekly_task.KnightsWeeklyPageTests.test_cn_support_to_weekly_skips_ad_close_even_with_visible_cross",
         "tests.knights.test_weekly_task.KnightsWeeklyPageTests.test_weekly_identity_uses_point_icons_and_rejects_sibling_tabs",
         "tests.knights.test_weekly_task.KnightsWeeklyPageTests.test_weekly_return_retries_visible_close_until_home_arrives"
       ],
@@ -712,6 +714,7 @@
       "scene": "Successful donation reward overlay",
       "capture_type": "emulator_screenshot",
       "used_by": [
+        "tests.knights.test_weekly_task.KnightsWeeklyPageTests.test_cn_dimmed_support_still_allows_popup_recovery",
         "tests.knights.test_donate.DonationCaptureTests.test_reward_overlay_cannot_be_used_as_a_ready_list",
         "tests.captured.test_asset_crop.CapturePrivacyTest.test_guild_fields_preserve_support_shop_and_close"
       ],
@@ -873,6 +876,7 @@
       "scene": "Successful flower donation reward overlay, 30 armbands",
       "capture_type": "emulator_screenshot",
       "used_by": [
+        "tests.knights.test_weekly_task.KnightsWeeklyPageTests.test_support_reward_keeps_priority_over_visible_panel_close_during_retry",
         "tests.knights.test_donate.DonationCaptureTests.test_reward_overlay_cannot_be_used_as_a_ready_list",
         "tests.knights.test_donate.DonationReplayTests.test_captured_flower_donation_waits_through_reward_and_delayed_list",
         "tests.captured.test_asset_crop.CapturePrivacyTest.test_guild_fields_preserve_support_shop_and_close"

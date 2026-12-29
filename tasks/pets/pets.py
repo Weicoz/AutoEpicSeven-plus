@@ -200,6 +200,11 @@ class Pets(UI):
 
             in_adoption = self.appear(ADOPTION_CHECK)
 
+            # Only an X dismisses one of the two adoption panels.
+            if self.handle_network_error() or self.handle_touch_to_close(interval=0):
+                timeout.reset()
+                continue
+
             # Only dismiss trailing overlays after the adoption dialog is gone
             # or a result was captured, preventing an early X close (directly or
             # inside ui_additional) from silently skipping today's free adoption.
@@ -216,9 +221,6 @@ class Pets(UI):
                 if self.ui_additional():
                     timeout.reset()
                     continue
-            if self.handle_network_error():
-                timeout.reset()
-                continue
 
     def run(self):
         logger.hr("Pets", level=1)

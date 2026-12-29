@@ -1,14 +1,14 @@
 from module.base.button import Button, ButtonWrapper
 
 # This file was auto-generated, do not modify it manually. To generate:
-# ``` python -m dev_tools.button_extract ```
+# ``` python -m dev_tools.assets.button_extract ```
 
 AD_BUFF_X_CLOSE = ButtonWrapper(
     name='AD_BUFF_X_CLOSE',
     share=Button(
         file='./assets/share/base/popup/AD_BUFF_X_CLOSE.png',
         area=(731, 690, 745, 704),
-        search=(587, 685, 832, 705),
+        search=(564, 663, 832, 717),
         color=(55, 54, 54),
         button=(731, 690, 745, 704),
     ),
@@ -136,14 +136,14 @@ POPUP_CANCEL = ButtonWrapper(
     cn=Button(
         file='./assets/cn/base/popup/POPUP_CANCEL.png',
         area=(514, 485, 552, 504),
-        search=(443, 443, 559, 566),
+        search=(364, 443, 574, 630),
         color=(163, 156, 151),
         button=(514, 485, 552, 504),
     ),
     global_cn=Button(
         file='./assets/global_cn/base/popup/POPUP_CANCEL.png',
         area=(513, 450, 553, 470),
-        search=(443, 443, 559, 566),
+        search=(364, 443, 574, 630),
         color=(149, 141, 135),
         button=(513, 450, 553, 470),
     ),

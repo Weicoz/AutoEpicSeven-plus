@@ -123,7 +123,7 @@ class DailyCombatMixin:
             affordable = 0
         else:
             affordable = (
-                min(50, leif + (stamina // 80 if self._repeat_prioritize_stamina() else 0))
+                leif + (stamina // 80 if self._repeat_prioritize_stamina() else 0)
                 if original else stamina // 80
             )
             protected = (
@@ -134,7 +134,7 @@ class DailyCombatMixin:
                 # The game may take a partial owned-stamina unit before leaves.
                 # With a protected balance, choose a wholly affordable owned batch
                 # or a wholly leaf-funded batch; do not mix them and spend reserve.
-                affordable = min(50, max(leif, stamina // 80))
+                affordable = max(leif, stamina // 80)
         decision = budget.choose("repeat", affordable, stamina_per_unit=80)
         choices.append(decision.reason)
         if repeat_allowed and decision.reason == "run":

@@ -157,6 +157,32 @@ class UpdateReplayTests(unittest.TestCase):
         self.assertEqual(replay.index, 6)
         self.assertEqual(replay.lifecycle, [])
 
+    def test_cn_return_login_controls(self):
+        server.set_lang('cn')
+        self.addCleanup(server.set_lang, 'global_cn')
+        for stamp, action, area in (
+            ('213858-860', 'RETURN_CHECK_IN_CONFIRM', (1006, 611, 1099, 652)),
+            ('213901-402', 'RETURN_STORY_SKIP', (1185, 25, 1258, 54)),
+            ('213903-233', 'STORY_SKIP_CONFIRM', (703, 437, 795, 481)),
+            ('213905-176', 'BACK', (23, 19, 46, 44)),
+            ('213948-646', 'AD_BUFF_X_CLOSE', (589, 683, 603, 697)),
+            ('213950-495', 'AD_BUFF_X_CLOSE', (589, 683, 603, 697)),
+        ):
+            with self.subTest(stamp=stamp):
+                replay = LoginUpdateReplay(Login, [scene(fixture='20261224-' + stamp)], self.clock)
+                task = replay.task
+                task.config.Emulator_PackageName = 'CN-Official'
+                del task.match_template_color
+                self.assertTrue(task.handle_login_popup())
+                self.assertEqual(replay.click_areas, [(0, action, area)])
+                if action != 'BACK':
+                    self.clock.advance(3)
+                    replay.image = replay.image.copy()
+                    x, y, right, bottom = area
+                    replay.image[y:bottom, x:right] = 0
+                    self.assertFalse(task.handle_login_popup())
+                    self.assertEqual(len(replay.click_areas), 1)
+
     def test_cn_statue_ad_clicks_only_visible_button(self):
         server.set_lang('cn')
         self.addCleanup(server.set_lang, 'global_cn')

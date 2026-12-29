@@ -783,5 +783,89 @@
     "uncertain": [],
     "confidence": "高",
     "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0873",
+    "name": "login_return_checkin_day_ten_01.png",
+    "image": "tests/fixtures/login_update/cn/MuMu-20261224-213858-860.png",
+    "sha256": "b79ff0ae48414588ea0e8589d188ed70f5c81fe5f41f00b58950254087359db3",
+    "description_zh": "回归纪念签到活动显示十四天奖励。",
+    "visible_facts": [
+      "前十天有绿色对勾。",
+      "右侧显示连续签到奖励，右下角有确认按钮。"
+    ],
+    "uncertain": [],
+    "confidence": "高",
+    "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0874",
+    "name": "login_return_arky_greeting_01.png",
+    "image": "tests/fixtures/login_update/cn/MuMu-20261224-213901-402.png",
+    "sha256": "2555f46990de673febd59493941e5706571e4287cc5caa4021c9398b1cc36f5a",
+    "description_zh": "草地上的亚卡索斯欢迎继承者归来。",
+    "visible_facts": [
+      "中央蓝白色角色亮起，两侧人物较暗。",
+      "右上角显示跳过。"
+    ],
+    "uncertain": [],
+    "confidence": "高",
+    "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0875",
+    "name": "login_return_skip_confirmation_01.png",
+    "image": "tests/fixtures/login_update/cn/MuMu-20261224-213903-233.png",
+    "sha256": "5df4ed9e86cc4ffabc41f846c3763a7aa1bb439eb9c600cfa5fc3399a540b4b0",
+    "description_zh": "回归剧情上弹出跳过故事的确认框。",
+    "visible_facts": [
+      "背景变暗，中间询问是否跳过故事。",
+      "下方左侧为取消，右侧为确认。"
+    ],
+    "uncertain": [],
+    "confidence": "高",
+    "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0876",
+    "name": "login_return_adventure_gifts_01.png",
+    "image": "tests/fixtures/login_update/cn/MuMu-20261224-213905-176.png",
+    "sha256": "59e3141760654f05349e372760afac364b19f4465aca1b35a7ba7746e55b7e50",
+    "description_zh": "活动页选中助继承者重启冒险。",
+    "visible_facts": [
+      "回归赠礼栏显示四个奖励图标。",
+      "右侧推荐副本包含支线故事和竞技场。"
+    ],
+    "uncertain": [],
+    "confidence": "高",
+    "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0877",
+    "name": "login_episode_title_fading_in_01.png",
+    "image": "tests/fixtures/login_update/cn/MuMu-20261224-213948-646.png",
+    "sha256": "77161cb074ff0b411d3138e5e75485565e04283e59f88d94f980ea4d95bc3b15",
+    "description_zh": "章节更新通知中的灰烬的默示标题正在淡入。",
+    "visible_facts": [
+      "中央标题呈半透明，可透过文字看到人物。",
+      "下方立即前往按钮已显示。"
+    ],
+    "uncertain": [],
+    "confidence": "高",
+    "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0878",
+    "name": "login_episode_title_visible_01.png",
+    "image": "tests/fixtures/login_update/cn/MuMu-20261224-213950-495.png",
+    "sha256": "f98677a337e480996114f9091e8a9692c203e16b210fca3029c28e53acd710dc",
+    "description_zh": "章节更新通知中的灰烬的默示标题已完整显示。",
+    "visible_facts": [
+      "中央标题的白色字和红色笔画清晰可见。",
+      "下方显示立即前往按钮。"
+    ],
+    "uncertain": [],
+    "confidence": "高",
+    "review_status": "reviewed"
   }
 ]

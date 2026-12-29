@@ -1,0 +1,48 @@
+event_id: seasonal_battle_content_2026_12_10
+tier: 1
+chapter: 3
+source: 落叶残华qwq / BV1MzCJz8EVH / 一级档案第3章
+turn_limit: 20
+lineup:
+  allies: [diene, schniel, laia, psyche]
+  enemies: [estelle, wave, auf, perfumer]
+names:
+  diene: 迪埃妮
+  schniel: 修尼尔
+  laia: 莱娅
+  psyche: 赛姬
+  estelle: 艾丝黛
+  wave: 波涛裂痕艾碧拉
+  auf: 奥芙
+  perfumer: 调香师维波里丝
+steps:
+  farewell: {actor: schniel, skill: 3, target: null, soulburn: null, caption: 慢走不送, intent: 敌方三回合后开三技能, turn: 4, at_ms: 29000}
+  prayer: {actor: diene, skill: 3, target: null, soulburn: null, caption: 圣女的祈祷, intent: 强化全队, turn: 5, at_ms: 42500}
+  sing: {actor: laia, skill: 1, target: perfumer, soulburn: null, caption: 一起唱！, intent: 普攻调香师维波里丝, turn: 6, at_ms: 51000}
+  light: {actor: psyche, skill: 1, target: null, soulburn: null, caption: 破灭之光, intent: 变身前先普攻, turn: 11, at_ms: 91500}
+  farewell_again: {actor: schniel, skill: 3, target: null, soulburn: null, caption: 慢走不送, intent: 再次施放三技能, turn: 12, at_ms: 98000}
+  ascend: {actor: psyche, skill: 3, target: psyche, soulburn: null, caption: 末日之时, intent: 变身, turn: 13, at_ms: 114000}
+  bless: {actor: diene, skill: 2, target: null, soulburn: null, caption: 女神的祝福, intent: 二技能保护全队, turn: 14, at_ms: 124500}
+  sing_again: {actor: laia, skill: 1, target: estelle, soulburn: null, caption: 一起唱！, intent: 改为普攻艾丝黛, turn: 15, at_ms: 130000}
+  finish: {actor: psyche, form: transcendent, skill: 2, target: perfumer, soulburn: true, caption: 光明激流, intent: 开启烧魂后点调香师维波里丝收尾, turn: 19, burn_ms: 155333, at_ms: 158000}
+orders:
+  luoye: [farewell, prayer, sing, light, farewell_again, ascend, bless, sing_again, finish]
+# 两轮的队内速度可变，不能跳过同一角色的前一手；赛姬变身后才收尾。
+exchange: [[farewell], [prayer], [sing], [light], [farewell_again], [ascend], [bless], [sing_again]]
+after: {farewell_again: farewell, ascend: light, bless: prayer, sing_again: sing}
+basics: {before: finish, cooling: [bless, sing_again], target: perfumer}
+video:
+  id: BV1MzCJz8EVH
+  size: [768, 544]
+  preview_ms: 500
+  result_ms: 168000
+  annotations:
+    51000: {rgb_sha256_128: 0f8fec736c710a0cadc9c87ec7de48a8, 施放者: 莱娅, 技能标题: 一起唱！}
+    91500: {rgb_sha256_128: d0ae5b90116b866ee0c0c480332175e2, 施放者: 赛姬}
+    114000: {rgb_sha256_128: 2cd8edb503a05cb5dc575041d968f263, 技能标题: 末日之时}
+    130000: {rgb_sha256_128: 2841edfba22f723354d841a8fac5c0df, 施放者: 莱娅, 技能标题: 一起唱！}
+  result_turn: 19
+  notes: >-
+    第8回合修尼尔的解毒、第17和18回合赛姬的终焉之光均在敌方回合触发，不计作主动手。
+    第19回合155333毫秒可见Cancel，先触及暗色的奥芙未施放，155667毫秒点调香师维波里丝后施放。
+    仅点技能栏的群体技能不指定单体目标。其余烧魂未核准，未核实是否全试用；预览已有三星。

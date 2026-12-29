@@ -65,6 +65,10 @@ uv run --no-sync gui.py --host 127.0.0.1
 
 > **如何添加多语言 / 多服务器支持？** 需要适配 assets，参考 [开发文档 “添加一个 Button” 一节](https://github.com/LmeSzinc/AzurLaneAutoScript/wiki/4.1.-Detection-objects#%E6%B7%BB%E5%8A%A0%E4%B8%80%E4%B8%AA-button)。
 
+## 致谢
+
+感谢 [@luobo9191](https://github.com/luobo9191) 提供国服回归账号，协助验证回归登录与战术档案流程。
+
 ## 关于 Alas
 
 AES 基于崩铁脚本 [StarRailCopilot](https://github.com/LmeSzinc/StarRailCopilot) 开发。

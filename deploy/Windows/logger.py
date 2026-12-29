@@ -70,6 +70,3 @@ class Progress:
 
     AdbReplace = Percentage(80)
     AdbConnect = Percentage(95)
-
-    # Must have a 100%
-    Finish = Percentage(100)

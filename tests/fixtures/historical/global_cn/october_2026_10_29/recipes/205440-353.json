@@ -51,18 +51,6 @@
         641
       ],
       "kind": "search"
-    },
-    {
-      "namespace": "global_cn",
-      "module": "activity/epic_path",
-      "name": "EPIC_PATH_TASK_CLOSE",
-      "box": [
-        583,
-        682,
-        673,
-        701
-      ],
-      "kind": "base"
     }
   ]
 }

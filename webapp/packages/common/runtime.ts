@@ -15,6 +15,7 @@ export type RuntimeProgress = {
 export type RuntimeNotification = {id: string; title: string; content: string};
 export type RuntimeCapabilities = {notificationSupported: boolean};
 export type RuntimeMessage =
+  | {source: 'aes-runtime'; type: 'page-ready' | 'login-required'}
   | {source: 'aes-runtime'; type: 'progress'; progress: RuntimeProgress}
   | {source: 'aes-runtime'; type: 'notification'; notification: RuntimeNotification};
 
@@ -74,6 +75,9 @@ export function parseRuntimeFrameMessage(
   if (!frameWindow || event.source !== frameWindow || !origin || event.origin !== origin)
     return null;
   if (!isRecord(event.data) || event.data.source !== 'aes-runtime') return null;
+  if (event.data.type === 'page-ready' || event.data.type === 'login-required') {
+    return {source: 'aes-runtime', type: event.data.type};
+  }
   if (event.data.type === 'progress') {
     const progress = parseRuntimeProgress(event.data.progress);
     return progress ? {source: 'aes-runtime', type: 'progress', progress} : null;

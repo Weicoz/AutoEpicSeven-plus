@@ -1,0 +1,33 @@
+event_id: seasonal_battle_content_2026_12_10
+tier: special
+chapter: 3
+source: Sliver丶Time / BV1kvCpzfExe / 特殊档案第3章（指定支援与自有英雄）
+turn_limit: null
+lineup:
+  allies: [aran, ludwig, angelica, politis]
+  enemies: [bellona, armin, ridget, setsuka]
+names:
+  aran: 亚澜
+  ludwig: 黎明序曲鲁特比
+  angelica: 罪戾的安洁莉卡
+  politis: 未知开拓者佛里蒂丝
+  bellona: 一轮孤月维尔萝娜
+  armin: 红焰亚敏
+  ridget: 黎洁特
+  setsuka: 雪花
+steps:
+  pulse: {actor: politis, skill: 1, target: null, soulburn: false, caption: 脉冲释放, intent: 普攻全体后等待雪花等人的反击与追加技能, turn: 1, at_ms: 1152000}
+  white_night: {actor: ludwig, skill: 3, target: null, soulburn: false, caption: 白夜, intent: 施放群攻, turn: 2, at_ms: 1165000}
+  rescue: {actor: aran, skill: 3, target: null, soulburn: false, caption: 迅速打捞, intent: 恢复并强化我方, turn: 3, at_ms: 1177000}
+  second_pulse: {actor: politis, skill: 1, target: null, soulburn: false, caption: 脉冲释放, intent: 再用普攻压低敌方速攻值, turn: 4, at_ms: 1184000}
+  salvation: {actor: angelica, skill: 3, target: null, soulburn: false, caption: 黑暗的救赎, intent: 强化我方后等待黎洁特和维尔萝娜行动, turn: 5, at_ms: 1193000}
+  moonlight: {actor: ludwig, skill: 1, target: null, soulburn: false, caption: 月光, intent: 普攻后等待同回合连锁攻击结束, turn: 8, at_ms: 1217500}
+orders:
+  sliver: [pulse, white_night, rescue, second_pulse, salvation, moonlight]
+video:
+  id: BV1kvCpzfExe
+  size: [1920, 960]
+  preview_ms: 1146000
+  result_ms: 1237500
+  result_turn: 8
+  notes: 关卡无任务。上位安洁莉卡为指定支援；其余为自有英雄。作者强调后排佛里蒂丝要能扛，面板生命21508、防御1428、速度282（速度及追击套）；下位鲁特比速度269、效果命中198%（追击及弱化套），前排亚澜速度245（速度及免疫套）。不是最低面板。第7回合后亚澜阵亡；第8回合月光引发敌方追加攻击及我方连锁，佛里蒂丝触发技和鲁特比的断罪之光不另计手。群体技点选对象未核。未拼接小琴同章跳剪至第42回合的另一阵容。

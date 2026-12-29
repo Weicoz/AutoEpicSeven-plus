@@ -1,7 +1,7 @@
 from module.base.button import Button, ButtonWrapper
 
 # This file was auto-generated, do not modify it manually. To generate:
-# ``` python -m dev_tools.button_extract ```
+# ``` python -m dev_tools.assets.button_extract ```
 
 KNIGHTS_CREST = ButtonWrapper(
     name='KNIGHTS_CREST',
@@ -32,6 +32,18 @@ OCR_KNIGHTS_CREST = ButtonWrapper(
         color=(79, 78, 96),
         button=(863, 20, 955, 44),
     ),
+)
+TEAM_BATTLE_DEFENSE_NOTICE = ButtonWrapper(
+    name='TEAM_BATTLE_DEFENSE_NOTICE',
+    cn=Button(
+        file='./assets/cn/knights/gvg/TEAM_BATTLE_DEFENSE_NOTICE.png',
+        area=(635, 313, 674, 333),
+        search=(615, 293, 694, 353),
+        color=(88, 91, 94),
+        button=(635, 313, 674, 333),
+    ),
+    global_cn=None,
+    global_en=None,
 )
 TEAM_BATTLE_RESULT_CONFIRM = ButtonWrapper(
     name='TEAM_BATTLE_RESULT_CONFIRM',

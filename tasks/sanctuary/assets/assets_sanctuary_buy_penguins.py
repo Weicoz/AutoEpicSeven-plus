@@ -1,7 +1,7 @@
 from module.base.button import Button, ButtonWrapper
 
 # This file was auto-generated, do not modify it manually. To generate:
-# ``` python -m dev_tools.button_extract ```
+# ``` python -m dev_tools.assets.button_extract ```
 
 OCR_PENGUIN_BALANCE = ButtonWrapper(
     name='OCR_PENGUIN_BALANCE',
@@ -103,16 +103,6 @@ PENGUIN_REWARD_CHECK = ButtonWrapper(
         button=(535, 149, 747, 184),
     ),
 )
-PENGUIN_REWARD_CLOSE = ButtonWrapper(
-    name='PENGUIN_REWARD_CLOSE',
-    share=Button(
-        file='./assets/share/sanctuary/buy_penguins/PENGUIN_REWARD_CLOSE.png',
-        area=(600, 516, 681, 569),
-        search=(580, 496, 701, 589),
-        color=(36, 66, 101),
-        button=(600, 516, 681, 569),
-    ),
-)
 PENGUIN_SHOP_CHECK = ButtonWrapper(
     name='PENGUIN_SHOP_CHECK',
     share=Button(
@@ -121,15 +111,5 @@ PENGUIN_SHOP_CHECK = ButtonWrapper(
         search=(146, 268, 251, 378),
         color=(118, 108, 100),
         button=(166, 288, 231, 358),
-    ),
-)
-PENGUIN_SHOP_CLOSE = ButtonWrapper(
-    name='PENGUIN_SHOP_CLOSE',
-    share=Button(
-        file='./assets/share/sanctuary/buy_penguins/PENGUIN_SHOP_CLOSE.png',
-        area=(603, 681, 700, 705),
-        search=(583, 661, 720, 720),
-        color=(49, 51, 54),
-        button=(603, 681, 700, 705),
     ),
 )

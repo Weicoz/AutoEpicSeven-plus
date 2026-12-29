@@ -1,6 +1,6 @@
 import type {PyShell} from '/@/pyshell';
 import {createAlas, createInstaller} from '/@/serviceLogic';
-import {ALAS_LOG, ALAS_READY} from '@common/constant/eventNames';
+import {ALAS_FAILED, ALAS_LOG, ALAS_READY, INSTALLER_READY} from '@common/constant/eventNames';
 import {BrowserWindow} from 'electron';
 import logger from '/@/logger';
 
@@ -39,7 +39,8 @@ export class CoreService {
     this.mainWindow = mainWindow;
   }
 
-  private listening = false;
+  private launchEvent?: typeof INSTALLER_READY | typeof ALAS_READY | typeof ALAS_FAILED;
+  private failure?: string;
   private stopping = false;
   private pending = new Set<Promise<PyShell | null>>();
   private shutdown?: Promise<void>;
@@ -48,20 +49,30 @@ export class CoreService {
     if (this.stopping) return;
     // Renderer reloads may repeat the handshake while installation is still in flight.
     if (this.stepIndex === 0) void this.run();
-    else if (this.listening) this.backendReady();
+    else this.sendLaunchState();
+  }
+
+  private sendLaunchState() {
+    if (this.stopping || !this.launchEvent || !this.mainWindow || this.mainWindow.isDestroyed()) return;
+    if (this.failure) this.mainWindow.webContents.send(ALAS_FAILED, this.failure);
+    else this.mainWindow.webContents.send(this.launchEvent);
+  }
+
+  backendStarting() {
+    this.launchEvent = INSTALLER_READY;
+    this.sendLaunchState();
   }
 
   backendReady() {
-    if (this.stopping) return;
-    this.listening = true;
-    if (this.mainWindow && !this.mainWindow.isDestroyed()) {
-      this.mainWindow.webContents.send(ALAS_READY);
-    }
+    this.launchEvent = ALAS_READY;
+    this.sendLaunchState();
   }
 
   backendStopped(message: string) {
-    this.listening = false;
+    this.launchEvent = ALAS_FAILED;
+    this.failure = message;
     this.sendLaunchLog(message);
+    this.sendLaunchState();
   }
 
   async run(...rags: any[]) {
@@ -118,7 +129,6 @@ export class CoreService {
 
   stop() {
     this.stopping = true;
-    this.listening = false;
     return (this.shutdown ??= Promise.all(
       [...this.pending].map(async pending => (await pending)?.stop()),
     ).then(() => undefined));

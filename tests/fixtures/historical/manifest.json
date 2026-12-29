@@ -614,6 +614,7 @@
         ]
       ],
       "used_by": [
+        "tests.captured.test_main_navigation.MatchingTests.test_secret_shop_on_alternate_lobby_background",
         "tests.activity.test_artena_forge.ArtenaTests.test_story_and_time",
         "tests.captured.test_asset_crop.CapturePrivacyTest.test_scene_fields_and_unrelated_corners",
         "tests.captured.test_asset_crop.CapturePrivacyTest.test_geometry_transition_and_analysis_failure",
@@ -3635,6 +3636,7 @@
       ],
       "used_by": [
         "tests.captured.test_main_navigation.MatchingTests.test_real_super_rank_page_and_global_entries",
+        "tests.captured.test_main_navigation.MatchingTests.test_secret_shop_on_alternate_lobby_background",
         "tests.captured.test_main_navigation.RankTests.test_real_rank_and_super_rank_ocr_use_same_crop"
       ]
     },
@@ -3694,6 +3696,8 @@
         ]
       ],
       "used_by": [
+        "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_silver_balance_with_and_without_background_battle",
+        "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_partial_budget_limits_units_after_weekly_target",
         "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_secondary_landmark_extends_search_only_once_per_leftmost_position",
         "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_inheritance_confirmation_timeout_stops_before_the_next_item",
         "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_inheritance_return_must_settle_within_the_original_deadline",
@@ -3726,6 +3730,9 @@
         ]
       ],
       "used_by": [
+        "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_silver_balance_with_and_without_background_battle",
+        "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_entry_budget_skips_before_search_and_debits_settled_units",
+        "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_unknown_entry_balance_never_submits",
         "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_late_target_settles_then_one_purchase_returns_to_shelf",
         "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_delayed_scroll_requires_new_leftward_progress_and_checks_gray_or_tail",
         "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_stalled_noisy_and_revisited_shelves_have_a_finite_deadline",
@@ -3965,6 +3972,7 @@
       "source": "MuMu-20261004-224702-554.png",
       "privacy_redaction": [],
       "used_by": [
+        "tests.combat.test_repeat_leif_count.RepeatLeifTests.test_pet_limit_comes_from_the_counter_on_each_frame",
         "tests.combat.test_repeat_leif_count.RepeatLeifTests.test_supplied_counters_and_spectral_core_resource_are_read_correctly",
         "tests.combat.test_repeat_leif_count.RepeatLeifTests.test_dimensional_increase_clicks_once_then_confirms_four",
         "tests.combat.test_repeat_leif_count.RepeatLeifTests.test_odd_request_at_minimum_confirms_two_without_clicking",

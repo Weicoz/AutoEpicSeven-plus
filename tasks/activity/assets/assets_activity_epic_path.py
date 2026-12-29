@@ -48,18 +48,6 @@ EPIC_PATH_REWARD_POPUP_CHECK = ButtonWrapper(
     ],
     global_en=None,
 )
-EPIC_PATH_TASK_CLOSE = ButtonWrapper(
-    name='EPIC_PATH_TASK_CLOSE',
-    cn=None,
-    global_cn=Button(
-        file='./assets/global_cn/activity/epic_path/EPIC_PATH_TASK_CLOSE.png',
-        area=(583, 682, 673, 701),
-        search=(563, 662, 693, 720),
-        color=(54, 52, 52),
-        button=(583, 682, 673, 701),
-    ),
-    global_en=None,
-)
 EPIC_PATH_TASK_ENTRY = ButtonWrapper(
     name='EPIC_PATH_TASK_ENTRY',
     cn=None,

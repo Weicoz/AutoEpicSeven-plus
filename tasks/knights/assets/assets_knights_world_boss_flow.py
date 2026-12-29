@@ -1,7 +1,7 @@
 from module.base.button import Button, ButtonWrapper
 
 # This file was auto-generated, do not modify it manually. To generate:
-# ``` python -m dev_tools.button_extract ```
+# ``` python -m dev_tools.assets.button_extract ```
 
 AUTO_CONFIG = ButtonWrapper(
     name='AUTO_CONFIG',
@@ -151,13 +151,27 @@ SKIP = ButtonWrapper(
         button=(1105, 18, 1125, 47),
     ),
 )
-WORLD_BOSS_TOUCH_TO_CLOSE = ButtonWrapper(
-    name='WORLD_BOSS_TOUCH_TO_CLOSE',
-    share=Button(
-        file='./assets/share/knights/world_boss/flow/WORLD_BOSS_TOUCH_TO_CLOSE.png',
-        area=(628, 534, 650, 549),
-        search=(626, 534, 653, 571),
-        color=(40, 32, 21),
-        button=(628, 534, 650, 549),
+WORLD_BOSS_SUPPORT_TITLE = ButtonWrapper(
+    name='WORLD_BOSS_SUPPORT_TITLE',
+    cn=Button(
+        file='./assets/cn/knights/world_boss/flow/WORLD_BOSS_SUPPORT_TITLE.png',
+        area=(116, 19, 165, 46),
+        search=(96, 0, 185, 66),
+        color=(144, 145, 147),
+        button=(116, 19, 165, 46),
     ),
+    global_cn=None,
+    global_en=None,
+)
+WORLD_BOSS_SUPPORT_ZERO_POWER = ButtonWrapper(
+    name='WORLD_BOSS_SUPPORT_ZERO_POWER',
+    cn=Button(
+        file='./assets/cn/knights/world_boss/flow/WORLD_BOSS_SUPPORT_ZERO_POWER.png',
+        area=(129, 551, 166, 590),
+        search=(126, 548, 169, 593),
+        color=(87, 86, 85),
+        button=(129, 551, 166, 590),
+    ),
+    global_cn=None,
+    global_en=None,
 )

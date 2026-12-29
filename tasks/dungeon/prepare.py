@@ -1,6 +1,6 @@
 from module.base.timer import Timer
 from module.logger import logger
-from module.ocr.ocr import Digit, DigitCounter
+from module.ocr.ocr import DigitCounter, Ocr
 from tasks.dungeon.assets.assets_dungeon_fast_combat import (
     FAST_COMBAT_TIMES_MINUS,
     FAST_COMBAT_TIMES_PLUS,
@@ -21,12 +21,16 @@ def calculate_fast_combat_target(
     return min(configured, remaining, stamina // stamina_cost)
 
 
-class CombatPrepareDigit(Digit):
+class CombatPrepareDigit(Ocr):
     def after_process(self, result):
         result = result.replace("O", "0").replace("o", "0")
         result = result.replace("I", "1").replace("l", "1").replace("|", "1")
         result = result.replace(" ", "").replace(",", "").replace("，", "")
         return super().after_process(result)
+
+    def format_result(self, result: str) -> int | None:
+        # Digit's default zero on a miss would consume the exhaustion check.
+        return int(result) if result.isdecimal() else None
 
 
 class CombatPrepareCounter(DigitCounter):
@@ -69,7 +73,7 @@ class CombatPrepare:
     def _sanitize_combat_count(
         value,
         default: int,
-        max_value: int,
+        max_value: int | None,
         name: str,
         min_value: int = 1,
     ) -> int:
@@ -86,13 +90,13 @@ class CombatPrepare:
                 logger.warning(f"Combat: {name} < {min_value}, clamp to {min_value}")
             return min_value
 
-        if value > max_value:
+        if max_value is not None and value > max_value:
             logger.warning(f"Combat: {name}={value} exceeds max {max_value}, clamp to {max_value}")
             return max_value
 
         return value
 
-    def _ocr_fast_combat_remaining_times(self) -> int:
+    def _ocr_fast_combat_remaining_times(self) -> int | None:
         value = CombatPrepareDigit(
             OCR_FAST_COMBAT_REMAINING_TIMES,
             lang=self._ocr_lang(),
@@ -251,7 +255,7 @@ class CombatPrepare:
             additional_handler = self._handle_dungeon_additional
         logger.hr("Combat Prepare Fast", level=2)
         self._stamina_pending_spend = None
-        timeout = Timer(self.COMBAT_COUNT_TIMEOUT_SECONDS, count=80).start()
+        timeout = Timer(self.COMBAT_COUNT_TIMEOUT_SECONDS).start()
         zero_confirm = Timer(self.COMBAT_ZERO_CONFIRM_SECONDS, count=2).clear()
         enable_pending = Timer(self.COMBAT_FAST_ENABLE_TIMEOUT_SECONDS, count=0).clear()
 
@@ -275,7 +279,6 @@ class CombatPrepare:
                 continue
 
             if additional_handler():
-                timeout.reset()
                 zero_confirm.clear()
                 continue
 
@@ -307,6 +310,7 @@ class CombatPrepare:
                 return "fallback", 0
 
             if not self._ensure_fast_combat_state(enabled=True):
+                zero_confirm.clear()
                 if (
                     fallback_on_enable_timeout
                     and not enable_pending.started()
@@ -316,7 +320,10 @@ class CombatPrepare:
                 continue
 
             remaining = self._ocr_fast_combat_remaining_times()
-            if remaining <= 0:
+            if remaining is None:
+                zero_confirm.clear()
+                continue
+            if remaining == 0:
                 if not zero_confirm.started():
                     zero_confirm.start()
                 elif zero_confirm.reached():

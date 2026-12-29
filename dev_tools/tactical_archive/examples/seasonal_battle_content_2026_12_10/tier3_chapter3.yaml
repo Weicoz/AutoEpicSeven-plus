@@ -1,0 +1,34 @@
+event_id: seasonal_battle_content_2026_12_10
+tier: 3
+chapter: 3
+source: 落叶残华qwq / BV1MzCJz8EVH / 三级档案第3章
+turn_limit: 15
+lineup:
+  allies: [dominiel, arunka, surin, psyche]
+  enemies: [esther, enemy_upper, enemy_lower, ludwig]
+names:
+  dominiel: 月兔多米妮尔
+  arunka: 组长亚露嘉
+  surin: 封眼苏琳
+  psyche: 赛姬
+  esther: 艾丝黛
+  enemy_upper: 利纳柯
+  enemy_lower: 敌方下位白衣角色
+  ludwig: 黎明序曲鲁特比
+steps:
+  ascend: {actor: psyche, skill: 3, target: psyche, soulburn: null, caption: 末日之时, intent: 利纳柯两动后变身, turn: 3, at_ms: 24000}
+  accident: {actor: surin, skill: 3, target: esther, soulburn: null, caption: 偶发事故, intent: 点后排艾丝黛，等反击及守护之风结束, turn: 4, at_ms: 35500}
+  foresight: {actor: dominiel, skill: 3, target: null, soulburn: null, caption: 先见之明, intent: 敌方鲁特比行动后强化队伍, turn: 7, at_ms: 62500}
+  flash: {actor: arunka, skill: 3, target: null, soulburn: null, caption: 闪光轨迹, intent: 群攻压低敌方血量, turn: 8, at_ms: 71500}
+  push: {actor: surin, skill: 1, target: enemy_lower, soulburn: null, caption: 推击, intent: 普攻下位，绝灭是同回合追加而非下一手, turn: 9, at_ms: 81500}
+  finish: {actor: psyche, form: transcendent, skill: 2, target: enemy_lower, alternatives: [ludwig, enemy_upper], soulburn: true, caption: 光明激流, intent: 烧魂群攻，若下位已绝灭则点存活的鲁特比或利纳柯, turn: 10, burn_ms: 89267, at_ms: 90000}
+orders:
+  luoye: [ascend, accident, foresight, flash, push, finish]
+video:
+  id: BV1MzCJz8EVH
+  size: [960, 676]
+  preview_ms: 500
+  result_ms: 100667
+  result_tasks: false
+  result_turn: 10
+  notes: 预览已有三星，未核实全试用。开局利纳柯连续两动，赛姬第1回合破灭之光及第5、6回合终焉之光均非主动手。第9、10回合均见触点在下位。第10回合可见Cancel，不推断扣魂。录像在结算任务展开前结束。

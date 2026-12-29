@@ -31,6 +31,13 @@ EXPLORATION_MODULES = (
     "tests.dimensional_exploration.test_dimensional_exploration_oct01",
 )
 RUNNER_MODULES = ("tests.test_offline_runner",)
+TACTICAL_ARCHIVE_MODULES = (
+    "tests.tactical_archive.test_engine",
+    "tests.tactical_archive.test_version_check",
+    "tests.tactical_archive.test_vision",
+    "tests.tactical_archive.test_video",
+    "tests.tactical_archive.test_replay",
+)
 ARENA_MODULES = (
     "tests.arena.test_daily_batch",
     "tests.arena.test_npc_combat",
@@ -185,7 +192,8 @@ SUITES = {
            + CORE_MODULES + ACTIVITY_MODULES + COMBAT_MODULES + STORE_MODULES
            + HISTORICAL_REPLAY_MODULES + HISTORICAL_CAPTURE_MODULES + HISTORICAL_MANUAL_MODULES
            + SECRET_SHOP_MODULES + INTERACTION_MODULES + EQUIPMENT_REROLL_MODULES + ARENA_MODULES
-           + AUTOMATON_TOWER_MODULES + HALL_OF_TRIALS_MODULES + RUNTIME_MODULES,
+           + AUTOMATON_TOWER_MODULES + HALL_OF_TRIALS_MODULES + RUNTIME_MODULES + TACTICAL_ARCHIVE_MODULES,
+    "tactical_archive": TACTICAL_ARCHIVE_MODULES,
     "arena": ARENA_MODULES,
     "automaton_tower": AUTOMATON_TOWER_MODULES,
     "hall_of_trials": HALL_OF_TRIALS_MODULES,

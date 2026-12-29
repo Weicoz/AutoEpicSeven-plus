@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from module.config import server
+from module.exception import RequestHumanTakeover
 
 server.set_lang('global_cn')
 
@@ -265,7 +266,7 @@ class WorldBossReplayTests(unittest.TestCase):
         task = replay.task
         task.config = enabled_config()
         task.handle_network_error = lambda: False
-        task._handle_world_boss_touch_to_close = lambda **kw: False
+        task.handle_touch_to_close = lambda **kw: False
         task._is_world_boss_home = lambda **kw: 'CHOOSE_TEAM' in replay.frame['buttons']
         task._is_choose_team_ready = lambda **kw: 'CHOOSE_TEAM' in replay.frame['buttons']
         def attempts():
@@ -310,6 +311,21 @@ class WorldBossReplayTests(unittest.TestCase):
         self.assertTrue(task._claim_weekly_contribution_rewards())
         task._ocr_weekly_contribution_points.assert_called_once()
         self.assertEqual(task._weekly_contribution_tier_state.call_count, 2)
+        self.assertEqual(replay.actions, [])
+
+    def test_empty_support_team_stops_before_any_click(self):
+        empty = scene('WORLD_BOSS_SUPPORT_TITLE', 'WORLD_BOSS_SUPPORT_ZERO_POWER', 'AUTO_CONFIG')
+        for method in (Knights._enter_world_boss, Knights._world_boss_once):
+            with self.subTest(method=method.__name__):
+                replay = self.replay([empty])
+                with self.assertRaisesRegex(RequestHumanTakeover, 'support team is empty'):
+                    method(replay.task)
+                self.assertEqual(replay.actions, [])
+
+    def test_support_title_and_zero_power_must_coincide(self):
+        replay = self.replay([scene('WORLD_BOSS_SUPPORT_TITLE'), scene('WORLD_BOSS_SUPPORT_ZERO_POWER'),
+                              scene('CHOOSE_TEAM')])
+        self.assertEqual(replay.task._enter_world_boss(), 'entered')
         self.assertEqual(replay.actions, [])
 
     def test_zero_attempts_exit_without_any_click(self):

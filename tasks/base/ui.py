@@ -16,7 +16,7 @@ from module.base.button import ButtonWrapper
 from module.base.decorator import run_once
 from module.base.timer import Timer
 from module.base.utils import crop, extract_white_letters
-from module.exception import GameNotRunningError, GamePageUnknownError, SessionInterrupted
+from module.exception import GameNotRunningError, GamePageUnknownError, GameStuckError, SessionInterrupted
 from module.logger import logger
 from module.local_api.run_journal import record_current_ui_page
 from module.ocr.language import resolve_ocr_lang
@@ -43,6 +43,8 @@ from tasks.base.route_entry import match_route_entry
 from tasks.base.resource_bar import ResourceBarMixin
 from tasks.knights.assets.assets_knights_gvg import KNIGHTS_CREST, KNIGHTS_NOT_ENOUGH_PEOPLE
 from tasks.knights.assets.assets_knights_activity_entries import ACTIVITY_PANEL_CHECK
+from tasks.knights.assets.assets_knights_activity_support_entry import SUPPORT_CHECK
+from tasks.knights.assets.assets_knights_activity_weekly_task_entry import WEEKLY_TASK_CHECK
 from tasks.login.assets.assets_login import (
     LOGGED_OUT,
     LOGIN_AGE_RATING,
@@ -73,6 +75,7 @@ class UI(ResourceBarMixin, MainPage):
     ui_main_confirm_timer = Timer(0.2, count=0)
     UI_SWITCH_RETRY_SECONDS = 2
     UI_ENTRY_MATCH_TIMEOUT_SECONDS = 8
+    UI_INITIAL_PAGE_TIMEOUT_SECONDS = 10
 
     def _ui_dynamic_origin_store(self) -> dict[str, Page]:
         if not hasattr(self, "_ui_dynamic_origins"):
@@ -167,16 +170,10 @@ class UI(ResourceBarMixin, MainPage):
         self._ui_set_dynamic_origin(target, source)
 
     def _ui_match_route_entry(self, page: Page, button: ButtonWrapper):
-        prefer_lower = None
-        if page == page_main:
-            # ui_page_confirm() can take newer screenshots. Recheck the usable
-            # main page before reading its rank or matching an entry on that frame.
-            if not self.is_in_main():
-                return None
-            level = self.read_main_account_level()
-            if level is not None:
-                prefer_lower = level.milestone_unlocked
-        return match_route_entry(button, self.device.image, prefer_lower=prefer_lower)
+        # ui_page_confirm() may have taken a new screenshot with an overlay.
+        if page == page_main and not self.is_in_main():
+            return None
+        return match_route_entry(button, self.device.image)
 
     def _login_network_error_code(self) -> int | None:
         # An Android Confirm button alone must never authorize a restart.
@@ -378,6 +375,8 @@ class UI(ResourceBarMixin, MainPage):
         switch_retry = Timer(self.UI_SWITCH_RETRY_SECONDS, count=0)
         entry_wait_route = None
         entry_wait = Timer(self.UI_ENTRY_MATCH_TIMEOUT_SECONDS, count=4)
+        initial_wait = Timer(self.UI_INITIAL_PAGE_TIMEOUT_SECONDS, count=4)
+        unknown_frames = 0
         while 1:
             if skip_first_screenshot:
                 skip_first_screenshot = False
@@ -387,6 +386,7 @@ class UI(ResourceBarMixin, MainPage):
                 self.device.screenshot()
 
             if self.handle_ui_recovery():
+                unknown_frames = 0
                 continue
 
             if recover is not None:
@@ -400,6 +400,7 @@ class UI(ResourceBarMixin, MainPage):
                     # pending transition from before the handoff is now stale.
                     pending_source = pending_target = None
                     entry_wait_route = None
+                    initial_wait = None
 
             # Destination page
             if self.ui_page_appear(destination):
@@ -412,6 +413,7 @@ class UI(ResourceBarMixin, MainPage):
                 break
 
             if self.ui_additional():
+                unknown_frames = 0
                 continue
 
             # Other pages
@@ -431,6 +433,9 @@ class UI(ResourceBarMixin, MainPage):
                     continue
                 if self.ui_page_appear(page):
                     record_current_ui_page(page.name)
+                    # Once a route has started, its own transition and entry
+                    # guards apply, including slow loading after a click.
+                    initial_wait = None
                     if pending_source is not None and page != pending_target and not switch_retry.reached():
                         break
                     # Keep ui_goto deterministic: do not mix opportunistic side actions
@@ -474,7 +479,21 @@ class UI(ResourceBarMixin, MainPage):
             # if self.handle_popup_single():
             #     continue
             if self.handle_popup_confirm():
+                unknown_frames = 0
                 continue
+
+            if initial_wait is not None:
+                if not unknown_frames:
+                    initial_wait.reset()
+                unknown_frames += 1
+                if initial_wait.reached():
+                    # Preserve the scheduler's recoverable stuck-page path.
+                    # Record only route state, never an unclassified screenshot.
+                    Page.clear_connection()
+                    raise GameStuckError(
+                        f'No initial page for {destination} after {unknown_frames} frames '
+                        f'({self.UI_INITIAL_PAGE_TIMEOUT_SECONDS}s without a route or handled popup)'
+                    )
 
         # Reset connection
         Page.clear_connection()
@@ -709,8 +728,8 @@ class UI(ResourceBarMixin, MainPage):
         E7 入场顺序：
         1. 签到奖励（确认）
         2. 新英雄入池（可选择跳过 - 确认）
-        3. Buff 广告
-        4. 捆绑礼包（轻触关闭）
+        3. 捆绑礼包（轻触关闭）
+        4. Buff 广告
 
         Returns:
             If handled any popup.
@@ -721,9 +740,13 @@ class UI(ResourceBarMixin, MainPage):
         # The guild activity panel uses the same bottom close artwork as ads.
         # A usable panel belongs to the page graph: generic popup handlers must
         # not close it before ui_goto can follow a sibling-tab edge. Check color
-        # as well as the title, so a dimmed panel behind a real modal does not
-        # suppress that modal's normal recovery handlers.
-        if server_.lang == 'global_cn' and ACTIVITY_PANEL_CHECK.match_template_color(
+        # as well as shape, so a dimmed panel still allows popup recovery.
+        # CN has no localized panel title. Its two routed tabs use shared icons.
+        if server_.lang == 'cn':
+            if (SUPPORT_CHECK.match_template_color(self.device.image, threshold=25)
+                    or WEEKLY_TASK_CHECK.match_template_color(self.device.image, threshold=25)):
+                return False
+        elif server_.lang == 'global_cn' and ACTIVITY_PANEL_CHECK.match_template_color(
             self.device.image, threshold=25
         ):
             return False
@@ -758,17 +781,11 @@ class UI(ResourceBarMixin, MainPage):
             logger.info('Skipped tutorial popup')
             return True
 
-        # 5. Buff 广告 - 点击关闭
-        if self.handle_ad_buff_x_close(interval=2):
-            logger.info('Closed buff ad popup')
+        # A reward can leave the underlying panel's X visible.
+        if self.handle_popup_close():
             return True
 
-        # 6. 各种捆绑礼包/公告 - 轻触关闭
-        if self.handle_touch_to_close():
-            logger.info('Closed popup via touch to close')
-            return True
-
-        # 7. 国服启动公告：高频出现，允许作为全局兜底弹窗处理
+        # 国服启动公告：高频出现，允许作为全局兜底弹窗处理
         if server_.is_cn_server(self.config.Emulator_PackageName) and self.appear_then_click(
             LOGIN_ANNOUNCEMENT_CLOSE, interval=2
         ):

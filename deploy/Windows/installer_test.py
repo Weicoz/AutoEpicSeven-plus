@@ -101,7 +101,7 @@ D:/AlasRelease/AzurLaneAutoScript/toolkit/Lib/site-packages/adbutils/binaries/ad
 DataAdbDevice(serial='127.0.0.1:16384', status='device')
 DataAdbDevice(serial='127.0.0.1:16480', status='device')
 DataAdbDevice(serial='127.0.0.1:7555', status='device')
-Process: [ 100% ]
+Installation and update checks complete
 中文测试，！@#nfoir
 """
 

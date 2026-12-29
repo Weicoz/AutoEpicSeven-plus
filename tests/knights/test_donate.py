@@ -4,7 +4,7 @@ import json
 import subprocess
 import sys
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from module.config import server
 
@@ -289,6 +289,31 @@ class DonationReplayTests(unittest.TestCase):
             replay = DonationReplay(frames, clock, **options)
             result = replay.task._run_support_donate()
         return replay, result
+
+    def test_winter_recheck_only_after_first_confirmed_donation(self):
+        from tasks.activity import calendar
+
+        winter = next(event for event in calendar.load_calendar()
+                      if event.mode == 'nil_winter' and event.server_family == 'OVERSEA')
+        second = (PENGUIN, 3, 1, 'penguin_b', 328)
+        for confirmed in (True, False):
+            frames = [listing(STOCK_FIVE)] * 3
+            if confirmed:
+                frames += [listing(second, view=1)] * 4 + [listing(view=2, stocks={PENGUIN: 2}, bottom=True)] * 15
+            else:
+                frames += [listing(stocks={PENGUIN: 2})] * 60
+            with self.subTest(confirmed=confirmed), ControlledClock() as clock, patch(
+                    'tasks.activity.scheduling.active_activities', return_value=(winter,)):
+                replay = DonationReplay(frames, clock)
+                config = replay.task.config
+                config.is_task_enabled = lambda task: task == 'LimitedActivity'
+                config.LimitedActivity_GetNilWinterReward = True
+                self.assertEqual(replay.task._run_support_donate(), confirmed)
+                if confirmed:
+                    self.assertTrue(replay.clicks('donate_penguin_b'))
+                    config.task_call.assert_called_once_with('LimitedActivity', force_call=False)
+                else:
+                    config.task_call.assert_not_called()
 
     def test_entry_scans_top_without_swiping_before_donation(self):
         frames = [listing(STOCK_FIVE)] * 3 + [listing(stocks={PENGUIN: 3}, bottom=True)] * 15

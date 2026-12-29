@@ -1,0 +1,43 @@
+event_id: seasonal_battle_content_2026_12_10
+tier: special
+chapter: 2
+source: 小琴pdesire / BV1fACozUEAt / 特殊档案第2章（指定支援与自有英雄）
+turn_limit: null
+lineup:
+  allies: [dominiel, ray, byblis, axe]
+  enemies: [yufine, rinak, notos, charlotte]
+names:
+  dominiel: 月兔多米妮尔
+  ray: 死亡探究者雷伊
+  byblis: 调香师维波里丝
+  axe: 混沌秘社巨斧大将军
+  yufine: 兔女郎黑手党优芬妮
+  rinak: 利纳柯
+  notos: 诺托斯
+  charlotte: 夏绿蒂
+steps:
+  foresight: {actor: dominiel, skill: 3, target: null, soulburn: false, caption: 先见之明, intent: 利纳柯两动后强化我方, turn: 3, at_ms: 878000}
+  mist: {actor: ray, skill: 3, target: null, soulburn: false, caption: 死亡烟雾, intent: 对敌方全体施放烟雾, turn: 4, at_ms: 884000}
+  modify: {actor: ray, skill: 2, target: null, soulburn: false, caption: 人体改造, intent: 额外回合强化全队, turn: 5, at_ms: 892000}
+  perfume: {actor: byblis, skill: 3, target: null, soulburn: false, caption: 死亡气息, intent: 施放群体技能, turn: 6, at_ms: 895000}
+  sweep: {actor: axe, skill: 2, target: null, soulburn: false, caption: 连锁攻击, intent: 群攻后等夏绿蒂反击结束, turn: 7, at_ms: 903000}
+  sleep_front: {actor: dominiel, skill: 1, target: charlotte, soulburn: false, caption: 月光波动, intent: 攻击前排夏绿蒂, turn: 8, at_ms: 910000}
+  defeat_front: {actor: ray, skill: 1, target: charlotte, soulburn: false, caption: 药物实验, intent: 收掉夏绿蒂, turn: 12, at_ms: 920000}
+  burn_rose: {actor: byblis, skill: 1, target: notos, soulburn: true, caption: 玫瑰微风, intent: 烧魂攻击诺托斯, turn: 13, burn_ms: 924000, at_ms: 927000}
+  sleep_notos: {actor: dominiel, skill: 1, target: notos, soulburn: false, caption: 月光波动, intent: 使诺托斯睡眠, turn: 16, at_ms: 940000}
+  strike_notos: {actor: axe, skill: 3, target: notos, soulburn: false, caption: 血气一击, intent: 攻击诺托斯并留意神圣牺牲, turn: 17, at_ms: 946000}
+  sleep_yufine: {actor: ray, skill: 1, target: yufine, soulburn: false, caption: 药物实验, intent: 转攻后排优芬妮, turn: 18, at_ms: 951000}
+  renew: {actor: dominiel, skill: 3, target: null, soulburn: false, caption: 先见之明, intent: 再次强化全队, turn: 21, at_ms: 959000}
+  rose: {actor: byblis, skill: 1, target: rinak, soulburn: false, caption: 玫瑰微风, intent: 攻击利纳柯, turn: 22, at_ms: 966000}
+  defeat_notos: {actor: axe, skill: 3, target: notos, soulburn: false, caption: 血气一击, intent: 再次击倒诺托斯, turn: 24, at_ms: 972000}
+  burn_experiment: {actor: ray, skill: 1, target: yufine, soulburn: true, caption: 药物实验, intent: 烧魂攻击仅剩的优芬妮, turn: 26, burn_ms: 978000, at_ms: 979000}
+  finish: {actor: dominiel, skill: 1, target: yufine, soulburn: false, caption: 月光波动, intent: 普攻收尾, turn: 27, at_ms: 982000}
+orders:
+  xiaoqin: [foresight, mist, modify, perfume, sweep, sleep_front, defeat_front, burn_rose, sleep_notos, strike_notos, sleep_yufine, renew, rose, defeat_notos, burn_experiment, finish]
+video:
+  id: BV1fACozUEAt
+  size: [1546, 1080]
+  preview_ms: 858500
+  result_ms: 986000
+  result_turn: 27
+  notes: 关卡无任务。指定支援月兔在前排，后排巨斧、上位调香师、下位雷伊为自有英雄。录像面板雷伊速度281、效果命中103%，调香师速度228、效果命中117%，巨斧生命25042、速度176、暴击率99%、暴击伤害279%（生命及破灭套）；仅为录像配置，不是最低门槛。烧魂Cancel见924秒和978秒。第15回合的玫瑰色人生是利纳柯行动时触发，不另计手。单体目标按受击画面核对，群体技能未核点选对象。

@@ -54,7 +54,6 @@ from tasks.activity.assets.assets_activity_artena_forge import (
     ARTENA_DAILY_CHECK,
     ARTENA_DELIVERY,
     ARTENA_DELIVERY_BORDER,
-    ARTENA_DISMISS,
     ARTENA_DOT,
     ARTENA_DOUBLE,
     ARTENA_FAILED,
@@ -114,6 +113,8 @@ from tasks.activity.assets.assets_activity_artena_forge import (
     OCR_ARTENA_STORAGE,
 )
 from tasks.activity.calendar import active_activities
+from tasks.base.assets.assets_base_popup import AD_BUFF_X_CLOSE
+from tasks.base.popup import match_active_close
 from tasks.base.ui import UI
 
 
@@ -146,8 +147,11 @@ def lobby_storage_full(image, config=None):
 class _UpgradeQuote:
     """Bounds for displayed silver values, including abbreviated balances."""
 
-    wallet: tuple[float, float]
+    wallet: tuple[float, float] | None
     costs: dict[str, tuple[float, float]]
+
+    def complete(self, choices):
+        return self.wallet is not None and len(self.costs) == len(choices)
 
     def missed(self, current, sent, pending):
         """The actual debit must uniquely identify the paid subset, even with rounding."""
@@ -179,14 +183,14 @@ class ArtenaForge(UI):
 
     def _story(self):
         image = self.device.image
-        if ARTENA_LEVEL_UP.match_template_color(image) and ARTENA_DISMISS.match_template_color(image):
+        if ARTENA_LEVEL_UP.match_template_color(image) and match_active_close(image):
             # ui_goto runs generic ad recovery on this same frame. Refresh
             # first so the level-up close hint cannot trigger two clicks.
             timeout = Timer(5).start()
-            while ARTENA_LEVEL_UP.match_template_color(image) and ARTENA_DISMISS.match_template_color(image):
+            while ARTENA_LEVEL_UP.match_template_color(image) and match_active_close(image):
                 if timeout.reached():
                     raise GameStuckError("Artena level-up")
-                self._tap(ARTENA_DISMISS)
+                self._tap(AD_BUFF_X_CLOSE)
                 self.device.screenshot()
                 image = self.device.image
             return True
@@ -261,8 +265,8 @@ class ArtenaForge(UI):
             else:
                 self.device.screenshot()
             image = self.device.image
-            if ARTENA_LEVEL_UP.match_template_color(image) and ARTENA_DISMISS.match_template_color(image):
-                self._tap(ARTENA_DISMISS)
+            if ARTENA_LEVEL_UP.match_template_color(image) and match_active_close(image):
+                self._tap(AD_BUFF_X_CLOSE)
             elif ARTENA_CHECK.match_template_color(image) and ARTENA_UPGRADES.match_template_color(image):
                 # A previous session can leave the upgrade panel covering
                 # the workshop controls. Restore the normal view first.
@@ -452,6 +456,7 @@ class ArtenaForge(UI):
     def _upgrade_quote(self, choices):
         balance = self._silver_digits()
         if balance is None:
+            logger.info("Artena: batch rejected, silver balance not visible")
             return None
         # Lit arrows prove individual affordability only. Read all costs
         # and the wallet in one pass, never between taps or on stale frames.
@@ -460,21 +465,32 @@ class ArtenaForge(UI):
         ocr = Ocr(ARTENA_SILVER_BALANCE, lang=resolve_ocr_lang(self.config), name="ArtenaUpgradeSilver")
         readings = ocr.ocr_multi_lines(fields)
         if len(readings) != len(fields):
+            logger.info(f"Artena: batch rejected, read {len(readings)} of {len(fields)} fields")
             return None
-        amounts = []
-        for text, score in readings:
-            raw = text.strip().upper()
+        # A weak neighbour vetoes a batch, but must not erase a reliable
+        # price for the single lit card we may request instead.
+        amounts = {}
+        details = []
+        for name, (text, score) in zip(["wallet", *(c.name for c in choices)], readings):
+            raw = "".join(text.split()).upper()
             value = self._number(raw)
-            if score < 0.85 or value is None or (amounts and not value) or ("." in raw and raw[-1] not in "KMB"):
-                return None
+            details.append(f"{name}={text!r}@{score:.3f}")
+            if not 0.85 <= score <= 1:
+                details[-1] += " (low confidence)"
+                continue
+            if value is None or (name != "wallet" and not value) or ("." in raw and raw[-1] not in "KMB"):
+                details[-1] += " (invalid amount)"
+                continue
             # Abbreviated amounts have lost precision. Reserve a display
             # unit on either side instead of spending a rounded balance.
             unit = 0
             if raw[-1] in "KMB":
                 decimals = len(raw[:-1].partition(".")[2])
                 unit = {"K": 1000, "M": 10**6, "B": 10**9}[raw[-1]] / 10**decimals
-            amounts.append((max(0, value - unit), value + unit))
-        return _UpgradeQuote(amounts[0], dict(zip((c.name for c in choices), amounts[1:])))
+            amounts[name] = (max(0, value - unit), value + unit)
+        status = "quoted" if len(amounts) == len(fields) else "batch rejected"
+        logger.info(f"Artena: {status} {', '.join(details)}")
+        return _UpgradeQuote(amounts.pop("wallet", None), amounts)
 
     def _upgrade_batch(self, choices, pending=(), *, quote=_UNREAD_QUOTE):
         """Budget one level per visible card, then tap from right to left."""
@@ -484,8 +500,14 @@ class ArtenaForge(UI):
             if len(choices) < 2:
                 return choices
             quote = self._upgrade_quote(choices)
-        if quote is None:
-            return [] if pending else choices[:1]
+        if quote is None or not quote.complete(choices):
+            if pending:
+                return []
+            if quote and quote.wallet is not None:
+                cost = quote.costs.get(choices[0].name)
+                if not quote.wallet[0] or (cost and cost[1] > quote.wallet[0]):
+                    return []
+            return choices[:1]
         # A late payment may still debit the displayed balance. Reserve it
         # before selecting new levels, without issuing that request again.
         remaining = quote.wallet[0] - sum(quote.costs[name][1] for name in pending)
@@ -624,7 +646,10 @@ class ArtenaForge(UI):
         # Key pending requests by skill and price, never by a slot that
         # another card can occupy after the batch compacts.
         payment = {}
+        last_costs = {}
         sent_slots = {}
+        sent_wallet = None
+        previous_row = None
         before_payment = None
         checked_row = None
         quote_refresh = Timer(0.4)
@@ -693,8 +718,8 @@ class ArtenaForge(UI):
                 # The old list briefly reappears after a dismissal. Its
                 # reward dots are no longer actionable.
                 if closing_orders or (leaving and daily_pending is None):
-                    if ARTENA_DISMISS.match_template_color(image):
-                        self._tap(ARTENA_DISMISS)
+                    if match_active_close(image):
+                        self._tap(AD_BUFF_X_CLOSE)
                     continue
                 # The claimed card moves to the end. Never carry its old
                 # position over to the next reward or tap a moving card.
@@ -709,8 +734,8 @@ class ArtenaForge(UI):
                     daily_pending = None
                     daily_checked = True
                 if leaving:
-                    if ARTENA_DISMISS.match_template_color(image):
-                        self._tap(ARTENA_DISMISS)
+                    if match_active_close(image):
+                        self._tap(AD_BUFF_X_CLOSE)
                     continue
                 if not ARTENA_DAILY.match_template_color(image):
                     continue
@@ -724,9 +749,9 @@ class ArtenaForge(UI):
                     before = self._completed_deliveries()
                     if self._tap(target):
                         daily_pending = before
-                elif ARTENA_DELIVERY.match_template_color(image) and ARTENA_DISMISS.match_template_color(image):
+                elif ARTENA_DELIVERY.match_template_color(image) and match_active_close(image):
                     daily_checked = True
-                    closing_orders = self._tap(ARTENA_DISMISS)
+                    closing_orders = self._tap(AD_BUFF_X_CLOSE)
                 continue
             if ARTENA_SUCCESS.match_template_color(image) and ARTENA_SUCCESS_CONFIRM.match_template_color(image):
                 # A result is confirmed progress. A slow reward animation
@@ -751,8 +776,8 @@ class ArtenaForge(UI):
             if ARTENA_REQUIREMENTS.match_template_color(image) and ARTENA_BEGIN.match_template_color(image):
                 opening_panel = None
                 if leaving:
-                    if ARTENA_DISMISS.match_template_color(image):
-                        self._tap(ARTENA_DISMISS)
+                    if match_active_close(image):
+                        self._tap(AD_BUFF_X_CLOSE)
                     continue
                 if self._tap(ARTENA_BEGIN):
                     challenge_attempted = True
@@ -773,8 +798,8 @@ class ArtenaForge(UI):
                         stalled.reset()
                         last_progress = progress
                 continue
-            if ARTENA_LEVEL_UP.match_template_color(image) and ARTENA_DISMISS.match_template_color(image):
-                self._tap(ARTENA_DISMISS)
+            if ARTENA_LEVEL_UP.match_template_color(image) and match_active_close(image):
+                self._tap(AD_BUFF_X_CLOSE)
                 check_upgrades = True
                 continue
             if ARTENA_BOX.match_template_color(image):
@@ -783,15 +808,15 @@ class ArtenaForge(UI):
                 # The overseas close hint appears before the sale button.
                 # A populated first slot rules out an empty box during fade-in.
                 empty = (ARTENA_BOX_EMPTY.match_template_color(image) if server.lang == "cn" else
-                         opening_panel is None and ARTENA_DISMISS.match_template_color(image)
+                         opening_panel is None and match_active_close(image)
                          and self.image_color_count(area_offset(ARTENA_BOX_FIRST_ITEM.area, ARTENA_BOX.button_offset),
                                                     (248, 248, 246), threshold=20, count=4000))
                 if leaving or empty:
-                    if not ARTENA_DISMISS.match_template_color(image):
+                    if not match_active_close(image):
                         continue
                     from_full = False
                     opening_panel = None
-                    self._tap(ARTENA_DISMISS)
+                    self._tap(AD_BUFF_X_CLOSE)
                 elif ARTENA_SELL.match_template_color(image):
                     opening_panel = None
                     pending_sale = self._tap(ARTENA_SELL)
@@ -805,43 +830,66 @@ class ArtenaForge(UI):
                     continue
                 # Never repeat a payment on timeout. A lost tap or an
                 # unreadable transition must not force a full game restart.
-                timed_out = panel_timeout.reached()
-                choices = [] if timed_out or (leaving and not payment) else self._upgrade_choice(
-                    ARTENA_UPGRADES.button_offset,
+                # Give a new row first seen before the deadline one last
+                # settling check. Moving cards cannot extend it indefinitely.
+                timed_out = panel_timeout.reached() and (
+                    not payment or next_offer is None or panel_timeout.current_time() > 7
                 )
-                if choices is None:
+                choices = self._upgrade_choice(ARTENA_UPGRADES.button_offset)
+                row = None if choices is None else {c.name: c.area[0] // 225 for c in choices}
+                if row != previous_row:
+                    logger.info(f"Artena: upgrade slots {previous_row} -> {row}, pending={list(payment)}")
+                    previous_row = row
+                if choices is None and not timed_out:
                     next_offer = None
                     continue
-                prices = {choice.name: self._price(choice) for choice in choices}
-                current = [(c.name, c.area, (prices[c.name] > 180).tobytes()) for c in choices]
+                prices = {choice.name: self._price(choice) for choice in choices or ()}
                 unchanged = {}
-                if payment and not timed_out:
-                    # Moving a card or lighting up an unrelated offer does
-                    # not prove any requested upgrade has taken effect.
-                    unchanged = {name: old for name, old in payment.items()
-                                 if name in prices and self._same_price(old, prices[name])}
-                    if len(unchanged) == len(payment):
-                        next_offer = None
-                        continue
-                    # A price can update before its neighbours slide. Check
-                    # every actionable slot across the reorder, once per
-                    # batch. No old coordinates survive into the next one.
-                    if not leaving and not budget.reached():
-                        if current != next_offer:
-                            next_offer = current
-                            settling.reset()
-                            continue
-                        if not settling.reached():
-                            continue
-                        # A settled new price for the same skill permits a
-                        # new level. One successful tap does not confirm its
-                        # neighbours: never replay an unchanged paid offer.
-                        for choice in choices:
-                            if choice.name in payment and choice.name not in unchanged:
-                                self.device.click_record_remove(choice)
-                                self.interval_clear(choice)
                 batch = []
-                if choices and not leaving and not budget.reached():
+                buying = not timed_out and not leaving and not budget.reached()
+                quote = self._UNREAD_QUOTE
+                if buying and choices:
+                    wallet = self.image_crop(OCR_ARTENA_SILVER, copy=False)
+                    wallet_key = (wallet.min(axis=2) > 180).tobytes()
+                # Finish observing a pending payment even on scheduler
+                # yield. A different wallet only warrants a fresh quote.
+                if (not timed_out and choices and payment and (not buying or wallet_key == sent_wallet)
+                        and all(name in prices and self._same_price(old, prices[name]) for name, old in payment.items())):
+                    next_offer = None
+                    continue
+                if buying and choices:
+                    check = (row, wallet_key, [(price > 180).tobytes() for price in prices.values()])
+                    if check == checked_row and not quote_refresh.reached():
+                        continue
+                    changed = check != checked_row
+                    checked_row = check
+                    quote_refresh.reset()
+                if payment and buying:
+                    # A pulsing arrow and antialiasing change individual
+                    # pixels. Settle on the physical slots and the displayed
+                    # amounts of previously requested skills instead.
+                    repeated = prices.keys() & last_costs.keys()
+                    current_costs = {}
+                    if repeated:
+                        quote = self._upgrade_quote(choices)
+                        for name in repeated:
+                            old = last_costs[name]
+                            new = quote.costs.get(name) if quote else None
+                            current_costs[name] = new
+                            if not old or not new or new[0] <= old[1] or name == "ARTENA_FIRST_UPGRADE":
+                                unchanged[name] = prices[name]
+                        if payment.keys() <= unchanged.keys():
+                            next_offer = None
+                            continue
+                    current = (row, current_costs)
+                    if current != next_offer:
+                        logger.info(f"Artena: settling row {row}, previous costs={last_costs}, now={current_costs}")
+                        next_offer = current
+                        settling.reset()
+                        continue
+                    if not settling.reached():
+                        continue
+                if choices and buying:
                     # A partial update is not an empty carousel. Keep
                     # observing delayed prices. Only consider a retry on
                     # the original row, after the normal click interval.
@@ -850,26 +898,21 @@ class ArtenaForge(UI):
                                   or not all(self.interval_is_reached(c, interval=2) for c in choices)
                                   or not self._partial_upgrade_row(sent_slots, choices)):
                         continue
-                    quote = None
-                    changed = False
-                    if len(choices) > 1 or retry:
-                        # Limit OCR retries on an identical row without
-                        # making a transient bad reading permanent. A new
-                        # wallet or price bypasses this cache immediately.
-                        wallet = self.image_crop(OCR_ARTENA_SILVER, copy=False)
-                        check = (current, (wallet.min(axis=2) > 180).tobytes())
-                        if check == checked_row and not quote_refresh.reached():
-                            continue
-                        changed = check != checked_row
-                        checked_row = check
-                        quote_refresh.reset()
+                    if quote is self._UNREAD_QUOTE:
                         quote = self._upgrade_quote(choices)
                     if retry:
-                        if not quote or not before_payment.missed(quote, sent_slots, unchanged):
+                        if (not quote or not quote.complete(choices)
+                                or not before_payment.missed(quote, sent_slots, unchanged)):
                             continue
                         logger.info(f"Artena: partial debit {before_payment.wallet} -> {quote.wallet}, "
                                     f"retry unpaid skills once: {list(unchanged)}")
                         unchanged = {}
+                    # Give transient low confidence a fresh frame before
+                    # falling back to one individually affordable card.
+                    if (not payment and len(choices) > 1 and quote
+                            and not quote.complete(choices) and next_offer != row):
+                        next_offer = row
+                        continue
                     batch = self._upgrade_batch(choices, unchanged, quote=quote)
                     if not batch:
                         # A zero or stale wallet vetoes payment, but does
@@ -888,14 +931,20 @@ class ArtenaForge(UI):
                             break
                         if budget.reached():
                             break
+                        if not retry and choice.name in last_costs:
+                            self.device.click_record_remove(choice)
+                            self.interval_clear(choice)
                         if self._tap(choice):
                             sent[choice.name] = choice.area
+                            last_costs[choice.name] = quote.costs.get(choice.name) if quote else None
                     if sent:
                         # Mixing outstanding payments from two bursts would
                         # make attribution by wallet delta ambiguous. A retry
                         # never creates another retry allowance either.
-                        before_payment = quote if not retry and not unchanged else None
+                        allow_retry = not retry and not unchanged and quote and quote.complete(choices)
+                        before_payment = quote if allow_retry else None
                         sent_slots = sent
+                        sent_wallet = wallet_key
                         if payment:
                             stalled.reset()
                         payment = {**unchanged, **{name: prices[name] for name in sent}}
@@ -903,13 +952,15 @@ class ArtenaForge(UI):
                         panel_timeout.reset()
                         logger.info(f"Artena: requested upgrades {list(sent)}, pending from prior row={list(unchanged)}")
                 else:
-                    reason = ("unconfirmed after 6s" if timed_out else "scheduler yield" if leaving
-                              else "session ended" if budget.reached() else "all locked or red prices")
-                    pending = payment if timed_out else unchanged
+                    reason = (f"unconfirmed after {panel_timeout.current_time():.1f}s" if timed_out else "scheduler yield"
+                              if leaving else "session ended" if budget.reached() else "all locked or red prices")
+                    pending = payment if not buying else unchanged
                     logger.info(f"Artena: close upgrades ({reason}), available={list(prices)}, pending={list(pending)}")
                     if payment and not timed_out:
                         stalled.reset()
                     payment.clear()
+                    last_costs.clear()
+                    previous_row = None
                     panel_timeout.clear()
                     next_offer = checked_row = None
                     check_upgrades = False

@@ -1,0 +1,39 @@
+event_id: seasonal_battle_content_2026_12_10
+tier: 2
+chapter: 3
+source: 落叶残华qwq / BV1MzCJz8EVH / 二级档案第3章
+turn_limit: 15
+lineup:
+  allies: [psyche, schniel, corvus, eda]
+  enemies: [rhianna, enemy_upper, ray, enemy_front]
+names:
+  psyche: 赛姬
+  schniel: 修尼尔
+  corvus: 黑暗的科尔布思
+  eda: 庆典艾妲
+  rhianna: 里安娜路西艾拉
+  enemy_upper: 敌方上位暗属性骑士
+  ray: 死亡探究者雷伊
+  enemy_front: 敌方前排白衣光属性骑士
+steps:
+  festival: {actor: eda, skill: 3, target: null, soulburn: null, caption: 我来试一试, intent: 群攻后等待结局已定自动施放, turn: 5, turn_ms: 30500, at_ms: 32400}
+  sweep: {actor: schniel, skill: 3, target: null, soulburn: null, caption: 慢走不送, intent: 接续群攻压低敌方血量, turn: 6, at_ms: 49000}
+  strike: {actor: psyche, skill: 1, target: enemy_front, alternatives: [rhianna], soulburn: null, caption: 破灭之光, intent: 用基础形态普攻敌方白衣前排, turn: 7, at_ms: 59500}
+  smite: {actor: corvus, skill: 3, target: enemy_front, alternatives: [rhianna], soulburn: null, caption: 魔神降临, intent: 用第三技能击倒白衣前排, turn: 8, at_ms: 65000}
+  weaken: {actor: eda, skill: 1, target: rhianna, soulburn: null, caption: 好害羞, intent: 普攻仅剩的里安娜路西艾拉, turn: 10, at_ms: 79000}
+  finish: {actor: psyche, skill: 1, target: rhianna, soulburn: null, caption: 破灭之光, intent: 保持基础形态普攻收尾，不变身, turn: 11, at_ms: 84500}
+orders:
+  luoye: [festival, sweep, strike, smite, weaken, finish]
+# 两个群攻和两次前排攻击各自可能乱速，前排倒下后转向里安娜路西艾拉。
+exchange: [[festival], [sweep], [strike], [smite]]
+after: {strike: sweep, smite: festival}
+video:
+  id: BV1MzCJz8EVH
+  size: [960, 676]
+  preview_ms: 500
+  result_ms: 92500
+  annotations:
+    32400: {rgb_sha256_128: bc5e4fec50eca13b1acb841b4d87ca84, 施放者: 庆典艾妲}
+    79000: {rgb_sha256_128: 5bb4f99015248740db4fac22c8c58495, 施放者: 庆典艾妲}
+  result_turn: 11
+  notes: 预览已勾选首次完成、20回合和15回合条件；本局第11回合胜利，未核是否全为试用英雄。敌方上位及前排姓名未核。第3回合的解毒为修尼尔自动触发。第5回合公告遮挡回合数，30500毫秒可见艾妲及回合数。前两手群攻只见点技能；第7、8回合分别在约58300、64100毫秒点白衣前排；第10、11回合在78000、83666毫秒点后排。全程未核到Cancel，烧魂留未知。

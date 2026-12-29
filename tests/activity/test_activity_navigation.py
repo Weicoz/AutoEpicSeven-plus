@@ -47,6 +47,15 @@ class ActivityNavigationRecognitionTests(ActivityReplayCase):
         family = 'CN' if lang == 'cn' else 'OVERSEA'
         return next(w for w in load_calendar() if w.mode == 'nil_winter' and w.server_family == family)
 
+    def test_winter_sidebar_missing_character_keeps_stable_target(self):
+        normalize = ActivityNavigationMixin._activity_text
+        box = (24, 464, 158, 488)
+        previous = [(normalize('共度温暖冬日'), box)]
+        current = [(normalize('共度温冬日'), box)]
+        self.assertTrue(ActivityNavigationMixin._activity_list_stable(previous, current))
+        self.assertFalse(ActivityNavigationMixin._activity_list_stable(previous, [(current[0][0], (24, 393, 158, 417))]))
+        self.assertNotEqual(normalize('倪尔的礼物兑换所'), current[0][0])
+
     def test_winter_pages_are_not_previous_event_pages(self):
         self.set_activity_time(datetime.fromisoformat("2026-12-18T10:00:00+08:00"))
         self.addCleanup(server.set_lang, server.lang)

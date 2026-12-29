@@ -148,6 +148,16 @@ class ProgressFlowTests(unittest.TestCase):
                 self.assertEqual(reads, 1)
                 self.assertIn("target", watch.delays[0])
 
+    def test_running_detail_waits_for_foreground_prompt_to_disappear(self):
+        watch, result, reads = run_progress([
+            frame(0, WINDOW, INTERRUPT, X, "TOUCH_TO_CLOSE"),
+            frame(.2, WINDOW, INTERRUPT, X, "TOUCH_TO_CLOSE"),
+            frame(.4, WINDOW, INTERRUPT, X), frame(.6, CHECK),
+        ])
+        self.assertEqual(result, "running")
+        self.assertEqual(watch.actions, [(0, "TOUCH_TO_CLOSE"), (.4, X)])
+        self.assertEqual(reads, 1)
+
     def test_already_open_detail_does_not_settle_or_interrupt(self):
         watch, result, _ = run_progress([
             frame(0, WINDOW, INTERRUPT, X, SETTLE), frame(.3, CHECK),

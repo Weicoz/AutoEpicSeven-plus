@@ -56,6 +56,7 @@
         ]
       ],
       "used_by": [
+        "tests.store.test_purchase.PurchaseReplayTests.test_conquest_wallet_uses_point_icon_and_rejects_missing_currency",
         "tests.arena.test_captures.CapturedArenaTests.test_challenge_ready_requires_bright_list_button",
         "tests.arena.test_captures.CapturedArenaTests.test_fast_battle_animation_keeps_challenge_visible_under_overlay",
         "tests.arena.test_captures.CapturedArenaTests.test_fast_prepare_controls_are_separate_from_list_and_result",

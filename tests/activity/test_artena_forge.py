@@ -3,6 +3,7 @@
 import subprocess
 import sys
 import unittest
+from copy import deepcopy
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -18,7 +19,7 @@ from module.exception import GameStuckError
 from module.idle import IdleWindow
 from module.ocr.ocr import Ocr
 from tasks.activity.artena_forge import ArtenaForge, lobby_storage_full
-from tasks.activity.artena_schedule import ForgeSchedule
+from tasks.activity.artena_schedule import ForgeSchedule, _forge_mode
 from tasks.activity.assets.assets_activity_artena_forge import (
     ARTENA_CHECK,
     ARTENA_FEVER,
@@ -272,7 +273,7 @@ class ArtenaTests(unittest.TestCase):
                 self.assertEqual(self.overseas(name).task._read_window(), 41 * 86400 + minutes * 60)
         r = self.overseas("start", "level", "full", "box", "ready", "claimed")
         self.assertTrue(r.task.forge(2.4))
-        self.assertEqual(r.actions, [(0, "ARTENA_STRIKE"), (1, "ARTENA_DISMISS"), (2, "ARTENA_STORAGE"),
+        self.assertEqual(r.actions, [(0, "ARTENA_STRIKE"), (1, "AD_BUFF_X_CLOSE"), (2, "ARTENA_STORAGE"),
                                      (3, "ARTENA_SELL"), (4, "ARTENA_QUEST_READY")])
 
     def test_overseas_sale_and_daily_receipt(self):
@@ -281,7 +282,7 @@ class ArtenaTests(unittest.TestCase):
         self.assertTrue(r.task.forge(4.9))
         self.assertEqual(r.actions, [(0, "ARTENA_STORAGE"), (2, "ARTENA_SELL"), (3, "ARTENA_UPGRADE"),
                                      (4, "ARTENA_CLOSE_UPGRADES"), (5, "ARTENA_ORDERS"),
-                                     (6, "ARTENA_CLAIM"), (9, "ARTENA_DISMISS")])
+                                     (6, "ARTENA_CLAIM"), (9, "AD_BUFF_X_CLOSE")])
         self.assertEqual(self.overseas("complete").task._completed_deliveries(), 5)
 
         # The receipt is followed by a long toast and a slow return. Only
@@ -291,7 +292,7 @@ class ArtenaTests(unittest.TestCase):
         for frame, delay in zip(r.frames[1:], (2, 2, 9, 2, 5, 1)):
             frame["seconds"] = delay
         self.assertTrue(r.task.forge(20.9))
-        self.assertEqual(r.actions, [(0, "ARTENA_ORDERS"), (1, "ARTENA_CLAIM"), (3, "ARTENA_DISMISS"),
+        self.assertEqual(r.actions, [(0, "ARTENA_ORDERS"), (1, "ARTENA_CLAIM"), (3, "AD_BUFF_X_CLOSE"),
                                      (4, "ARTENA_UPGRADE"), (5, "ARTENA_CLOSE_UPGRADES")])
 
     def test_overseas_challenge(self):
@@ -300,7 +301,61 @@ class ArtenaTests(unittest.TestCase):
         self.assertEqual(r.actions, [(0, "ARTENA_CLOSE_UPGRADES"), (1, "ARTENA_CHALLENGE"),
                                      (2, "ARTENA_BEGIN"), (4, "ARTENA_STRIKE"), (5, "ARTENA_SUCCESS_CONFIRM")])
 
+    def _replay_silver_rows(self):
+        # Dec 27 global logs supply amounts and clicked names, not confidence,
+        # post-click frames or the other card positions. Simulate those on
+        # the five real eligible slots, preserving priority and click order.
+        rows = (
+            ("59.31B 698.63M 656.67M 604.27M 399.48M 411.92M", "LIGHTNING_UP POWER PRECISION SPEED CRITICAL"),
+            ("58.61B 656.67M 604.27M 399.48M 411.92M 656.84M", "LIGHTNING_UP PRECISION CRITICAL SPEED FOOTWORK"),
+            ("57.95B 604.27M 399.48M 411.92M 382.07M 656.84M", "LIGHTNING_UP PRECISION CRITICAL BAG FOOTWORK"),
+            ("71.54B 720.24M 837.05M 716.39M 399.48M 411.92M", "FIRE_UP JUMP_UP POWER PRECISION CRITICAL"),
+            ("68.46B 741.86M 677.63M 358.19M 424.19M 436.65M", "POWER SPEED DOUBLE PRECISION CRITICAL"),
+        )
+        order = [title.name for title in ArtenaForge.UPGRADES]
+
+        def play(frames, delays, weak, expected):
+            r = self.overseas(*("moving" if row is None else "speed" for row in frames), "poor", "poor", "after")
+            for index, delay in delays.items():
+                r.frames[index]["seconds"] = delay
+            select = r.task._upgrade_choice
+
+            def choices(offset):
+                cards = select(offset)
+                if not cards:
+                    return cards
+                names = rows[frames[r.index]][1].split()
+                for card, name in zip(sorted(cards, key=lambda c: c.area[0]), names):
+                    card.name = "ARTENA_" + name
+                    # Move an arrow highlight across the edge of the price.
+                    x, y = card.area[:2]
+                    r.image[y + 6:y + 9, x + 2:x + 5] = 255 if r.index % 2 else 0
+                return sorted(cards, key=lambda c: order.index(c.name))
+
+            def read(fields):
+                values = rows[frames[r.index]][0].split()
+                self.assertEqual(len(fields), len(values))
+                return [(value, 0.80 if i == 5 and r.index in weak else 0.99) for i, value in enumerate(values)]
+
+            with patch.object(r.task, "_upgrade_choice", choices), patch.object(Ocr, "ocr_multi_lines", side_effect=read):
+                self.assertTrue(r.task.forge(sum(frame.get("seconds", 0.5) for frame in r.frames[1:]) - 0.1))
+            actions = [(index, "ARTENA_" + name) for index, names in expected for name in names.split()]
+            self.assertEqual(r.actions, actions + [(len(frames) + 1, "ARTENA_CLOSE_UPGRADES")])
+
+        # One untrusted price must not turn into five payments. Subsequent
+        # slides remove each of the first two skills. Re-read every new row.
+        play([0, 0, None, 1, 1, None, 2, 2], {}, range(8), [(1, "POWER"), (4, "SPEED"), (7, "LIGHTNING_UP")])
+        # A transient low score recovers on a fresh frame. Changing pixels
+        # alone never justify repeating the row, even after the tap interval.
+        play([0, 0, 0, 0, 0], {2: 2.1}, {0}, [(1, "CRITICAL SPEED PRECISION POWER LIGHTNING_UP")])
+        # The new prices first appear just before the 6s deadline. Finish
+        # verifying this row, then use its current coordinates for all taps.
+        play([3, None, 4, 4], {1: 5.2, 2: 0.6}, set(), [
+            (0, "CRITICAL PRECISION POWER JUMP_UP FIRE_UP"), (3, "CRITICAL PRECISION DOUBLE SPEED POWER"),
+        ])
+
     def test_overseas_upgrades_and_orders(self):
+        self._replay_silver_rows()
         for name, expected in (("power", "ARTENA_POWER"), ("arrow", "ARTENA_POWER"), ("speed", "ARTENA_SPEED")):
             with self.subTest(name=name):
                 self.assertEqual(self.overseas(name).task._upgrade_choice()[0].name, expected)
@@ -360,7 +415,7 @@ class ArtenaTests(unittest.TestCase):
     def test_forge_sale_and_quest(self):
         r = self.replay("start", "level", "full", "full", "box", "box", "ready", "ready", "claimed")
         self.assertTrue(r.task.forge(3.9))
-        self.assertEqual(r.actions, [(0, "ARTENA_STRIKE"), (1, "ARTENA_DISMISS"), (2, "ARTENA_STORAGE"),
+        self.assertEqual(r.actions, [(0, "ARTENA_STRIKE"), (1, "AD_BUFF_X_CLOSE"), (2, "ARTENA_STORAGE"),
                                      (4, "ARTENA_SELL"), (6, "ARTENA_QUEST_READY")])
         self.assertEqual(r.index, 8)
         # A fresh automatic craft may finish before we see the empty box.
@@ -374,6 +429,8 @@ class ArtenaTests(unittest.TestCase):
         self.assertEqual(r.actions, [(0, "ARTENA_STORAGE"), (1, "ARTENA_SELL"), (3, "ARTENA_QUEST_READY")])
 
     def test_upgrade_batch_budget(self):
+        self.assertEqual(ArtenaForge._number("59.31B"), 59_310_000_000)
+        self.assertIsNone(ArtenaForge._number("59.31BB"))
         panel = self.replay("offers").task
         choices = panel._upgrade_choice()
         self.assertEqual([c.name for c in choices],
@@ -562,7 +619,7 @@ class ArtenaTests(unittest.TestCase):
         self.assertEqual(r.actions, [(0, "ARTENA_UPGRADE"), (2, "ARTENA_CLOSE_UPGRADES")])
         r = self.replay("empty", "after")
         self.assertTrue(r.task.forge(0.4))
-        self.assertEqual(r.actions, [(0, "ARTENA_DISMISS")])
+        self.assertEqual(r.actions, [(0, "AD_BUFF_X_CLOSE")])
 
     def test_story_and_time(self):
         r = self.replay("home", "story", "confirm", "sliding", "start")
@@ -606,30 +663,30 @@ class ArtenaTests(unittest.TestCase):
         r = self.replay("poor", "notice", "daily", "daily", "received", "reordered", "after")
         self.assertTrue(r.task.forge(2.9))
         self.assertEqual(r.actions, [(0, "ARTENA_CLOSE_UPGRADES"), (1, "ARTENA_ORDERS"),
-                                     (2, "ARTENA_CLAIM"), (5, "ARTENA_DISMISS")])
+                                     (2, "ARTENA_CLAIM"), (5, "AD_BUFF_X_CLOSE")])
         r = self.replay("fourth", "fourth", "fourth-received", "after")
         self.assertTrue(r.task.forge(1.4))
-        self.assertEqual(r.actions, [(0, "ARTENA_CLAIM"), (2, "ARTENA_DISMISS")])
+        self.assertEqual(r.actions, [(0, "ARTENA_CLAIM"), (2, "AD_BUFF_X_CLOSE")])
         for extra in (("daily-three-claimed",), ()):
             r = self.replay("daily-three", *extra, "daily-three-sorted", "after")
             self.assertTrue(r.task.forge(0.9 + 0.5 * len(extra)))
-            self.assertEqual(r.actions, [(0, "ARTENA_CLAIM"), (1 + len(extra), "ARTENA_DISMISS")])
+            self.assertEqual(r.actions, [(0, "ARTENA_CLAIM"), (1 + len(extra), "AD_BUFF_X_CLOSE")])
         for receipt in ("daily-three-claimed", "daily-three-sorted"):
             self.assertEqual(self.replay(receipt).task._completed_deliveries(), 3)
 
         r = self.replay("poor", "notice", "daily-opening", "daily-loading", "partial", "daily-pair", "after")
         self.assertTrue(r.task.forge(2.9))
-        self.assertEqual(r.actions, [(0, "ARTENA_CLOSE_UPGRADES"), (1, "ARTENA_ORDERS"), (4, "ARTENA_DISMISS")])
+        self.assertEqual(r.actions, [(0, "ARTENA_CLOSE_UPGRADES"), (1, "ARTENA_ORDERS"), (4, "AD_BUFF_X_CLOSE")])
 
     def test_idle_yields_on_panels_and_confirmed_sales(self):
         for frames, stop_at, expected in (
-            (("full", "box", "after"), 1, [(0, "ARTENA_STORAGE"), (1, "ARTENA_DISMISS")]),
+            (("full", "box", "after"), 1, [(0, "ARTENA_STORAGE"), (1, "AD_BUFF_X_CLOSE")]),
             (("full", "box", "box", "ready"), 2, [(0, "ARTENA_STORAGE"), (1, "ARTENA_SELL")]),
             (("offers", "offers", "locked", "poor", "after"), 1,
              [(0, "ARTENA_PRECISION"), (0, "ARTENA_POWER"), (3, "ARTENA_CLOSE_UPGRADES")]),
             (("daily", "daily", "received", "reordered", "after"), 1,
-             [(0, "ARTENA_CLAIM"), (2, "ARTENA_DISMISS")]),
-            (("requirements", "after"), 0, [(0, "ARTENA_DISMISS")]),
+             [(0, "ARTENA_CLAIM"), (2, "AD_BUFF_X_CLOSE")]),
+            (("requirements", "after"), 0, [(0, "AD_BUFF_X_CLOSE")]),
             (("unlocked",), 0, []),
         ):
             with self.subTest(frames=frames):
@@ -679,6 +736,73 @@ class ArtenaTests(unittest.TestCase):
         self.assertEqual(plan.seconds_per_item, 2.5)
         plan.depart(later, (40, 100), hit_rate=33360, box_value=350000)
         self.assertIsNone(plan.seconds_per_item)
+
+        mode_key = "SpecialActivity.SpecialActivity.ArtenaMode"
+
+        def worker(values, name="first"):
+            runner = object.__new__(AutoEpicSeven)
+            runner.config = SimpleNamespace(
+                config_name=name, Emulator_PackageName="CN-Official", Emulator_GameLanguage="cn",
+                Emulator_Serial="replay", cross_get=lambda key, default=None: values.get(key, default),
+                cross_set=values.__setitem__,
+            )
+            self.assertEqual(_forge_mode(runner), "smart")
+            return runner
+
+        with patch("tasks.activity.calendar.datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime.fromisoformat("2026-12-12T12:00:00+08:00")
+            values = {mode_key: "smart", "SpecialActivity.SpecialActivity.RunArtenaForge": True}
+            runner = worker(values)
+            plan = runner._forge_schedule
+            plan.depart(now, (10, 100), hit_rate=25590)
+            self.assertEqual(plan.ready_at, now + timedelta(seconds=150))
+            plan.arrive(later, (50, 100), hit_rate=25590)
+            plan.depart(later, (0, 100), hit_rate=25590)
+            self.assertEqual(plan.seconds_per_item, 4)
+            prefix = "SpecialActivity.ActivityRuntime.CheckedEvents.artena_idle_forge_2026_12_10."
+            self.assertTrue(any(key.startswith(prefix) for key in values))
+            saved = deepcopy(values)
+
+            returned = later
+            for mode in ("normal", "accelerated"):
+                with self.subTest(mode=mode):
+                    values[mode_key] = mode
+                    self.assertEqual(_forge_mode(runner), mode)
+                    values[mode_key] = "smart"
+                    self.assertEqual(_forge_mode(runner), "smart")
+                    plan = runner._forge_schedule
+                    returned += timedelta(seconds=60)
+                    # Counting these 20 items as unattended production would give 3 s/item.
+                    plan.arrive(returned, (20, 100), hit_rate=25590)
+                    plan.depart(returned, (0, 100), hit_rate=25590)
+                    self.assertEqual(plan.seconds_per_item, 4)
+                    self.assertEqual(plan.ready_at, returned + timedelta(seconds=400))
+
+            for stock, rate in ((None, 25590), ((20, 100), None)):
+                with self.subTest(stock=stock, hit_rate=rate):
+                    plan = worker(deepcopy(saved))._forge_schedule
+                    plan.arrive(returned, stock, hit_rate=rate)
+                    self.assertIsNone(plan.seconds_per_item)
+                    plan.depart(returned, (20, 100), hit_rate=25590)
+                    self.assertEqual(plan.ready_at, returned + timedelta(seconds=320))
+
+            for name, age, rate, capacity, reuse in (
+                ("first", 1800, 25590, 100, True),
+                ("first", 1801, 25590, 100, False),
+                ("first", 60, 33360, 100, False),
+                ("first", 60, 25590, 175, False),
+                ("second", 60, 25590, 100, False),
+            ):
+                with self.subTest(account=name, age=age, hit_rate=rate, capacity=capacity):
+                    plan = worker(deepcopy(saved), name)._forge_schedule
+                    self.assertIsNone(plan.seconds_per_item)
+                    resumed = later + timedelta(seconds=age)
+                    stock = (20, capacity)
+                    plan.arrive(resumed, stock, hit_rate=rate)
+                    self.assertEqual(plan.seconds_per_item, 4 if reuse else None)
+                    plan.depart(resumed, stock, hit_rate=rate)
+                    self.assertEqual(plan.ready_at, resumed + timedelta(seconds=320 if reuse else 150))
+                    self.assertEqual(plan.full_at, plan.ready_at if reuse else None)
         self.assertEqual(ArtenaForge._number("33.36K/秒", suffix="/秒"), 33360)
         self.assertIsNone(ArtenaForge._number("33.36K", suffix="/秒"))
         self.assertIsNone(ArtenaForge._number("！"))
@@ -740,7 +864,7 @@ class ArtenaTests(unittest.TestCase):
             r = replay("level", "passive")
             self.assertTrue(r.task._story())
             self.assertGreater(r.task._read_window(), 0)
-            self.assertEqual(r.actions, [(0, "ARTENA_DISMISS")])
+            self.assertEqual(r.actions, [(0, "AD_BUFF_X_CLOSE")])
             self.assertEqual(r.task._storage(), stock)
             self.assertEqual(r.task._production(), {"hit_rate": rate, "box_value": price})
             self.assertTrue(r.task._automatic())

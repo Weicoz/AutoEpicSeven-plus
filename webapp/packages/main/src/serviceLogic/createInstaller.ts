@@ -8,33 +8,34 @@ export const createInstaller: CallbackFun = async (ctx, next) => {
     installer = new PyShell(installerPath, installerArgs, process.platform === 'win32');
   } catch (err) {
     ctx.onError(err);
-    ctx.sendLaunchLog('无法启动安装检查，请重新解压完整包。');
+    ctx.backendStopped('无法启动安装检查，请重新解压完整包。');
+    return null;
   }
 
-  installer?.on('error', function (err: string) {
-    if (!err) return;
+  let failed = false;
+  function fail() {
+    if (failed) return;
+    failed = true;
+    ctx.backendStopped('安装或更新失败，未启动服务。请将完整包解压到新目录，保留原配置备份。');
+  }
+  installer.on('error', (err: Error) => {
     logger.error('installer.error:' + err);
-    ctx.sendLaunchLog(err);
+    fail();
   });
-  installer?.finished((err: Error | null, code: number | null, signal: string | null) => {
-    if (err || code !== 0 || signal) {
-      ctx.sendLaunchLog('安装或更新失败，未启动服务。请将完整包解压到新目录，保留原配置备份。');
-      return;
-    }
+  installer.finished((err: Error | null, code: number | null, signal: string | null) => {
+    if (failed || err || code !== 0 || signal) return fail();
     void next();
   });
-  installer?.on('stdout', function (message) {
+  installer.on('message', function (message) {
     ctx.sendLaunchLog(message);
   });
-  installer?.on('message', function (message) {
-    ctx.sendLaunchLog(message);
-  });
-  installer?.on('stderr', function (message: string) {
+  installer.on('stderr', function (message: string) {
     ctx.sendLaunchLog(message);
   });
 
-  installer?.on('pythonError', err => {
+  installer.on('pythonError', err => {
     ctx.onError('alas pythonError :' + err);
+    fail();
   });
 
   return installer;

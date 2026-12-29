@@ -1,6 +1,107 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const createRuntime = require('../../module/webui/assets/js/runtime.js');
+const watchSession = require('../../module/webui/assets/js/session.js');
+
+function sessionPage(t) {
+    const clock = t.mock.timers;
+    clock.enable({apis: ['Date', 'setInterval', 'setTimeout']});
+    const socket = new EventTarget();
+    let closed = false, notify;
+    const win = Object.assign(new EventTarget(), {
+        WebIO: {_state: {CurrentSession: {
+            ws: socket, closed: () => closed, on_session_close: fn => { notify = fn; },
+        }}},
+        setInterval, setTimeout, clearTimeout,
+        fetch: t.mock.fn(async () => new Response('')),
+        location: {reload: t.mock.fn()},
+    });
+    watchSession(win);
+    return {
+        win, socket, clock,
+        disconnect(lost = false) { closed = true; if (!lost) notify(); },
+        wake() {
+            clock.setTime(Date.now() + 60000);
+            win.dispatchEvent(new Event('focus'));
+            win.dispatchEvent(new Event('pageshow'));
+        },
+        async tick(ms) {
+            clock.tick(ms);
+            await new Promise(resolve => setImmediate(resolve));
+        },
+    };
+}
+
+test('duplicate close and wake events reload only the disconnected page once after four seconds', async t => {
+    const page = sessionPage(t);
+    page.wake();
+    page.socket.dispatchEvent(new Event('message'));
+    await page.tick(1000);
+    assert.equal(page.win.fetch.mock.callCount(), 0);
+    page.disconnect();
+    page.disconnect();
+    await page.tick(3999);
+    assert.equal(page.win.location.reload.mock.callCount(), 0);
+    await page.tick(1);
+    await page.tick(12000);
+    assert.equal(page.win.fetch.mock.callCount(), 1);
+    assert.equal(page.win.location.reload.mock.callCount(), 1);
+});
+
+test('missing close callback waits for the backend without navigating to an error page', async t => {
+    const page = sessionPage(t);
+    page.win.fetch.mock.mockImplementationOnce(async () => { throw new TypeError('offline'); });
+    page.win.fetch.mock.mockImplementationOnce(async () => new Response('', {status: 503}), 1);
+    page.win.fetch.mock.mockImplementationOnce(async () => new Response('proxy error'), 2);
+    page.disconnect(true);
+    page.wake();
+    for (let i = 0; i < 3; i++) {
+        await page.tick(4000);
+        assert.equal(page.win.location.reload.mock.callCount(), 0);
+    }
+    await page.tick(4000);
+    assert.equal(page.win.location.reload.mock.callCount(), 1);
+});
+
+test('a stalled backend probe times out and retries without a new close or focus event', async t => {
+    const page = sessionPage(t);
+    page.win.fetch.mock.mockImplementationOnce((_, {signal}) => new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason));
+    }));
+    page.disconnect(true);
+    await page.tick(2000);
+    await page.tick(4000);
+    await page.tick(4000);
+    assert.equal(page.win.fetch.mock.callCount(), 1);
+    assert.equal(page.win.location.reload.mock.callCount(), 0);
+    await page.tick(4000);
+    assert.equal(page.win.location.reload.mock.callCount(), 1);
+});
+
+test('a half-open session after wake gets a grace period to receive PyWebIO traffic', async t => {
+    const page = sessionPage(t);
+    page.wake();
+    await page.tick(7999);
+    assert.equal(page.win.location.reload.mock.callCount(), 0);
+    await page.tick(1);
+    assert.equal(page.win.location.reload.mock.callCount(), 1);
+});
+
+test('traffic during an in-flight probe or reload=0 cancels recovery', async t => {
+    const page = sessionPage(t);
+    let answer;
+    page.win.fetch.mock.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+    page.wake();
+    await page.tick(8000);
+    page.socket.dispatchEvent(new Event('message'));
+    answer(new Response(''));
+    await page.tick(0);
+    page.disconnect();
+    page.win.reload = 0;
+    await page.tick(12000);
+    assert.equal(page.win.fetch.mock.callCount(), 1);
+    assert.equal(page.win.location.reload.mock.callCount(), 0);
+});
 
 function fakeWindow({permission = 'default', secure = true, electron = false, enabled = false,
     embedded = false, unsupported = false} = {}) {

@@ -3,6 +3,7 @@ import re
 import numpy as np
 
 from module.base.timer import Timer
+from module.exception import RequestHumanTakeover
 from module.logger import logger
 from module.ocr.ocr import Ocr
 from tasks.base.assets.assets_base_page import BACK
@@ -35,7 +36,8 @@ from tasks.knights.assets.assets_knights_world_boss_flow import (
     OPEN_ALL_BOX_CONFIRM,
     RANK,
     SKIP,
-    WORLD_BOSS_TOUCH_TO_CLOSE,
+    WORLD_BOSS_SUPPORT_TITLE,
+    WORLD_BOSS_SUPPORT_ZERO_POWER,
 )
 from tasks.knights.assets.assets_knights_world_boss_weekly_rewards import (
     OCR_WEEKLY_CONTRIBUTION,
@@ -179,16 +181,6 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
             return not CHOOSE_TEAM.match_color(self.device.image, threshold=self.CHOOSE_TEAM_COLOR_THRESHOLD)
         return False
 
-    def _handle_world_boss_touch_to_close(self, interval=0) -> bool:
-        """
-        Handle world-boss-only colored "touch to close" overlay.
-        Keep it local to world boss flow to avoid global popup side effects.
-        """
-        if self.appear_then_click(WORLD_BOSS_TOUCH_TO_CLOSE, interval=interval):
-            logger.info("World boss: closed entry touch-to-close overlay")
-            return True
-        return False
-
     def _world_boss_no_stamina_todo(self) -> bool:
         """Cancel only the positively identified stamina purchase dialog."""
         if self.appear(WORLD_BOSS_NO_STAMINA) and self.appear_then_click(WORLD_BOSS_STAMINA_CANCEL, interval=1):
@@ -196,6 +188,12 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
             self._world_boss_no_stamina_pending_back = True
             return True
         return False
+
+    def _check_empty_support_team(self) -> None:
+        if self.appear(WORLD_BOSS_SUPPORT_TITLE) and self.appear(WORLD_BOSS_SUPPORT_ZERO_POWER):
+            message = "World Boss support team is empty. Set it up manually or disable World Boss."
+            logger.critical(message)
+            raise RequestHumanTakeover(message)
 
     def _enter_world_boss(self, skip_first_screenshot=True) -> str:
         logger.info("Knights: enter world boss")
@@ -216,11 +214,8 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
             if self._is_world_boss_home(interval=1) or self.appear(RANK, interval=1) or self.appear(FORM_A_TEAM, interval=1):
                 return "entered"
 
-            if self._handle_world_boss_touch_to_close(interval=0.6):
-                timeout.reset()
-                continue
-
-            if self.handle_network_error():
+            self._check_empty_support_team()
+            if self.handle_network_error() or self.handle_touch_to_close(interval=0.6):
                 timeout.reset()
                 continue
 
@@ -279,6 +274,8 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
                 continue
 
             home = self._is_world_boss_home(interval=0) and self.appear(CHOOSE_TEAM)
+            if not home and stage == self.WORLD_BOSS_STAGE_ENTRY:
+                self._check_empty_support_team()
             if settlement_progress and home:
                 return 'completed'
             if self._world_boss_no_stamina_pending_back:
@@ -324,9 +321,7 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
                         self.interval_reset('WorldBossResourceBack', interval=1)
                     continue
                 else:
-                    if self._handle_world_boss_touch_to_close(interval=0.6):
-                        continue
-                    if self.handle_network_error():
+                    if self.handle_network_error() or self.handle_touch_to_close(interval=0.6):
                         continue
                     if resource_timeout.reached():
                         self._defer_world_boss()
@@ -342,7 +337,7 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
                 choose_team_pending = False
 
             if stage == self.WORLD_BOSS_STAGE_ENTRY:
-                if self._handle_world_boss_touch_to_close(interval=0.6):
+                if self.handle_touch_to_close(interval=0.6):
                     timeout.reset()
                     continue
 
@@ -484,13 +479,7 @@ class KnightsWorldBossMixin(WorldBossResourcesMixin):
             if self.appear(KNIGHTS_CHECK):
                 return True
 
-            if self.handle_ad_buff_x_close(interval=1):
-                timeout.reset()
-                continue
-            if self._handle_world_boss_touch_to_close(interval=0.6):
-                timeout.reset()
-                continue
-            if self.handle_network_error():
+            if self.handle_network_error() or self.handle_popup_close(interval=1):
                 timeout.reset()
                 continue
 

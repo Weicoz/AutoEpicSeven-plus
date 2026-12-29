@@ -593,11 +593,10 @@ page_main.link(MAIN_GOTO_COMMON_ACTIVITY, destination=page_common_activity, matc
 if server_.is_oversea_server() and server_.lang == 'global_cn':
     from tasks.activity.assets.assets_activity_epic_path import (
         EPIC_PATH_DAILY_TASK_CHECK,
-        EPIC_PATH_TASK_CLOSE,
     )
 
     page_epic_path_daily = Page(EPIC_PATH_DAILY_TASK_CHECK)
-    page_epic_path_daily.link(EPIC_PATH_TASK_CLOSE, destination=page_common_activity)
+    page_epic_path_daily.link(AD_BUFF_X_CLOSE, destination=page_common_activity, match_before_click=True)
 
 page_special_activity = Page(ACTIVITY_2026SUMMER)
 page_special_activity.link(BACK, destination=page_main)
@@ -623,11 +622,11 @@ page_knights.link(BACK, destination=page_main)
 page_menu.link(MENU_GOTO_KNIGHTS, destination=page_knights)
 
 page_knights_support = Page(SUPPORT_CHECK)
-page_knights_support.link(AD_BUFF_X_CLOSE, destination=page_knights)
+page_knights_support.link(AD_BUFF_X_CLOSE, destination=page_knights, match_before_click=True)
 page_knights.link(KNIGHTS_ACTIVITY_ENTRY, destination=page_knights_support)
 
 page_knights_weekly_task = Page(WEEKLY_TASK_CHECK)
-page_knights_weekly_task.link(AD_BUFF_X_CLOSE, destination=page_knights)
+page_knights_weekly_task.link(AD_BUFF_X_CLOSE, destination=page_knights, match_before_click=True)
 page_knights_support.link(WEEKLY_TASK_ENTRY, destination=page_knights_weekly_task)
 
 # Guild shop captures currently cover the overseas Chinese member-shop layout.
@@ -637,7 +636,7 @@ if server_.is_oversea_server() and server_.lang == 'global_cn':
     from tasks.knights.assets.assets_knights_activity_entries import SUPPORT_TAB_ENTRY
 
     page_knights_shop = Page(SHOP_CHECK)
-    page_knights_shop.link(AD_BUFF_X_CLOSE, destination=page_knights)
+    page_knights_shop.link(AD_BUFF_X_CLOSE, destination=page_knights, match_before_click=True)
     page_knights_support.link(SHOP_ENTRY, destination=page_knights_shop, match_before_click=True)
     page_knights_weekly_task.link(SHOP_ENTRY, destination=page_knights_shop, match_before_click=True)
     page_knights_shop.link(WEEKLY_TASK_ENTRY, destination=page_knights_weekly_task)

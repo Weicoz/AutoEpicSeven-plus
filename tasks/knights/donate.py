@@ -11,6 +11,7 @@ from module.base.timer import Timer
 from module.logger import logger
 from module.ocr.language import resolve_ocr_lang
 from module.ocr.ocr import Ocr
+from tasks.activity.scheduling import schedule_activity_after_support
 from tasks.base.page import page_knights
 from tasks.knights.assets.assets_knights_activity_support_active import (
     HIT_BOTTOM,
@@ -213,6 +214,8 @@ class KnightsDonateMixin:
                     # An unchanged old list must never release another click.
                     if stock == expected or (reward_seen and not still_actionable):
                         stock_caps[pending.item] = expected
+                        if not completed_requests:
+                            schedule_activity_after_support(self.config)
                         completed_requests.add((pending.item, pending.identity))
                         logger.info(f'Knights donation confirmed: {pending.item}, remaining={expected}')
                         pending = None

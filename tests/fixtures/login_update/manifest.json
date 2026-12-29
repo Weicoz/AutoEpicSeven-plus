@@ -1,6 +1,78 @@
 {
   "version": 1,
   "fixtures": {
+    "20261224-213858-860": {
+      "path": "tests/fixtures/login_update/cn/MuMu-20261224-213858-860.png",
+      "sha256": "b79ff0ae48414588ea0e8589d188ed70f5c81fe5f41f00b58950254087359db3",
+      "server": "cn",
+      "scene": "回归纪念签到",
+      "capture_type": "emulator_screenshot",
+      "used_by": [
+        "tests.core.test_login_update.UpdateReplayTests.test_cn_return_login_controls"
+      ],
+      "source": "user-provided MuMu-20261224-213858-860.png",
+      "privacy_redaction": []
+    },
+    "20261224-213901-402": {
+      "path": "tests/fixtures/login_update/cn/MuMu-20261224-213901-402.png",
+      "sha256": "2555f46990de673febd59493941e5706571e4287cc5caa4021c9398b1cc36f5a",
+      "server": "cn",
+      "scene": "回归剧情",
+      "capture_type": "emulator_screenshot",
+      "used_by": [
+        "tests.core.test_login_update.UpdateReplayTests.test_cn_return_login_controls"
+      ],
+      "source": "user-provided MuMu-20261224-213901-402.png",
+      "privacy_redaction": []
+    },
+    "20261224-213903-233": {
+      "path": "tests/fixtures/login_update/cn/MuMu-20261224-213903-233.png",
+      "sha256": "5df4ed9e86cc4ffabc41f846c3763a7aa1bb439eb9c600cfa5fc3399a540b4b0",
+      "server": "cn",
+      "scene": "跳过故事",
+      "capture_type": "emulator_screenshot",
+      "used_by": [
+        "tests.core.test_login_update.UpdateReplayTests.test_cn_return_login_controls"
+      ],
+      "source": "user-provided MuMu-20261224-213903-233.png",
+      "privacy_redaction": []
+    },
+    "20261224-213905-176": {
+      "path": "tests/fixtures/login_update/cn/MuMu-20261224-213905-176.png",
+      "sha256": "59e3141760654f05349e372760afac364b19f4465aca1b35a7ba7746e55b7e50",
+      "server": "cn",
+      "scene": "助继承者重启冒险",
+      "capture_type": "emulator_screenshot",
+      "used_by": [
+        "tests.core.test_login_update.UpdateReplayTests.test_cn_return_login_controls"
+      ],
+      "source": "user-provided MuMu-20261224-213905-176.png",
+      "privacy_redaction": []
+    },
+    "20261224-213948-646": {
+      "path": "tests/fixtures/login_update/cn/MuMu-20261224-213948-646.png",
+      "sha256": "77161cb074ff0b411d3138e5e75485565e04283e59f88d94f980ea4d95bc3b15",
+      "server": "cn",
+      "scene": "Episode更新淡入",
+      "capture_type": "emulator_screenshot",
+      "used_by": [
+        "tests.core.test_login_update.UpdateReplayTests.test_cn_return_login_controls"
+      ],
+      "source": "user-provided MuMu-20261224-213948-646.png",
+      "privacy_redaction": []
+    },
+    "20261224-213950-495": {
+      "path": "tests/fixtures/login_update/cn/MuMu-20261224-213950-495.png",
+      "sha256": "f98677a337e480996114f9091e8a9692c203e16b210fca3029c28e53acd710dc",
+      "server": "cn",
+      "scene": "Episode更新稳定",
+      "capture_type": "emulator_screenshot",
+      "used_by": [
+        "tests.core.test_login_update.UpdateReplayTests.test_cn_return_login_controls"
+      ],
+      "source": "user-provided MuMu-20261224-213950-495.png",
+      "privacy_redaction": []
+    },
     "login-disconnect-tower-20261212": {
       "path": "tests/fixtures/login_update/global_cn/login-disconnect-tower-20261212.png",
       "sha256": "e4e4ac729906241f6deab5bca2641e6c97e729fe9d8725165bd2e494f275bfc2",

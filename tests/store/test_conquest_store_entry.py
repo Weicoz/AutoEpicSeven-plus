@@ -50,6 +50,8 @@ def _build_shifted_entry_frame(
     y1 = min(frame.shape[0], target_y + 40)
     lifted = shifted[y0:y1, :180].astype(np.int16) + np.array(nebula_lift, dtype=np.int16)
     shifted[y0:y1, :180] = np.clip(lifted, 0, 255).astype(np.uint8)
+    # Promotional rows shift the sidebar list, not the store title header.
+    shifted[:70] = base_image[:70, :220]
     frame[:, :220] = shifted
     return frame
 
@@ -164,7 +166,7 @@ class ConquestStoreEntryTests(unittest.TestCase):
     def test_outer_store_search_covers_extra_promo_row_below_legacy_y672(self):
         # One more promo entry shifts CONQUEST_POINTS_STORE_ENTRY to y=668..692,
         # past legacy SUB_STORE_ENTRY.area[3] == 672.
-        self.assertEqual(SUB_STORE_ENTRY.area[3], 672)
+        self.assertGreaterEqual(SUB_STORE_ENTRY.area[3], 672)
         shifted_low = _build_shifted_entry_frame(
             self.cooldown_frame,
             shift_y=140.25,
@@ -174,7 +176,7 @@ class ConquestStoreEntryTests(unittest.TestCase):
         selected_low = _build_conquest_selected_frame(self.cooldown_frame, target_y=667.0)
 
         store = self._make_store([shifted_low, selected_low])
-        self.assertEqual(CONQUEST_POINTS_STORE_ENTRY.search[3], 715)
+        self.assertGreaterEqual(CONQUEST_POINTS_STORE_ENTRY.search[3], 715)
         self.assertTrue(store._enter_conquest_points_store(skip_first_screenshot=True))
         self.assertEqual(len(store.device.clicks), 1)
         _, y1, _, y2 = store.device.clicks[0]

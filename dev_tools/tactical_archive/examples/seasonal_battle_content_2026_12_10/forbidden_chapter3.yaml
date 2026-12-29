@@ -1,0 +1,36 @@
+event_id: seasonal_battle_content_2026_12_10
+tier: forbidden
+chapter: 3
+source: 小琴pdesire / BV1fACozUEAt / 禁忌档案第3章（指定支援与自有英雄）
+turn_limit: null
+lineup:
+  allies: [landy, iseria, politis, vildred]
+  enemies: [taeyou, ludwig, enemy_politis, belian]
+names:
+  landy: 海军上校兰蒂
+  iseria: 宝剑君主伊赛丽亚
+  politis: 海上幽灵佛里蒂丝
+  vildred: 执行官维德瑞
+  taeyou: 继承人太悟
+  ludwig: 黎明序曲鲁特比
+  enemy_politis: 海上幽灵佛里蒂丝
+  belian: 波涛裂痕艾碧拉
+steps:
+  dance: {actor: politis, skill: 3, target: null, soulburn: false, caption: 疯狂舞会, intent: 我方佛里蒂丝抢先施放群体技能, turn: 1, at_ms: 1307000}
+  dark_blade: {actor: vildred, skill: 3, target: null, soulburn: false, caption: 霸剑漆黑, intent: 群攻击倒太悟，等待对方连续行动, turn: 2, at_ms: 1314000}
+  pursuit: {actor: landy, skill: 1, target: ludwig, soulburn: false, caption: 追踪射击, intent: 攻击鲁特比，区分本手与第4回合反击, turn: 6, at_ms: 1342000}
+  gesture: {actor: politis, skill: 1, target: ludwig, soulburn: false, caption: 优雅手势, intent: 再攻鲁特比，等伊赛丽亚夹攻结束, turn: 7, at_ms: 1345000}
+  revelation: {actor: iseria, skill: 1, target: enemy_politis, soulburn: false, caption: 启示, intent: 普攻敌方佛里蒂丝收尾, turn: 8, at_ms: 1349000}
+orders:
+  xiaoqin: [dance, dark_blade, pursuit, gesture, revelation]
+video:
+  id: BV1fACozUEAt
+  size: [1546, 1080]
+  preview_ms: 1299000
+  result_ms: 1355000
+  annotations:
+    1307000: {rgb_sha256_128: 7e0e448e96fdd4fa80170f6c6567d9fc, 施放者: 海上幽灵佛里蒂丝}
+    1342000: {rgb_sha256_128: 63973efbfc4d6eb156e67d632cd44ff9, 施放者: 海军上校兰蒂}
+    1345000: {rgb_sha256_128: a7ca0d70d68452dba555cc5f789b2efd, 施放者: 海上幽灵佛里蒂丝}
+  result_turn: 8
+  notes: 关卡无任务，未见另选禁忌条件。后排资源提升60%，属性有利时伤害提升30%。前排兰蒂为指定支援，后排维德瑞、下位伊赛丽亚、上位佛里蒂丝为自有英雄。录像佛里蒂丝速度310、效果命中104%（速度套），我方先动，最低练度未核。开局两手群体技能点选对象未核。第3回合疯狂舞会属于敌方同名角色，第4回合使命之剑和追踪射击均非主动手。第7回合伊赛丽亚夹攻后仅剩敌方佛里蒂丝。

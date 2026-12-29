@@ -230,7 +230,7 @@ class PenguinReplayTests(unittest.TestCase):
         self.assertEqual(result, 1)
         self.assertEqual(task.completed_batches, 1)
         self.assertEqual(actions, ['ALTAR_OF_GROWTH', 'PENGUIN_BUY', 'PENGUIN_MAX',
-                                   'PENGUIN_CONFIRM', 'PENGUIN_REWARD_CLOSE', 'PENGUIN_SHOP_CLOSE'])
+                                   'PENGUIN_CONFIRM', 'TOUCH_TO_CLOSE', 'AD_BUFF_X_CLOSE'])
 
     def test_entry_max_confirm_and_close_retry_persistent_frames(self):
         task, result, actions = self.replay(
@@ -240,7 +240,7 @@ class PenguinReplayTests(unittest.TestCase):
             + [Frame(balance=1207999)] * 5 + [Frame('forest')])
         self.assertEqual(result, 1)
         for name in ('ALTAR_OF_GROWTH', 'PENGUIN_BUY', 'PENGUIN_MAX',
-                     'PENGUIN_CONFIRM', 'PENGUIN_REWARD_CLOSE', 'PENGUIN_SHOP_CLOSE'):
+                     'PENGUIN_CONFIRM', 'TOUCH_TO_CLOSE', 'AD_BUFF_X_CLOSE'):
             self.assertEqual(actions.count(name), 2, name)
         confirm_frame = next(i for i, name in task.device.actions if name == 'PENGUIN_CONFIRM')
         self.assertGreaterEqual(confirm_frame, 11)
@@ -253,7 +253,7 @@ class PenguinReplayTests(unittest.TestCase):
         ])
         self.assertEqual(result, 1)
         self.assertEqual(actions.count('PENGUIN_BUY'), 1)
-        self.assertEqual(task.device.actions[-1], (10, 'PENGUIN_SHOP_CLOSE'))
+        self.assertEqual(task.device.actions[-1], (10, 'AD_BUFF_X_CLOSE'))
 
     def test_missing_reward_still_settles_from_two_exact_debit_frames(self):
         _, result, actions = self.replay([
@@ -261,7 +261,7 @@ class PenguinReplayTests(unittest.TestCase):
             Frame(balance=1207999), Frame(balance=1207999), Frame('forest'),
         ])
         self.assertEqual(result, 1)
-        self.assertNotIn('PENGUIN_REWARD_CLOSE', actions)
+        self.assertNotIn('TOUCH_TO_CLOSE', actions)
 
     def test_two_batches_reset_quantity_and_payment_baseline(self):
         _, result, actions = self.replay([
@@ -281,7 +281,7 @@ class PenguinReplayTests(unittest.TestCase):
         ])
         self.assertEqual(result, 0)
         self.assertEqual(task.stop_reason, 'insufficient_stigma')
-        self.assertEqual(actions, ['PENGUIN_SHOP_CLOSE'])
+        self.assertEqual(actions, ['AD_BUFF_X_CLOSE'])
 
     def test_manual_dialog_cancels_before_any_measured_purchase(self):
         _, result, actions = self.replay([
@@ -298,7 +298,7 @@ class PenguinReplayTests(unittest.TestCase):
             Frame(balance=1020), Frame('forest'),
         ])
         self.assertEqual(result, 0)
-        self.assertEqual(actions, ['PENGUIN_BUY', 'PENGUIN_CANCEL', 'PENGUIN_SHOP_CLOSE'])
+        self.assertEqual(actions, ['PENGUIN_BUY', 'PENGUIN_CANCEL', 'AD_BUFF_X_CLOSE'])
 
     def test_changed_quote_cancels_and_reads_new_price(self):
         _, result, actions = self.replay([
@@ -317,7 +317,7 @@ class PenguinReplayTests(unittest.TestCase):
         ])
         self.assertEqual(result, 1)
         self.assertIn('network_retry', actions)
-        self.assertEqual(task.device.actions[-1], (6, 'PENGUIN_SHOP_CLOSE'))
+        self.assertEqual(task.device.actions[-1], (6, 'AD_BUFF_X_CLOSE'))
 
     def test_title_after_payment_interrupts_the_unconfirmed_purchase(self):
         with ControlledClock() as clock:

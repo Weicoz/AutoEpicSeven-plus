@@ -142,19 +142,8 @@ def iter_folder(folder, is_dir=False, ext=None):
 
 
 def alas_template():
-    """
-        Returns:
-            list[str]: Name of all Alas instances, except `template`.
-        """
-    out = []
-    for file in os.listdir('./config'):
-        name, extension = os.path.splitext(file)
-        if name == 'template' and extension == '.json':
-            out.append(f'{name}-aes')
-
-    # out.extend(mod_template())
-
-    return out
+    """Template choices as (display label, configuration name)."""
+    return [('template-aes', 'template')] if os.path.isfile(filepath_config('template')) else []
 
 
 def alas_instance(*, include_default=True):
