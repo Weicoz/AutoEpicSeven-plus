@@ -143,6 +143,7 @@ class SpecialActivityEntry:
                 # without calling handle_popup_confirm().
                 last_activity = None
                 if not ok:
+                    self.config.task_delay(success=False)
                     return False
 
         if last_activity is not None:
