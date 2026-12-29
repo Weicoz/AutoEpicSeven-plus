@@ -1493,6 +1493,10 @@
       "GetNilWinterReward": {
         "type": "checkbox",
         "value": true
+      },
+      "GetEpicPassFreeReward": {
+        "type": "checkbox",
+        "value": false
       }
     }
   },

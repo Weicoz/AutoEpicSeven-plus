@@ -1172,6 +1172,10 @@
     "GetNilWinterReward": {
       "name": "Recoger recompensas de Un cálido invierno juntos",
       "help": "Solo en chino simplificado en los servidores de China y global. Recoge únicamente las recompensas diarias gratuitas ya ganadas. No gasta recursos adicionales para completar misiones ni canjea calcetines por regalos."
+    },
+    "GetEpicPassFreeReward": {
+      "name": "Reclamar recompensas gratuitas del Pase Épico",
+      "help": "Desactivado por defecto. Solo chino simplificado Global: reclama EXP de misión y recompensas gratuitas, bloqueando cualquier compra o mejora."
     }
   },
   "SpecialActivity": {

@@ -322,7 +322,8 @@
       "GetEpicPathDailyReward": true,
       "GetCarrotReward": true,
       "GetRoyalMaidReward": true,
-      "GetNilWinterReward": true
+      "GetNilWinterReward": true,
+      "GetEpicPassFreeReward": false
     }
   },
   "SpecialActivity": {

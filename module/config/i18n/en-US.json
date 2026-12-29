@@ -1172,6 +1172,10 @@
     "GetNilWinterReward": {
       "name": "Claim Warm Winter Together rewards",
       "help": "Simplified Chinese only on the CN and Global servers. Claim only free daily rewards already earned. No extra resources are spent to complete missions, and stockings are not exchanged for gifts."
+    },
+    "GetEpicPassFreeReward": {
+      "name": "Claim Epic Pass free rewards",
+      "help": "Disabled by default. Global Simplified Chinese only: enter Epic Pass from lobby, claim free mission EXP then free-tier rewards only. Hard-blocks season rank purchases, pass upgrades, premium row, and any spend confirmation popup."
     }
   },
   "SpecialActivity": {

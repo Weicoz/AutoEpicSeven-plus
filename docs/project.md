@@ -102,6 +102,15 @@
     - 修复：`_store_dialog_item()` 改为在 `购买商品` 标题、对应布局确认控件与 `POPUP_CANCEL` 同时命中且商品文字可读时返回归一化商品身份（跨境丢字/替换帧仍拒绝），取消只点 `POPUP_CANCEL` 绝不点确认；`dismiss_store_purchase()` 取消后允许回读到货架/商店页或已验证主界面；`CurrentStore` 新增一次性有界退出清理，覆盖 `_purchase_item` 超时/奖励超时/弹窗替换/中断/异常数量弹窗以及 `run()` 失败或异常退出，保留「确认点击后绝不二次确认购买」防双买铁律，清理无法确认安全页面时记录错误且不盲目跨页点击。
     - 验证：新增离线单测覆盖 `40点行动力` single 弹窗取消、错标题/跨帧商品身份变化拒绝点击、取消等待有界、纯标点商品文字拒绝点击、取消后经 `other_page` 验证主界面无遮罩、公开 `CurrentStore.run()` 超时仅清理一次且无二次确认、清理失败不跨页导航、`TaskEnd`/`RequestHumanTakeover`/`GameTooManyClickError`/`GameNotRunningError`/`EmulatorNotRunningError` 不触发清理；`Store.run()` 的异常捕获收窄为 `Exception` 并显式透传终止/接管类异常，`SessionInterrupted` 仅在设备运行状态可确认时清理，`__init__` 显式初始化清理标志；夹具 `tests/fixtures/store/global_cn/20261228-031723-550.png` 已按既有隐私遮罩脱敏并登记 manifest/annotations 且 `used_by` 与引用测试一一对应。
     - 回归结果：`tests.store.test_purchase` 与 `tests/store` 全量 discover（`python -B -m unittest`）全部通过；关联 core/captured 回归单测通过。
+27. 传承石商店炼制石箱误点收口与史诗通行券免费领奖（2026-12-29，Item #124 收口 + Item #125 Wave 1 `PR-2`）：
+    - **Commit 1（Item #124 收口，`tasks/store/purchase.py`、`tasks/store/current.py`、`tests/store/test_purchase.py`）**：
+      - 根因：购买 `inheritance_potential_fragments` 2/2 完成后货架重排，`inheritance_reforging_stone_selection_chest` 在过渡窗口点击到第一排「下级神器强化石」（触发多购弹窗守卫，0 误买）；安全取消该弹窗时连续两帧 OCR 出现单尾字噪点（`下级神器强化石围` vs `下级神器强化石`），导致 `dismiss_store_purchase()` 误判跨帧换品拒绝点 `POPUP_CANCEL`。
+      - 修复：为 `inheritance_reforging_stone_selection_chest` 增加基于图标上方标题区域的 OCR 守卫（`verify_store_card_title`，要求命中 `炼制石`/`选择箱` 且拒绝 `强化石`/`神器`/`饰品`/`精灵`/`书签`/`荣耀`/`召唤`），并在定位与点击前双重拦截；`dismiss_store_purchase()` 仅在取消路径新增 `_is_same_dialog_item_for_cancel()`，允许较短串长度 >= 4 且纯单尾字增删（其余差异与全部购买确认路径绝不放宽）。
+      - 验证：`tests.store.test_purchase` 43/43 与 `tests.captured.test_store_inheritance_cooldown` 17/17 离线通过。**待实机验证**：重跑 `Store` 确认炼制石箱准确购买 1/1 且若出现多购弹窗能正常 `POPUP_CANCEL` 退出。
+    - **Commit 2（Item #125 Wave 1 `PR-2`，`tasks/activity/epic_pass.py`、`tasks/activity/entry.py`、`module/config/**`、`tests/activity/test_epic_pass.py`）**：
+      - 能力：在 `LimitedActivity` 新增开关 `LimitedActivity.LimitedActivity.GetEpicPassFreeReward`（默认 `false`），同步更新 `argument.yaml`/`args.json`/`config/template.json`/`config_generated.py` 与 5 语种 `i18n`；挂入 `LimitedActivityEntry`，按子区服重置点日级幂等、大厅扩展纵向搜索区 `(0, 240, 140, 560)` 定位入口、校验标题锚点 `史诗通行券`、先切「任务」领经验再回「奖励」仅领免费行奖励并安全回大厅。
+      - 零消费红线（Fail-Closed）：硬禁点排除 `购买赛季Rank` `(760, 150, 930, 215)`、`升级史诗通行券` `(990, 545, 1210, 615)`、`超值奖励行` `(250, 445, 980, 625)`；点击前执行禁词拦截（`天空石|购买|升级|超值|解锁|900|1800|付费`）；遇任何含消费词弹窗仅点 `POPUP_CANCEL` 并中止（不写幂等戳记）。
+      - 验证：`tests.activity.test_epic_pass` 离线全过。**待实机验证**：在 `global_cn` 显式开启 `GetEpicPassFreeReward: true` 后实机核验「任务」页可领取按钮文案、免费档实际领奖/奖励弹窗关闭、以及同日幂等跳过。
 
 ## 相关文档
 

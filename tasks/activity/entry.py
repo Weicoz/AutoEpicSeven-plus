@@ -37,7 +37,11 @@ class SpecialActivityEntry:
         # can then delay LimitedActivity without consuming SpecialActivity's
         # pending run, and shop failures cannot suppress the daily claims.
         activities = [event for event in active_activities(self.config) if event.mode in self.ACTIVITY_MODES]
-        if not activities:
+        epic_pass_enabled = (
+            self.SCHEDULER_TASK == "LimitedActivity"
+            and bool(getattr(self.config, "LimitedActivity_GetEpicPassFreeReward", False))
+        )
+        if not activities and not epic_pass_enabled:
             logger.info(f"{self.SCHEDULER_TASK}: no supported active event, skip task")
             delay_next_activity_check(self.config, task=self.SCHEDULER_TASK)
             return True
@@ -109,6 +113,13 @@ class SpecialActivityEntry:
         if last_activity is not None:
             logger.info(f"{self.SCHEDULER_TASK}: activity batch finished, return to main")
             last_activity.ui_goto(page_main, skip_first_screenshot=True)
+        if epic_pass_enabled:
+            from tasks.activity.epic_pass import EpicPass
+
+            epic_pass = EpicPass(config=self.config, device=self.device, task=self.task)
+            self.device = epic_pass.device
+            if not epic_pass.run_claim():
+                return False
         delay_next_activity_check(self.config, task=self.SCHEDULER_TASK)
         return True
 

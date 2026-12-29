@@ -209,6 +209,7 @@ class GeneratedConfig:
     LimitedActivity_GetCarrotReward = True
     LimitedActivity_GetRoyalMaidReward = True
     LimitedActivity_GetNilWinterReward = True
+    LimitedActivity_GetEpicPassFreeReward = False
 
     # Group `SpecialActivity`
     SpecialActivity_GetAlenciaDailyReward = True

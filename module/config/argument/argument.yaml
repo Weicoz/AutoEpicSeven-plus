@@ -427,6 +427,7 @@ LimitedActivity:
   GetCarrotReward: true
   GetRoyalMaidReward: true
   GetNilWinterReward: true
+  GetEpicPassFreeReward: false
 
 SpecialActivity:
   GetAlenciaDailyReward: true

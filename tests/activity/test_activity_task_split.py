@@ -84,7 +84,7 @@ class MigrationTests(unittest.TestCase):
                 self.assertEqual(result['LimitedActivity']['LimitedActivity'], {
                     'GetFreeGacha': True, 'GetMeirinReward': True, 'GetSupportReward': True, 'GetCompletionRecord': True,
                     'GetDetectiveSearch': True, 'GetEpicPathDailyReward': True, 'GetCarrotReward': True,
-                    'GetRoyalMaidReward': True, 'GetNilWinterReward': True})
+                    'GetRoyalMaidReward': True, 'GetNilWinterReward': True, 'GetEpicPassFreeReward': False})
                 self.assertEqual(result['SpecialActivity']['SpecialActivity'], {
                     'BuyHucheMysticMedals': True, 'GetAlenciaDailyReward': True, 'RunArtenaForge': False,
                     'ArtenaMode': 'smart'})
@@ -106,7 +106,7 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(result['Scheduler']['ServerUpdate'], '02:00')
         self.assertEqual(result['LimitedActivity'], {'GetFreeGacha': False, 'GetMeirinReward': False, 'GetSupportReward': True, 'GetCompletionRecord': True,
                     'GetDetectiveSearch': True, 'GetEpicPathDailyReward': True, 'GetCarrotReward': True,
-                    'GetRoyalMaidReward': False, 'GetNilWinterReward': False})
+                    'GetRoyalMaidReward': False, 'GetNilWinterReward': False, 'GetEpicPassFreeReward': False})
 
     def test_fresh_profile_does_not_enable_tasks_or_spending(self):
         result = ConfigUpdater().config_update({})
