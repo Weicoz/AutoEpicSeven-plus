@@ -1431,6 +1431,77 @@
       "help": ""
     }
   },
+  "AlchemistTower": {
+    "_info": {
+      "name": "煉金術師之塔設定",
+      "help": "掛載於聖域日常，預設全關。支援每週使用裝備根源煉製上級裝備/飾品強化石，以及每月依白名單套裝與能力值使用現有萃取粉煉製轉換石（永久禁止自動萃取轉換石或消耗裝備/天空石）。"
+    },
+    "WeeklyCharmEnable": {
+      "name": "每週自動煉製強化石",
+      "help": "預設關閉。開啟後於每週一伺服器重置後自動使用裝備根源煉滿上級裝備強化石與上級飾品強化石，絕不碰裝備。"
+    },
+    "EquipmentCoreFloor": {
+      "name": "裝備根源保留底線",
+      "help": "可用裝備根源低於（底線 + 單次需求）或無法讀取時安全停手。"
+    },
+    "MonthlyGemEnable": {
+      "name": "每月自動煉製轉換石",
+      "help": "預設關閉。開啟後於每月 1 日伺服器重置後僅使用現有轉換石萃取粉依白名單煉製轉換石，永久禁止點擊「萃取轉換石」。"
+    },
+    "MonthlyGemSet": {
+      "name": "每月轉換石目標套裝",
+      "help": "選中後經實屏 OCR 二次核實套裝名稱，不符時安全中止。",
+      "Speed": "速度套裝",
+      "Counter": "反擊套裝",
+      "Immunity": "免疫套裝",
+      "Penetration": "穿透套裝",
+      "Torrent": "激流套裝",
+      "Destruction": "破滅套裝",
+      "Lifesteal": "吸血套裝",
+      "Injury": "傷痕套裝",
+      "Protection": "守護套裝",
+      "Revenge": "報復套裝",
+      "Health": "生命套裝",
+      "Defense": "防禦套裝",
+      "Attack": "攻擊套裝",
+      "Critical": "暴擊套裝",
+      "Hit": "命中套裝",
+      "Resist": "抵抗套裝"
+    },
+    "MonthlyGemStat": {
+      "name": "每月轉換石目標能力值",
+      "help": "嚴格區分百分比與固定值，不包含「隨機能力值」。",
+      "Speed": "速度",
+      "AttackPercent": "攻擊力（%）",
+      "HealthPercent": "生命值（%）",
+      "DefensePercent": "防禦力（%）",
+      "CritRate": "暴擊率",
+      "CritDamage": "暴擊傷害",
+      "Effectiveness": "效果命中",
+      "EffectResistance": "效果抗性",
+      "AttackFlat": "攻擊力（固定）",
+      "HealthFlat": "生命值（固定）",
+      "DefenseFlat": "防禦力（固定）"
+    },
+    "GemPowderFloor": {
+      "name": "轉換石萃取粉保留底線",
+      "help": "需滿足萃取粉 >= 單次需求 + 底線才煉製；不足時跳過且不鎖死整月。"
+    }
+  },
+  "AlchemistTowerRuntime": {
+    "_info": {
+      "name": "煉金術師之塔執行紀錄",
+      "help": ""
+    },
+    "WeeklyCharmLastDone": {
+      "name": "每週強化石完成時間",
+      "help": ""
+    },
+    "MonthlyGemLastDone": {
+      "name": "每月轉換石完成時間",
+      "help": ""
+    }
+  },
   "SanctuaryMonthly": {
     "_info": {
       "name": "聖域-月常設定",

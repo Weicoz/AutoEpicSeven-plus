@@ -19,6 +19,7 @@ if __name__ == "__main__":
 
 import datetime
 import re
+from typing import Any, cast
 
 import numpy as np
 
@@ -35,6 +36,10 @@ from module.ocr.ocr import Duration, OcrWhiteLetterOnComplexBackground
 from tasks.base.page import page_sanctuary
 from tasks.base.ui import UI
 from tasks.mission_reward.scheduling import schedule_mission_reward_review
+from tasks.sanctuary.alchemist_tower import (
+    AlchemistTower,
+    should_run_alchemist_tower,
+)
 from tasks.sanctuary.assets.assets_sanctuary import (
     ALCHEMISTS_TOWER,
     ALCHEMISTS_TOWER_CHECK,
@@ -107,7 +112,7 @@ class Sanctuary(SanctuaryMonthlyMixin, UI):
     CLAIM_SETTLE_Y_TOLERANCE = 8
     DAILY_FOREST_DELAY_BUFFER_SECONDS = 10
     DAILY_FOREST_MAX_SECONDS = 168 * 60 * 60 + 59 * 60 + 59
-    DAILY_FOREST_ZERO_SKIP_TIMERS = {"Care"}
+    DAILY_FOREST_ZERO_SKIP_TIMERS = frozenset({"Care"})
     # Allow a few dropped clicks during network-popup interruptions while
     # staying well below the device 12-click guard.
     DAILY_FOREST_CARE_MAX_CLICKS = 6
@@ -207,7 +212,7 @@ class Sanctuary(SanctuaryMonthlyMixin, UI):
             matches = CLAIM_REWARDS.match_multi_template(self.device.image, threshold=20)
             if matches:
                 # One-by-one claim is more stable than batch clicking.
-                target = sorted(matches, key=lambda x: x.area[1])[0]
+                target = min(matches, key=lambda x: x.area[1])
                 kind = self._daily_claim_reward_kind(target)
                 self.device.click(target)
                 claimed_any = True
@@ -260,9 +265,10 @@ class Sanctuary(SanctuaryMonthlyMixin, UI):
             return False
 
         appear = False
-        if CARE.match_template_luma(self.device.image, similarity=0.8):
-            if CARE.match_color(self.device.image, threshold=30):
-                appear = True
+        if CARE.match_template_luma(self.device.image, similarity=0.8) and CARE.match_color(
+            self.device.image, threshold=30
+        ):
+            appear = True
 
         if appear and interval:
             self.interval_reset(CARE, interval=interval)
@@ -282,7 +288,7 @@ class Sanctuary(SanctuaryMonthlyMixin, UI):
         if not isinstance(image, np.ndarray):
             return 0, 0, 0
         ocr = OcrCareCount(
-            ClickButton(CARE_COUNT_OCR_AREA, name="CareCount"),
+            cast(Any, ClickButton(CARE_COUNT_OCR_AREA, name="CareCount")),
             lang=self._ocr_lang(),
             name="CareCount",
         )
@@ -292,7 +298,7 @@ class Sanctuary(SanctuaryMonthlyMixin, UI):
         matches = CLAIM_REWARDS.match_multi_template(self.device.image, threshold=20)
         if not matches:
             return 0, -1
-        target = sorted(matches, key=lambda x: x.area[1])[0]
+        target = min(matches, key=lambda x: x.area[1])
         y_center = int((target.area[1] + target.area[3]) / 2)
         return len(matches), y_center
 
@@ -400,7 +406,16 @@ class Sanctuary(SanctuaryMonthlyMixin, UI):
         self._daily_claimed_any = self._daily_claim_rewards()
         self._daily_delay_target = self._daily_next_run_target()
         self._back_to_sanctuary()
+        if should_run_alchemist_tower(self.config):
+            self.run_alchemist_tower()
         return True
+
+    def run_alchemist_tower(self, *, now: datetime.datetime | None = None) -> bool:
+        """Run enabled & due Alchemist's Steeple weekly charm / monthly gem routines."""
+        if not should_run_alchemist_tower(self.config, now=now):
+            return True
+        tower = AlchemistTower(self.config, device=self.device, task="SanctuaryDaily")
+        return tower.run(already_in_sanctuary=True, now=now)
 
     # =========================
     # Weekly

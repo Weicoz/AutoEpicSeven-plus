@@ -115,6 +115,18 @@
       "NextRun": "2020-01-01 00:00:00",
       "Command": "SanctuaryDaily",
       "ServerUpdate": "02:00"
+    },
+    "AlchemistTower": {
+      "WeeklyCharmEnable": false,
+      "EquipmentCoreFloor": 0,
+      "MonthlyGemEnable": false,
+      "MonthlyGemSet": "Speed",
+      "MonthlyGemStat": "Speed",
+      "GemPowderFloor": 0
+    },
+    "AlchemistTowerRuntime": {
+      "WeeklyCharmLastDone": null,
+      "MonthlyGemLastDone": null
     }
   },
   "Knights": {

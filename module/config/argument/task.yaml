@@ -40,6 +40,8 @@ Daily:
       - ResourceRuntime
     SanctuaryDaily:
       - Scheduler
+      - AlchemistTower
+      - AlchemistTowerRuntime
     Knights:
       - Scheduler
       - Knights

@@ -647,6 +647,13 @@ class ConfigUpdater:
                     data, 'SpecialActivity.SpecialActivity.RunArtenaForge', default=False)):
                 yield 'SpecialActivity.SpecialActivity.ArtenaMode'
 
+        # Sanctuary / AlchemistTower
+        if deep_get(data, 'SanctuaryDaily.AlchemistTower.WeeklyCharmEnable', default=False) is not True:
+            yield 'SanctuaryDaily.AlchemistTower.EquipmentCoreFloor'
+        if deep_get(data, 'SanctuaryDaily.AlchemistTower.MonthlyGemEnable', default=False) is not True:
+            yield 'SanctuaryDaily.AlchemistTower.MonthlyGemSet'
+            yield 'SanctuaryDaily.AlchemistTower.MonthlyGemStat'
+            yield 'SanctuaryDaily.AlchemistTower.GemPowderFloor'
         # Knights
         if deep_get(data, 'Knights.KnightsTeamBattle.Reminder', default=False) is False:
             yield 'Knights.KnightsTeamBattle.ReminderLeadMinutes'

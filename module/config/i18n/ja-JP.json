@@ -1431,6 +1431,77 @@
       "help": "現在のギルド戦残り攻撃回数です。"
     }
   },
+  "AlchemistTower": {
+    "_info": {
+      "name": "錬金術師の塔設定",
+      "help": "聖域デイリーに統合され、初期状態はすべてオフです。毎週の装備の根源による強化石錬成と、毎月の所持抽出粉のみを使ったホワイトリスト変換石錬成に対応（抽出や装備・天空石の消費は永久禁止）。"
+    },
+    "WeeklyCharmEnable": {
+      "name": "毎週の強化石自動錬成",
+      "help": "初期設定はオフ。月曜日のサーバーリセット後、装備の根源のみを使って上級装備・装飾品強化石を錬成します。"
+    },
+    "EquipmentCoreFloor": {
+      "name": "装備の根源の下限残高",
+      "help": "所持数が（下限 + 1回消費）未満、または読み取れない場合は安全に停止します。"
+    },
+    "MonthlyGemEnable": {
+      "name": "毎月の変換石自動錬成",
+      "help": "初期設定はオフ。毎月1日のサーバーリセット後、既存の抽出粉のみを使ってホワイトリスト設定の変換石を錬成します。「変換石抽出」の押下は永久禁止です。"
+    },
+    "MonthlyGemSet": {
+      "name": "毎月変換石の対象セット",
+      "help": "選択後に画面OCRでセット名を再確認し、一致しない場合は安全に中止します。",
+      "Speed": "速度セット",
+      "Counter": "反撃セット",
+      "Immunity": "免疫セット",
+      "Penetration": "貫通セット",
+      "Torrent": "激流セット",
+      "Destruction": "破滅セット",
+      "Lifesteal": "吸収セット",
+      "Injury": "傷跡セット",
+      "Protection": "守護セット",
+      "Revenge": "復讐セット",
+      "Health": "生命セット",
+      "Defense": "防御セット",
+      "Attack": "攻撃セット",
+      "Critical": "会心セット",
+      "Hit": "命中セット",
+      "Resist": "抵抗セット"
+    },
+    "MonthlyGemStat": {
+      "name": "毎月変換石の対象ステータス",
+      "help": "固定値と割合を厳密に区別し、抽出粉の浪費防止のため「ランダム」を除外しています。",
+      "Speed": "スピード",
+      "AttackPercent": "攻撃力（%）",
+      "HealthPercent": "生命力（%）",
+      "DefensePercent": "防御力（%）",
+      "CritRate": "クリティカル発生率",
+      "CritDamage": "クリティカルダメージ",
+      "Effectiveness": "効果命中",
+      "EffectResistance": "効果抵抗",
+      "AttackFlat": "攻撃力（固定）",
+      "HealthFlat": "生命力（固定）",
+      "DefenseFlat": "防御力（固定）"
+    },
+    "GemPowderFloor": {
+      "name": "変換石抽出粉の下限残高",
+      "help": "所持粉 >= 必要数 + 下限 の場合のみ錬成し、不足時は当月をロックせずスキップします。"
+    }
+  },
+  "AlchemistTowerRuntime": {
+    "_info": {
+      "name": "錬金術師の塔実行履歴",
+      "help": ""
+    },
+    "WeeklyCharmLastDone": {
+      "name": "毎週強化石の完了時刻",
+      "help": ""
+    },
+    "MonthlyGemLastDone": {
+      "name": "毎月変換石の完了時刻",
+      "help": ""
+    }
+  },
   "SanctuaryMonthly": {
     "_info": {
       "name": "聖域-マンスリー設定",

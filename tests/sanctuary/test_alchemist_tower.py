@@ -1,0 +1,827 @@
+"""Offline unit tests for PR-7 Alchemist's Steeple (weekly charms + monthly allowlisted gems)."""
+
+from __future__ import annotations
+
+import ast
+import json
+import time
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, cast
+from unittest.mock import patch
+
+import numpy as np
+
+from module.config.config_updater import ConfigUpdater
+from module.exception import RequestHumanTakeover
+from tasks.base.assets.assets_base_page import BACK, SANCTUARY_CHECK
+from tasks.base.assets.assets_base_popup import (
+    POPUP_CANCEL,
+    POPUP_CONFIRM,
+    TOUCH_TO_CLOSE,
+)
+from tasks.sanctuary.alchemist_tower import (
+    FORBIDDEN_EXTRACT_ZONE,
+    MONTHLY_GEM_STAT_OPTIONS,
+    AlchemistTower,
+    contains_forbidden_alchemist_spend_text,
+    find_monthly_gem_stat_button,
+    has_enough_material,
+    is_in_forbidden_extract_zone,
+    is_monthly_gem_done_this_month,
+    is_weekly_charm_done_this_week,
+    mark_monthly_gem_done,
+    mark_weekly_charm_done,
+    parse_equipment_core_counter,
+    parse_monthly_gem_material_counter,
+    parse_monthly_gem_set_quota,
+    parse_weekly_charm_cards,
+    verify_alchemist_craft_confirm_popup,
+    verify_selected_gem_set_name,
+)
+from tasks.sanctuary.assets.assets_sanctuary import (
+    ALCHEMISTS_TOWER,
+    ALCHEMISTS_TOWER_CHECK,
+)
+from tasks.sanctuary.sanctuary import Sanctuary
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+REAL_06B_ALCHEMIST_JSON = Path(
+    "C:/Users/weico/AppData/Roaming/orca/chat-scratch/"
+    "edc0d942022754f902d578c7f0cb4146/pr0_captures/06b_alchemist.json"
+)
+
+# Exact snapshot of 06b_alchemist.json OCR entries so CI passes even without local scratch dir.
+FIXTURE_06B_ALCHEMIST_OCR = [
+    {"text": "炼金术师之塔", "cx": 144, "cy": 35, "bbox": [67, 19, 221, 51]},
+    {"text": "514,996,858", "cx": 779, "cy": 32, "bbox": [717, 21, 841, 44]},
+    {"text": "23,557", "cx": 918, "cy": 34, "bbox": [881, 20, 955, 48]},
+    {"text": "强化石", "cx": 946, "cy": 102, "bbox": [900, 81, 994, 123]},
+    {
+        "text": "可使用装备根源炼制装备强化石与饰品强化",
+        "cx": 1075,
+        "cy": 165,
+        "bbox": [903, 155, 1247, 176],
+    },
+    {"text": "上级装备强化石", "cx": 350, "cy": 398, "bbox": [285, 385, 415, 412]},
+    {"text": "上级饰品强化石", "cx": 638, "cy": 397, "bbox": [573, 382, 704, 412]},
+    {"text": "4/4", "cx": 282, "cy": 468, "bbox": [264, 455, 301, 481]},
+    {"text": "炼制", "cx": 384, "cy": 466, "bbox": [360, 452, 408, 481]},
+    {"text": "4/4", "cx": 573, "cy": 468, "bbox": [555, 455, 591, 481]},
+    {"text": "炼制", "cx": 674, "cy": 466, "bbox": [649, 452, 699, 481]},
+    {"text": "请选择要炼制的强化石。", "cx": 492, "cy": 612, "bbox": [396, 597, 588, 627]},
+]
+
+FIXTURE_TAB2_STAT_ROWS = [
+    ("攻击力", (935, 368, 1025, 398)),
+    ("防御力", (935, 412, 1025, 442)),
+    ("生命值", (935, 456, 1025, 486)),
+    ("攻击力（%）", (935, 500, 1065, 530)),
+    ("防御力（%）", (935, 544, 1065, 574)),
+    ("生命值（%）", (935, 588, 1065, 618)),
+    ("速度", (1120, 368, 1185, 398)),
+    ("暴击率", (1120, 412, 1205, 442)),
+    ("暴击伤害", (1120, 456, 1225, 486)),
+    ("效果命中", (1120, 500, 1225, 530)),
+    ("效果抗性", (1120, 544, 1225, 574)),
+    ("随机能力值", (1120, 588, 1240, 618)),
+]
+
+
+class _FakeConfig:
+    def __init__(
+        self,
+        *,
+        update: str = "18:00",
+        weekly_enable: bool = False,
+        core_floor: int = 0,
+        monthly_enable: bool = False,
+        gem_set: str = "Speed",
+        gem_stat: str = "Speed",
+        powder_floor: int = 0,
+    ):
+        self.Emulator_PackageName = "com.stove.epic7.google"
+        self.Emulator_GameLanguage = "cn"
+        self.Scheduler_ServerUpdate = update
+        self.AlchemistTower_WeeklyCharmEnable = weekly_enable
+        self.AlchemistTower_EquipmentCoreFloor = core_floor
+        self.AlchemistTower_MonthlyGemEnable = monthly_enable
+        self.AlchemistTower_MonthlyGemSet = gem_set
+        self.AlchemistTower_MonthlyGemStat = gem_stat
+        self.AlchemistTower_GemPowderFloor = powder_floor
+        self.AlchemistTowerRuntime_WeeklyCharmLastDone = ""
+        self.AlchemistTowerRuntime_MonthlyGemLastDone = ""
+        self._store: dict[str, object] = {
+            "SanctuaryDaily.Scheduler.ServerUpdate": update,
+            "SanctuaryDaily.AlchemistTower.WeeklyCharmEnable": weekly_enable,
+            "SanctuaryDaily.AlchemistTower.EquipmentCoreFloor": core_floor,
+            "SanctuaryDaily.AlchemistTower.MonthlyGemEnable": monthly_enable,
+            "SanctuaryDaily.AlchemistTower.MonthlyGemSet": gem_set,
+            "SanctuaryDaily.AlchemistTower.MonthlyGemStat": gem_stat,
+            "SanctuaryDaily.AlchemistTower.GemPowderFloor": powder_floor,
+        }
+
+    def cross_get(self, path: str, default=None):
+        return self._store.get(path, default)
+
+    def cross_set(self, path: str, value):
+        self._store[path] = value
+        if path.endswith("WeeklyCharmLastDone"):
+            self.AlchemistTowerRuntime_WeeklyCharmLastDone = value
+        elif path.endswith("MonthlyGemLastDone"):
+            self.AlchemistTowerRuntime_MonthlyGemLastDone = value
+
+
+class _FakeDevice:
+    def __init__(self):
+        self.image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        self.clicks: list[tuple[str, tuple[int, int, int, int]]] = []
+        self.swipes: list[tuple[tuple[int, int], tuple[int, int]]] = []
+        self.screenshots = 0
+        self.on_click = None
+
+    def click(self, button):
+        name = getattr(button, "name", str(button))
+        area = getattr(button, "area", (0, 0, 0, 0))
+        self.clicks.append((name, area))
+        if self.on_click is not None:
+            self.on_click(name, area)
+
+    def swipe(self, start, end, duration=(0.3, 0.4)):
+        self.swipes.append((tuple(start), tuple(end)))
+
+    def screenshot(self):
+        self.screenshots += 1
+        return self.image
+
+    def sleep(self, seconds: float):
+        pass
+
+
+class AlchemistTowerPureLayerTests(unittest.TestCase):
+    def test_06b_alchemist_fixture_parses_both_weekly_charm_cards_and_buttons(self):
+        ocr_rows = list(FIXTURE_06B_ALCHEMIST_OCR)
+        if REAL_06B_ALCHEMIST_JSON.exists():
+            ocr_rows = json.loads(REAL_06B_ALCHEMIST_JSON.read_text(encoding="utf-8"))["ocr"]
+
+        cards = parse_weekly_charm_cards(ocr_rows)
+        eq = cards["equipment_charm"]
+        acc = cards["accessory_charm"]
+
+        self.assertEqual(eq.status, "craftable")
+        self.assertEqual((eq.remain, eq.total), (4, 4))
+        self.assertEqual(eq.craft_button_area, (360, 452, 408, 481))
+
+        self.assertEqual(acc.status, "craftable")
+        self.assertEqual((acc.remain, acc.total), (4, 4))
+        self.assertEqual(acc.craft_button_area, (649, 452, 699, 481))
+
+        # 0/4 -> done; missing/corrupted -> unknown (fail-closed)
+        done_rows = [
+            ("上级装备强化石", (285, 385, 415, 412)),
+            ("0/4", (264, 455, 301, 481)),
+            ("上级饰品强化石", (573, 382, 704, 412)),
+            ("0/4", (555, 455, 591, 481)),
+        ]
+        done_cards = parse_weekly_charm_cards(done_rows)
+        self.assertEqual(done_cards["equipment_charm"].status, "done")
+        self.assertEqual(done_cards["accessory_charm"].status, "done")
+
+        unknown_cards = parse_weekly_charm_cards([("上级装备强化石", (285, 385, 415, 412))])
+        self.assertEqual(unknown_cards["equipment_charm"].status, "unknown")
+        self.assertEqual(unknown_cards["accessory_charm"].status, "unknown")
+
+    def test_material_counters_ignore_top_bar_stamina_and_enforce_floor(self):
+        tab2_ocr = [
+            ("331/360", (590, 22, 675, 48)),  # Top stamina bar MUST be ignored
+            ("所需材料", (295, 485, 390, 515)),
+            ("181/84", (590, 485, 660, 515)),
+        ]
+        self.assertEqual(parse_monthly_gem_material_counter(tab2_ocr), (181, 84))
+        self.assertTrue(has_enough_material(181, 84, floor=0))
+        self.assertTrue(has_enough_material(181, 84, floor=97))
+        self.assertFalse(has_enough_material(181, 84, floor=98))
+        self.assertFalse(has_enough_material(None, 84, floor=0))
+        self.assertFalse(has_enough_material(181, None, floor=0))
+
+        # Top stamina alone MUST NOT be mistaken for powder or equipment core
+        self.assertIsNone(parse_monthly_gem_material_counter([("331/360", (590, 22, 675, 48))]))
+        self.assertIsNone(parse_equipment_core_counter([("331/360", (590, 22, 675, 48))]))
+
+        core_ocr = [
+            ("装备根源", (380, 420, 480, 450)),
+            ("1,240/120", (540, 420, 660, 450)),
+        ]
+        self.assertEqual(parse_equipment_core_counter(core_ocr), (1240, 120))
+
+    def test_monthly_gem_quota_ignores_static_banner_and_parses_live_quota(self):
+        # Static top banner alone must return None (fail-closed)
+        static_only = [
+            ("可萃取转换石炼制新转换石。各套装每月可炼制2次。", (170, 92, 520, 130)),
+            ("所需材料", (295, 485, 390, 515)),
+            ("181/84", (590, 485, 660, 515)),
+        ]
+        self.assertIsNone(parse_monthly_gem_set_quota(static_only))
+
+        # Live quota 2/2, 1/2, 0/2
+        self.assertEqual(
+            parse_monthly_gem_set_quota(
+                static_only + [("本月可炼制 2/2", (380, 390, 560, 420))]
+            ),
+            (2, 2),
+        )
+        self.assertEqual(
+            parse_monthly_gem_set_quota(
+                static_only + [("本月剩余次数", (360, 390, 490, 420)), ("1/2", (510, 390, 560, 420))]
+            ),
+            (1, 2),
+        )
+        self.assertEqual(
+            parse_monthly_gem_set_quota(
+                static_only + [("本月可炼制 0/2", (380, 390, 560, 420))]
+            ),
+            (0, 2),
+        )
+
+    def test_stat_button_distinguishes_flat_vs_percent_and_rejects_random(self):
+        self.assertNotIn("Random", MONTHLY_GEM_STAT_OPTIONS)
+        self.assertIsNone(find_monthly_gem_stat_button(FIXTURE_TAB2_STAT_ROWS, "Random"))
+
+        atk_flat = find_monthly_gem_stat_button(FIXTURE_TAB2_STAT_ROWS, "AttackFlat")
+        atk_pct = find_monthly_gem_stat_button(FIXTURE_TAB2_STAT_ROWS, "AttackPercent")
+        self.assertIsNotNone(atk_flat)
+        self.assertIsNotNone(atk_pct)
+        assert atk_flat is not None and atk_pct is not None
+        self.assertEqual(atk_flat[0], "攻击力")
+        self.assertEqual(atk_pct[0], "攻击力（%）")
+        self.assertNotEqual(atk_flat[1], atk_pct[1])
+
+        def_flat = find_monthly_gem_stat_button(FIXTURE_TAB2_STAT_ROWS, "DefenseFlat")
+        def_pct = find_monthly_gem_stat_button(FIXTURE_TAB2_STAT_ROWS, "DefensePercent")
+        assert def_flat is not None and def_pct is not None
+        self.assertEqual(def_flat[0], "防御力")
+        self.assertEqual(def_pct[0], "防御力（%）")
+
+        hp_flat = find_monthly_gem_stat_button(FIXTURE_TAB2_STAT_ROWS, "HealthFlat")
+        hp_pct = find_monthly_gem_stat_button(FIXTURE_TAB2_STAT_ROWS, "HealthPercent")
+        assert hp_flat is not None and hp_pct is not None
+        self.assertEqual(hp_flat[0], "生命值")
+        self.assertEqual(hp_pct[0], "生命值（%）")
+
+        crit_rate = find_monthly_gem_stat_button(FIXTURE_TAB2_STAT_ROWS, "CritRate")
+        crit_dmg = find_monthly_gem_stat_button(FIXTURE_TAB2_STAT_ROWS, "CritDamage")
+        speed = find_monthly_gem_stat_button(FIXTURE_TAB2_STAT_ROWS, "Speed")
+        assert crit_rate is not None and crit_dmg is not None and speed is not None
+        self.assertEqual(crit_rate[0], "暴击率")
+        self.assertEqual(crit_dmg[0], "暴击伤害")
+        self.assertEqual(speed[0], "速度")
+
+    def test_forbidden_extract_zone_and_spend_keywords_and_confirm_validator(self):
+        # Live text bbox (704, 105, 793, 120) and prompt zone (650, 128, 845, 185) are BOTH blocked
+        self.assertTrue(is_in_forbidden_extract_zone((704, 105, 793, 120)))
+        self.assertTrue(is_in_forbidden_extract_zone((650, 128, 845, 185)))
+        self.assertTrue(is_in_forbidden_extract_zone(FORBIDDEN_EXTRACT_ZONE))
+        self.assertFalse(is_in_forbidden_extract_zone((942, 646, 1222, 694)))  # Craft button
+
+        for forbidden in (
+            "萃取转换石",
+            "确认萃取",
+            "分解装备",
+            "出售",
+            "消耗100天空石",
+            "钻石购买",
+            "生命之叶",
+            "魔罗戈拉",
+            "知识罐",
+            "充值礼包",
+            "extract conversion gem",
+            "spend skystone",
+            "molagora",
+        ):
+            self.assertTrue(
+                contains_forbidden_alchemist_spend_text(forbidden),
+                msg=f"Expected forbidden hit for {forbidden!r}",
+            )
+
+        # Valid craft confirmation passes
+        ok, reason = verify_alchemist_craft_confirm_popup(
+            ["确定炼制 上级装备强化石？", "消耗 装备根源 x80", "金币 50,000"],
+            ("上级装备强化石",),
+            max_gold_cost=100_000,
+        )
+        self.assertTrue(ok, msg=reason)
+
+        # Forbidden currency/extract/equipment consume/product mismatch rejected
+        for bad_texts, expected_kws, err_tag in [
+            (["确认萃取 速度转换石？"], ("速度", "转换石"), "forbidden_spend_detected"),
+            (["消耗 50 天空石 炼制 上级装备强化石"], ("上级装备强化石",), "forbidden_spend_detected"),
+            (["消耗 1 魔罗戈拉 炼制 上级装备强化石"], ("上级装备强化石",), "forbidden_spend_detected"),
+            (["消耗 10 知识罐 炼制 上级装备强化石"], ("上级装备强化石",), "forbidden_spend_detected"),
+            (["消耗已选装备以炼制 上级装备强化石"], ("上级装备强化石",), "equipment_consume_detected"),
+            (["确定炼制 反击套装转换石？"], ("速度",), "product_mismatch"),
+            ([], ("上级装备强化石",), "empty_popup_ocr"),
+        ]:
+            ok_bad, bad_reason = verify_alchemist_craft_confirm_popup(bad_texts, expected_kws)
+            self.assertFalse(ok_bad, msg=f"Should reject {bad_texts!r}")
+            self.assertEqual(bad_reason, err_tag)
+
+    def test_selected_gem_set_verification_requires_center_panel_match(self):
+        # Right-hand stat label '速度' alone MUST NOT verify set='Speed'
+        self.assertFalse(verify_selected_gem_set_name(FIXTURE_TAB2_STAT_ROWS, "Speed"))
+        # Center panel with '速度套装 上级装备转换石' verifies Speed and rejects Counter
+        center_speed = FIXTURE_TAB2_STAT_ROWS + [
+            ("速度套装 上级装备转换石", (360, 395, 620, 425)),
+        ]
+        self.assertTrue(verify_selected_gem_set_name(center_speed, "Speed"))
+        self.assertFalse(verify_selected_gem_set_name(center_speed, "Counter"))
+
+    def test_alchemist_tower_module_forbids_confirm_ui_goto_and_ui_additional_ast(self):
+        source = (REPO_ROOT / "tasks/sanctuary/alchemist_tower.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        called_names: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                if isinstance(node.func, ast.Attribute):
+                    called_names.add(node.func.attr)
+                elif isinstance(node.func, ast.Name):
+                    called_names.add(node.func.id)
+        for forbidden in ("handle_popup_confirm", "ui_goto", "ui_additional"):
+            self.assertNotIn(forbidden, called_names)
+
+
+class AlchemistTowerStateMachineTests(unittest.TestCase):
+    def _make_worker(self, **cfg_kwargs):
+        config = _FakeConfig(**cfg_kwargs)
+        device = _FakeDevice()
+        worker = AlchemistTower(config=config, device=device, task="SanctuaryDaily")
+        return worker, config, device
+
+    def test_weekly_charms_full_flow_4_to_0_idempotency_and_monday_reset(self):
+        worker, config, device = self._make_worker(weekly_enable=True, core_floor=100, update="18:00")
+        # Tuesday 2026-12-29 19:30 CST (after Monday 2026-12-28 18:00 reset)
+        tuesday = datetime(2026, 12, 29, 19, 30, 0)
+        same_week_sunday = datetime(2027, 1, 3, 20, 0, 0)
+        next_monday_before_reset = datetime(2027, 1, 4, 17, 55, 0)
+        next_monday_after_reset = datetime(2027, 1, 4, 18, 5, 0)
+
+        state: dict[str, Any] = {
+            "page": "sanctuary",
+            "eq_rem": 4,
+            "acc_rem": 4,
+            "pending_kind": None,
+            "popup_open": False,
+            "reward_open": False,
+        }
+
+        def on_click(name, area):
+            if name == ALCHEMISTS_TOWER.name:
+                state["page"] = "tower"
+            elif name == BACK.name or name == "AlchemistBackFallback":
+                state["page"] = "sanctuary"
+            elif name == "AlchemistWeeklyCraft_equipment_charm":
+                state["pending_kind"] = "equipment_charm"
+                state["popup_open"] = True
+            elif name == "AlchemistWeeklyCraft_accessory_charm":
+                state["pending_kind"] = "accessory_charm"
+                state["popup_open"] = True
+            elif name == POPUP_CONFIRM.name:
+                state["popup_open"] = False
+                state["reward_open"] = True
+                if state["pending_kind"] == "equipment_charm":
+                    state["eq_rem"] = max(0, state["eq_rem"] - 1)
+                elif state["pending_kind"] == "accessory_charm":
+                    state["acc_rem"] = max(0, state["acc_rem"] - 1)
+            elif name == TOUCH_TO_CLOSE.name:
+                state["reward_open"] = False
+
+        device.on_click = on_click
+
+        def fake_ocr(area, name):
+            if name == "AlchemistTab1Cards":
+                return [
+                    ("上级装备强化石", (285, 385, 415, 412)),
+                    (f"{state['eq_rem']}/4", (264, 455, 301, 481)),
+                    ("炼制", (360, 452, 408, 481)),
+                    ("上级饰品强化石", (573, 382, 704, 412)),
+                    (f"{state['acc_rem']}/4", (555, 455, 591, 481)),
+                    ("炼制", (649, 452, 699, 481)),
+                ]
+            if name == "AlchemistCoreStockCheck":
+                return [("装备根源", (380, 420, 480, 450)), ("500/80", (520, 420, 620, 450))]
+            if name.startswith("AlchemistConfirmFrame"):
+                label = (
+                    "上级装备强化石"
+                    if state["pending_kind"] == "equipment_charm"
+                    else "上级饰品强化石"
+                )
+                return [(f"确定炼制 {label}？", (380, 260, 780, 300))]
+            return []
+
+        with (
+            patch("tasks.sanctuary.alchemist_tower.server_time_offset", return_value=timedelta(0)),
+            patch.object(
+                SANCTUARY_CHECK,
+                "match_template_color",
+                side_effect=lambda img: state["page"] == "sanctuary",
+            ),
+            patch.object(
+                ALCHEMISTS_TOWER,
+                "match_template_color",
+                side_effect=lambda img: state["page"] == "sanctuary",
+            ),
+            patch.object(
+                ALCHEMISTS_TOWER_CHECK,
+                "match_template_color",
+                side_effect=lambda img: state["page"] == "tower",
+            ),
+            patch.object(BACK, "match_template_color", return_value=True),
+            patch.object(POPUP_CANCEL, "match_template_color", side_effect=lambda img: state["popup_open"]),
+            patch.object(POPUP_CONFIRM, "match_template_color", side_effect=lambda img: state["popup_open"]),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", side_effect=lambda img: state["reward_open"]),
+            patch.object(worker, "_ocr_area_items", side_effect=fake_ocr),
+        ):
+            self.assertTrue(worker.run(already_in_sanctuary=True, now=tuesday))
+
+            self.assertEqual(state["eq_rem"], 0)
+            self.assertEqual(state["acc_rem"], 0)
+            self.assertEqual(state["page"], "sanctuary")
+            self.assertTrue(is_weekly_charm_done_this_week(config, now=same_week_sunday))
+            self.assertTrue(is_weekly_charm_done_this_week(config, now=next_monday_before_reset))
+            self.assertFalse(is_weekly_charm_done_this_week(config, now=next_monday_after_reset))
+
+            # Same-week rerun skips in <= 0.2s with 0 clicks and 0 screenshots.
+            prev_clicks = len(device.clicks)
+            prev_shots = device.screenshots
+            t0 = time.perf_counter()
+            self.assertTrue(worker.run(already_in_sanctuary=True, now=same_week_sunday))
+            self.assertLessEqual(time.perf_counter() - t0, 0.2)
+            self.assertEqual(len(device.clicks), prev_clicks)
+            self.assertEqual(device.screenshots, prev_shots)
+
+    def test_weekly_charms_below_core_floor_stops_and_zero_quota_marks_done(self):
+        # 1) Equipment core below floor -> stops cleanly, cancels popup, does NOT write WeeklyCharmLastDone
+        worker, config, device = self._make_worker(weekly_enable=True, core_floor=200, update="18:00")
+        now = datetime(2026, 12, 29, 19, 30, 0)
+        state = {"page": "sanctuary", "popup_open": False}
+
+        def on_click(name, area):
+            if name == ALCHEMISTS_TOWER.name:
+                state["page"] = "tower"
+            elif name == BACK.name:
+                state["page"] = "sanctuary"
+            elif name.startswith("AlchemistWeeklyCraft_"):
+                state["popup_open"] = True
+            elif name == POPUP_CANCEL.name:
+                state["popup_open"] = False
+
+        device.on_click = on_click
+
+        def fake_ocr_low_core(area, name):
+            if name == "AlchemistTab1Cards":
+                return [
+                    ("上级装备强化石", (285, 385, 415, 412)),
+                    ("4/4", (264, 455, 301, 481)),
+                    ("炼制", (360, 452, 408, 481)),
+                    ("上级饰品强化石", (573, 382, 704, 412)),
+                    ("4/4", (555, 455, 591, 481)),
+                    ("炼制", (649, 452, 699, 481)),
+                ]
+            if name == "AlchemistCoreStockCheck":
+                # 250 < 80 + 200 floor -> MUST stop!
+                return [("装备根源", (380, 420, 480, 450)), ("250/80", (520, 420, 620, 450))]
+            return []
+
+        with (
+            patch("tasks.sanctuary.alchemist_tower.server_time_offset", return_value=timedelta(0)),
+            patch.object(SANCTUARY_CHECK, "match_template_color", side_effect=lambda img: state["page"] == "sanctuary"),
+            patch.object(ALCHEMISTS_TOWER, "match_template_color", side_effect=lambda img: state["page"] == "sanctuary"),
+            patch.object(ALCHEMISTS_TOWER_CHECK, "match_template_color", side_effect=lambda img: state["page"] == "tower"),
+            patch.object(BACK, "match_template_color", return_value=True),
+            patch.object(POPUP_CANCEL, "match_template_color", side_effect=lambda img: state["popup_open"]),
+            patch.object(POPUP_CONFIRM, "match_template_color", side_effect=lambda img: state["popup_open"]),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+            patch.object(worker, "_ocr_area_items", side_effect=fake_ocr_low_core),
+        ):
+            self.assertTrue(worker.run(already_in_sanctuary=True, now=now))
+
+        click_names = [n for n, _ in device.clicks]
+        self.assertIn(POPUP_CANCEL.name, click_names)
+        self.assertNotIn(POPUP_CONFIRM.name, click_names)
+        self.assertFalse(is_weekly_charm_done_this_week(config, now=now))
+
+        # 2) Both cards already at 0/4 -> writes WeeklyCharmLastDone directly after returning to sanctuary
+        worker2, config2, device2 = self._make_worker(weekly_enable=True, update="18:00")
+        state2 = {"page": "sanctuary"}
+        device2.on_click = (
+            lambda n, a: state2.__setitem__("page", "tower")
+            if n == ALCHEMISTS_TOWER.name
+            else (state2.__setitem__("page", "sanctuary") if n == BACK.name else None)
+        )
+        zero_cards = [
+            ("上级装备强化石", (285, 385, 415, 412)),
+            ("0/4", (264, 455, 301, 481)),
+            ("上级饰品强化石", (573, 382, 704, 412)),
+            ("0/4", (555, 455, 591, 481)),
+        ]
+        with (
+            patch("tasks.sanctuary.alchemist_tower.server_time_offset", return_value=timedelta(0)),
+            patch.object(SANCTUARY_CHECK, "match_template_color", side_effect=lambda img: state2["page"] == "sanctuary"),
+            patch.object(ALCHEMISTS_TOWER, "match_template_color", side_effect=lambda img: state2["page"] == "sanctuary"),
+            patch.object(ALCHEMISTS_TOWER_CHECK, "match_template_color", side_effect=lambda img: state2["page"] == "tower"),
+            patch.object(BACK, "match_template_color", return_value=True),
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+            patch.object(worker2, "_ocr_area_items", return_value=zero_cards),
+        ):
+            self.assertTrue(worker2.run(already_in_sanctuary=True, now=now))
+        self.assertTrue(is_weekly_charm_done_this_week(config2, now=now))
+
+    def test_monthly_gems_full_flow_181_over_84_and_month_reset(self):
+        worker, config, device = self._make_worker(
+            monthly_enable=True,
+            gem_set="Speed",
+            gem_stat="Speed",
+            powder_floor=0,
+            update="18:00",
+        )
+        dec29 = datetime(2026, 12, 29, 19, 30, 0)
+        jan1_before = datetime(2027, 1, 1, 17, 55, 0)
+        jan1_after = datetime(2027, 1, 1, 18, 5, 0)
+
+        state: dict[str, Any] = {
+            "page": "sanctuary",
+            "powder": 181,
+            "quota": 2,
+            "set_selected": False,
+            "stat_selected": False,
+            "popup_open": False,
+            "reward_open": False,
+        }
+
+        def on_click(name, area):
+            # Assert NEVER clicks forbidden extract zone
+            self.assertFalse(is_in_forbidden_extract_zone(area))
+            if name == ALCHEMISTS_TOWER.name:
+                state["page"] = "tower"
+            elif name == BACK.name:
+                state["page"] = "sanctuary"
+            elif name == "AlchemistGemSet_Speed":
+                state["set_selected"] = True
+            elif name == "AlchemistGemStat_Speed":
+                state["stat_selected"] = True
+            elif name == "AlchemistGemCraftButton":
+                state["popup_open"] = True
+            elif name == POPUP_CONFIRM.name:
+                state["popup_open"] = False
+                state["reward_open"] = True
+                state["powder"] -= 84
+                state["quota"] -= 1
+            elif name == TOUCH_TO_CLOSE.name:
+                state["reward_open"] = False
+
+        device.on_click = on_click
+
+        def fake_ocr(area, name):
+            if name.startswith("AlchemistConfirmFrame"):
+                return [("确定炼制 速度套装 速度 上级装备转换石？", (360, 260, 820, 300))]
+            rows = [
+                ("331/360", (590, 22, 675, 48)),
+                ("可萃取转换石炼制新转换石。各套装每月可炼制2次。", (170, 92, 520, 130)),
+                ("所需材料", (295, 485, 390, 515)),
+                (f"{state['powder']}/84", (590, 485, 660, 515)),
+            ] + list(FIXTURE_TAB2_STAT_ROWS)
+            if state["set_selected"]:
+                rows.append(("速度套装 上级装备转换石", (360, 395, 620, 425)))
+                rows.append((f"本月可炼制 {state['quota']}/2", (380, 430, 560, 460)))
+            return rows
+
+        with (
+            patch("tasks.sanctuary.alchemist_tower.server_time_offset", return_value=timedelta(0)),
+            patch.object(SANCTUARY_CHECK, "match_template_color", side_effect=lambda img: state["page"] == "sanctuary"),
+            patch.object(ALCHEMISTS_TOWER, "match_template_color", side_effect=lambda img: state["page"] == "sanctuary"),
+            patch.object(ALCHEMISTS_TOWER_CHECK, "match_template_color", side_effect=lambda img: state["page"] == "tower"),
+            patch.object(BACK, "match_template_color", return_value=True),
+            patch.object(POPUP_CANCEL, "match_template_color", side_effect=lambda img: state["popup_open"]),
+            patch.object(POPUP_CONFIRM, "match_template_color", side_effect=lambda img: state["popup_open"]),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", side_effect=lambda img: state["reward_open"]),
+            patch.object(worker, "_ocr_area_items", side_effect=fake_ocr),
+        ):
+            self.assertTrue(worker.run(already_in_sanctuary=True, now=dec29))
+
+            self.assertEqual(state["quota"], 0)
+            self.assertEqual(state["powder"], 13)  # 181 - 84*2
+            self.assertEqual(state["page"], "sanctuary")
+            self.assertTrue(is_monthly_gem_done_this_month(config, now=dec29))
+            self.assertTrue(is_monthly_gem_done_this_month(config, now=jan1_before))
+            self.assertFalse(is_monthly_gem_done_this_month(config, now=jan1_after))
+
+    def test_monthly_gems_insufficient_powder_skips_without_locking_month(self):
+        worker, config, device = self._make_worker(
+            monthly_enable=True,
+            gem_set="Speed",
+            gem_stat="Speed",
+            powder_floor=20,
+            update="18:00",
+        )
+        now = datetime(2026, 12, 29, 19, 30, 0)
+        state = {"page": "sanctuary"}
+        device.on_click = (
+            lambda n, a: state.__setitem__("page", "tower")
+            if n == ALCHEMISTS_TOWER.name
+            else (state.__setitem__("page", "sanctuary") if n == BACK.name else None)
+        )
+        low_powder_ocr = [
+            ("所需材料", (295, 485, 390, 515)),
+            ("100/84", (590, 485, 660, 515)),  # 100 < 84 + 20 floor -> skip!
+        ]
+        with (
+            patch("tasks.sanctuary.alchemist_tower.server_time_offset", return_value=timedelta(0)),
+            patch.object(SANCTUARY_CHECK, "match_template_color", side_effect=lambda img: state["page"] == "sanctuary"),
+            patch.object(ALCHEMISTS_TOWER, "match_template_color", side_effect=lambda img: state["page"] == "sanctuary"),
+            patch.object(ALCHEMISTS_TOWER_CHECK, "match_template_color", side_effect=lambda img: state["page"] == "tower"),
+            patch.object(BACK, "match_template_color", return_value=True),
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+            patch.object(worker, "_ocr_area_items", return_value=low_powder_ocr),
+        ):
+            self.assertTrue(worker.run(already_in_sanctuary=True, now=now))
+
+        click_names = [n for n, _ in device.clicks]
+        self.assertNotIn("AlchemistGemCraftButton", click_names)
+        self.assertNotIn(POPUP_CONFIRM.name, click_names)
+        # Crucial invariant: insufficient powder MUST NOT lock out the entire month!
+        self.assertFalse(is_monthly_gem_done_this_month(config, now=now))
+
+    def test_security_redlines_forbidden_zone_bad_popups_unverified_set_and_takeover(self):
+        # 1) _safe_click refuses forbidden extract zone & forbidden text
+        worker, _config, device = self._make_worker(monthly_enable=True)
+        self.assertFalse(worker._safe_click((704, 105, 793, 120), "ExtractTest"))
+        self.assertFalse(worker._safe_click((650, 128, 845, 185), "ExtractTest2"))
+        self.assertFalse(
+            worker._safe_click((400, 400, 460, 440), "BadText", label_text="萃取转换石")
+        )
+        self.assertEqual(device.clicks, [])
+
+        # 2) Confirm popup with skystone/extract/product mismatch cancels via POPUP_CANCEL only
+        for bad_popup_text in (
+            "是否消耗 100 天空石 炼制 上级装备强化石？",
+            "是否消耗 1 魔罗戈拉 炼制 上级装备强化石？",
+            "是否消耗 10 知识罐 炼制 上级装备强化石？",
+            "确认萃取 速度转换石？",
+            "确定炼制 错误产物？",
+        ):
+            w, _c, d = self._make_worker(weekly_enable=True)
+            pop_state = {"open": True}
+            d.on_click = (
+                lambda n, a, s=pop_state: s.__setitem__("open", False)
+                if n == POPUP_CANCEL.name
+                else None
+            )
+            with (
+                patch.object(POPUP_CONFIRM, "match_template_color", side_effect=lambda img, s=pop_state: s["open"]),
+                patch.object(POPUP_CANCEL, "match_template_color", side_effect=lambda img, s=pop_state: s["open"]),
+                patch.object(w, "_ocr_area_items", return_value=[(bad_popup_text, (360, 260, 820, 300))]),
+            ):
+                self.assertFalse(w._confirm_craft_popup_two_frames(("上级装备强化石",)))
+            names = [n for n, _ in d.clicks]
+            self.assertIn(POPUP_CANCEL.name, names)
+            self.assertNotIn(POPUP_CONFIRM.name, names)
+
+        # 3) Undismissable popup MUST raise RequestHumanTakeover
+        w_stuck, _c_stuck, d_stuck = self._make_worker(weekly_enable=True)
+        with (
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=True),
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=True),
+            patch.object(
+                w_stuck,
+                "_ocr_area_items",
+                return_value=[("消耗 100 天空石", (360, 260, 700, 300))],
+            ),
+            self.assertRaises(RequestHumanTakeover),
+        ):
+            w_stuck._confirm_craft_popup_two_frames(("上级装备强化石",))
+        self.assertNotIn(POPUP_CONFIRM.name, [n for n, _ in d_stuck.clicks])
+        self.assertEqual(len(d_stuck.clicks), w_stuck.POPUP_CANCEL_MAX_CLICKS)
+
+        # 4) Unverified selected set name -> refuses to click craft button (fail-closed)
+        w_set, cfg_set, d_set = self._make_worker(monthly_enable=True, gem_set="Speed", gem_stat="Speed")
+        st = {"page": "sanctuary"}
+        d_set.on_click = (
+            lambda n, a: st.__setitem__("page", "tower")
+            if n == ALCHEMISTS_TOWER.name
+            else (st.__setitem__("page", "sanctuary") if n == BACK.name else None)
+        )
+        wrong_set_ocr = [
+            ("所需材料", (295, 485, 390, 515)),
+            ("181/84", (590, 485, 660, 515)),
+            ("反击套装 上级装备转换石", (360, 395, 620, 425)),  # Mismatch!
+            ("本月可炼制 2/2", (380, 430, 560, 460)),
+        ] + list(FIXTURE_TAB2_STAT_ROWS)
+        with (
+            patch("tasks.sanctuary.alchemist_tower.server_time_offset", return_value=timedelta(0)),
+            patch.object(SANCTUARY_CHECK, "match_template_color", side_effect=lambda img: st["page"] == "sanctuary"),
+            patch.object(ALCHEMISTS_TOWER, "match_template_color", side_effect=lambda img: st["page"] == "sanctuary"),
+            patch.object(ALCHEMISTS_TOWER_CHECK, "match_template_color", side_effect=lambda img: st["page"] == "tower"),
+            patch.object(BACK, "match_template_color", return_value=True),
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+            patch.object(w_set, "_ocr_area_items", return_value=wrong_set_ocr),
+        ):
+            self.assertFalse(w_set.run(already_in_sanctuary=True, now=datetime(2026, 12, 29, 19, 30, 0)))
+        self.assertNotIn("AlchemistGemCraftButton", [n for n, _ in d_set.clicks])
+        self.assertFalse(is_monthly_gem_done_this_month(cfg_set, now=datetime(2026, 12, 29, 19, 30, 0)))
+
+        # 5) Failed return to page_sanctuary MUST raise RequestHumanTakeover and NEVER persist stamp
+        w_ret, cfg_ret, _d_ret = self._make_worker(weekly_enable=True)
+        now = datetime(2026, 12, 29, 19, 30, 0)
+        with (
+            patch("tasks.sanctuary.alchemist_tower.server_time_offset", return_value=timedelta(0)),
+            patch.object(w_ret, "_enter_alchemist_tower", return_value=True),
+            patch.object(w_ret, "_run_weekly_charms", return_value=(True, True)),
+            patch.object(w_ret, "_return_to_sanctuary", return_value=False),
+            self.assertRaises(RequestHumanTakeover),
+        ):
+            w_ret.run(already_in_sanctuary=True, now=now)
+        self.assertFalse(is_weekly_charm_done_this_week(cfg_ret, now=now))
+
+    def test_defaults_disabled_config_schema_and_sanctuary_daily_zero_regression(self):
+        updater = ConfigUpdater()
+        fresh = updater.config_update({})
+        alch = fresh["SanctuaryDaily"]["AlchemistTower"]
+        self.assertIs(alch["WeeklyCharmEnable"], False)
+        self.assertEqual(alch["EquipmentCoreFloor"], 0)
+        self.assertIs(alch["MonthlyGemEnable"], False)
+        self.assertEqual(alch["MonthlyGemSet"], "Speed")
+        self.assertEqual(alch["MonthlyGemStat"], "Speed")
+        self.assertEqual(alch["GemPowderFloor"], 0)
+
+        # Runtime stamps survive config_update (keepvalue: true)
+        old = {
+            "SanctuaryDaily": {
+                "AlchemistTowerRuntime": {
+                    "WeeklyCharmLastDone": "2026-12-29T19:00:00",
+                    "MonthlyGemLastDone": "2026-12-29T19:05:00",
+                }
+            }
+        }
+        updated = updater.config_update(old)
+        self.assertEqual(
+            updated["SanctuaryDaily"]["AlchemistTowerRuntime"]["WeeklyCharmLastDone"],
+            datetime(2026, 12, 29, 19, 0, 0),
+        )
+        self.assertEqual(
+            updated["SanctuaryDaily"]["AlchemistTowerRuntime"]["MonthlyGemLastDone"],
+            datetime(2026, 12, 29, 19, 5, 0),
+        )
+
+        # Hidden args hide sub-options when switches are off
+        hidden = set(updater.iter_hidden_args(fresh))
+        self.assertIn("SanctuaryDaily.AlchemistTower.EquipmentCoreFloor", hidden)
+        self.assertIn("SanctuaryDaily.AlchemistTower.MonthlyGemSet", hidden)
+        self.assertIn("SanctuaryDaily.AlchemistTower.MonthlyGemStat", hidden)
+        self.assertIn("SanctuaryDaily.AlchemistTower.GemPowderFloor", hidden)
+
+        # Sanctuary.run_daily() with both switches off makes ZERO calls to run_alchemist_tower()
+        sanctuary = Sanctuary.__new__(Sanctuary)
+        sanctuary.config = cast(Any, _FakeConfig(weekly_enable=False, monthly_enable=False))
+        sanctuary.device = cast(Any, _FakeDevice())
+        with (
+            patch.object(sanctuary, "_enter_sanctuary", return_value=True),
+            patch.object(sanctuary, "_enter_daily", return_value=True),
+            patch.object(sanctuary, "_daily_claim_rewards", return_value=False),
+            patch.object(sanctuary, "_daily_next_run_target", return_value=None),
+            patch.object(sanctuary, "_back_to_sanctuary", return_value=True),
+            patch.object(sanctuary, "run_alchemist_tower") as tower_mock,
+        ):
+            self.assertTrue(sanctuary.run_daily())
+        tower_mock.assert_not_called()
+
+        # With WeeklyCharmEnable=True and undone -> calls run_alchemist_tower() once after returning to sanctuary
+        sanctuary_on = Sanctuary.__new__(Sanctuary)
+        sanctuary_on.config = cast(Any, _FakeConfig(weekly_enable=True, monthly_enable=False))
+        sanctuary_on.device = cast(Any, _FakeDevice())
+        with (
+            patch.object(sanctuary_on, "_enter_sanctuary", return_value=True),
+            patch.object(sanctuary_on, "_enter_daily", return_value=True),
+            patch.object(sanctuary_on, "_daily_claim_rewards", return_value=False),
+            patch.object(sanctuary_on, "_daily_next_run_target", return_value=None),
+            patch.object(sanctuary_on, "_back_to_sanctuary", return_value=True),
+            patch.object(sanctuary_on, "run_alchemist_tower", return_value=True) as tower_mock2,
+        ):
+            self.assertTrue(sanctuary_on.run_daily())
+        tower_mock2.assert_called_once()
+
+        # Mark helpers work cleanly
+        now = datetime(2026, 12, 29, 19, 30, 0)
+        mark_weekly_charm_done(sanctuary_on.config, now=now)
+        mark_monthly_gem_done(sanctuary_on.config, now=now)
+        self.assertTrue(is_weekly_charm_done_this_week(sanctuary_on.config, now=now))
+        self.assertTrue(is_monthly_gem_done_this_month(sanctuary_on.config, now=now))
+
+
+if __name__ == "__main__":
+    unittest.main()

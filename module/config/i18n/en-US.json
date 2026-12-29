@@ -1431,6 +1431,77 @@
       "help": ""
     }
   },
+  "AlchemistTower": {
+    "_info": {
+      "name": "Alchemist's Steeple",
+      "help": "Mounted under Sanctuary Daily and disabled by default. Supports weekly charm crafting with equipment cores and monthly allowlisted conversion gem crafting using existing powder only (never extracts gems or spends equipment/skystones)."
+    },
+    "WeeklyCharmEnable": {
+      "name": "Weekly Charm Crafting",
+      "help": "Disabled by default. After Monday server reset, crafts weekly Greater Equipment and Accessory Charms using equipment cores only."
+    },
+    "EquipmentCoreFloor": {
+      "name": "Equipment Core Reserve Floor",
+      "help": "Stops safely if available equipment cores fall below floor + single craft cost or cannot be read."
+    },
+    "MonthlyGemEnable": {
+      "name": "Monthly Conversion Gem Crafting",
+      "help": "Disabled by default. After the 1st-of-month server reset, crafts allowlisted conversion gems using existing powder only; permanently forbids clicking Extract Gem."
+    },
+    "MonthlyGemSet": {
+      "name": "Monthly Gem Target Set",
+      "help": "Verified by OCR after selection; aborts fail-closed if the selected set name does not match.",
+      "Speed": "Speed",
+      "Counter": "Counter",
+      "Immunity": "Immunity",
+      "Penetration": "Penetration",
+      "Torrent": "Torrent",
+      "Destruction": "Destruction",
+      "Lifesteal": "Lifesteal",
+      "Injury": "Injury",
+      "Protection": "Protection",
+      "Revenge": "Revenge",
+      "Health": "Health",
+      "Defense": "Defense",
+      "Attack": "Attack",
+      "Critical": "Critical",
+      "Hit": "Hit",
+      "Resist": "Resist"
+    },
+    "MonthlyGemStat": {
+      "name": "Monthly Gem Target Stat",
+      "help": "Strictly distinguishes flat vs percentage stats and intentionally excludes Random.",
+      "Speed": "Speed",
+      "AttackPercent": "Attack (%)",
+      "HealthPercent": "Health (%)",
+      "DefensePercent": "Defense (%)",
+      "CritRate": "Crit Chance",
+      "CritDamage": "Crit Damage",
+      "Effectiveness": "Effectiveness",
+      "EffectResistance": "Effect Resistance",
+      "AttackFlat": "Attack (Flat)",
+      "HealthFlat": "Health (Flat)",
+      "DefenseFlat": "Defense (Flat)"
+    },
+    "GemPowderFloor": {
+      "name": "Gem Powder Reserve Floor",
+      "help": "Requires powder >= single craft cost + floor; skips without locking the month when insufficient."
+    }
+  },
+  "AlchemistTowerRuntime": {
+    "_info": {
+      "name": "Alchemist's Steeple Runtime",
+      "help": ""
+    },
+    "WeeklyCharmLastDone": {
+      "name": "Weekly Charm Last Done",
+      "help": ""
+    },
+    "MonthlyGemLastDone": {
+      "name": "Monthly Gem Last Done",
+      "help": ""
+    }
+  },
   "SanctuaryMonthly": {
     "_info": {
       "name": "Sanctuary Monthly",

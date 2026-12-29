@@ -590,6 +590,30 @@ Dashboard:
     color: "#d85f7c"
     display: display
 
+# ==================== Sanctuary / AlchemistTower =============
+
+AlchemistTower:
+  WeeklyCharmEnable: false
+  EquipmentCoreFloor: 0
+  MonthlyGemEnable: false
+  MonthlyGemSet:
+    value: Speed
+    option: [ Speed, Counter, Immunity, Penetration, Torrent, Destruction, Lifesteal, Injury, Protection, Revenge, Health, Defense, Attack, Critical, Hit, Resist ]
+  MonthlyGemStat:
+    value: Speed
+    option: [ Speed, AttackPercent, HealthPercent, DefensePercent, CritRate, CritDamage, Effectiveness, EffectResistance, AttackFlat, HealthFlat, DefenseFlat ]
+  GemPowderFloor: 0
+
+AlchemistTowerRuntime:
+  WeeklyCharmLastDone:
+    keepvalue: true
+    display: hide
+    value: ""
+  MonthlyGemLastDone:
+    keepvalue: true
+    display: hide
+    value: ""
+
 # ==================== Monthly =============
 
 SanctuaryMonthly:

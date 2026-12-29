@@ -1431,6 +1431,77 @@
       "help": ""
     }
   },
+  "AlchemistTower": {
+    "_info": {
+      "name": "Torre de Alquimistas",
+      "help": "Integrada en Santuario Diario y desactivada por defecto. Permite fabricar amuletos semanales con núcleos de equipo y gemas de conversión mensuales en lista blanca solo con polvo existente (nunca extrae gemas ni gasta equipo o cielopiedras)."
+    },
+    "WeeklyCharmEnable": {
+      "name": "Fabricación semanal de amuletos",
+      "help": "Desactivada por defecto. Tras el reinicio del lunes fabrica amuletos superiores de equipo y accesorio usando solo núcleos de equipo."
+    },
+    "EquipmentCoreFloor": {
+      "name": "Reserva mínima de núcleos de equipo",
+      "help": "Se detiene con seguridad si los núcleos disponibles son inferiores a reserva + coste unitario o no pueden leerse."
+    },
+    "MonthlyGemEnable": {
+      "name": "Fabricación mensual de gemas",
+      "help": "Desactivada por defecto. Tras el reinicio del día 1 fabrica gemas de la lista blanca usando solo polvo existente; prohíbe permanentemente pulsar Extraer gema."
+    },
+    "MonthlyGemSet": {
+      "name": "Conjunto objetivo mensual",
+      "help": "Verificado por OCR tras seleccionar; cancela con seguridad si el nombre no coincide.",
+      "Speed": "Velocidad",
+      "Counter": "Contraataque",
+      "Immunity": "Inmunidad",
+      "Penetration": "Penetración",
+      "Torrent": "Torrente",
+      "Destruction": "Destrucción",
+      "Lifesteal": "Robo de vida",
+      "Injury": "Herida",
+      "Protection": "Protección",
+      "Revenge": "Venganza",
+      "Health": "Salud",
+      "Defense": "Defensa",
+      "Attack": "Ataque",
+      "Critical": "Crítico",
+      "Hit": "Precisión",
+      "Resist": "Resistencia"
+    },
+    "MonthlyGemStat": {
+      "name": "Estadística objetivo mensual",
+      "help": "Distingue estrictamente valores planos de porcentajes y excluye Aleatorio.",
+      "Speed": "Velocidad",
+      "AttackPercent": "Ataque (%)",
+      "HealthPercent": "Salud (%)",
+      "DefensePercent": "Defensa (%)",
+      "CritRate": "Prob. crítica",
+      "CritDamage": "Daño crítico",
+      "Effectiveness": "Eficacia",
+      "EffectResistance": "Resistencia a efectos",
+      "AttackFlat": "Ataque (plano)",
+      "HealthFlat": "Salud (plano)",
+      "DefenseFlat": "Defensa (plano)"
+    },
+    "GemPowderFloor": {
+      "name": "Reserva mínima de polvo de gema",
+      "help": "Requiere polvo >= coste unitario + reserva; omite sin bloquear el mes cuando es insuficiente."
+    }
+  },
+  "AlchemistTowerRuntime": {
+    "_info": {
+      "name": "Registro de Torre de Alquimistas",
+      "help": ""
+    },
+    "WeeklyCharmLastDone": {
+      "name": "Última fabricación semanal",
+      "help": ""
+    },
+    "MonthlyGemLastDone": {
+      "name": "Última fabricación mensual",
+      "help": ""
+    }
+  },
   "SanctuaryMonthly": {
     "_info": {
       "name": "Santuario - Mensual",

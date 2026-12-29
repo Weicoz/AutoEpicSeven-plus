@@ -1431,6 +1431,77 @@
       "help": ""
     }
   },
+  "AlchemistTower": {
+    "_info": {
+      "name": "炼金术师之塔设置",
+      "help": "挂载于圣域日常，默认全关。支持每周自动用装备根源炼制上级装备/饰品强化石，以及每月按白名单套装与能力值用现有萃取粉炼制转换石（永久禁止自动萃取转换石或消耗任何装备/天空石）。"
+    },
+    "WeeklyCharmEnable": {
+      "name": "每周自动炼制强化石",
+      "help": "默认关闭。开启后在每周一服务器重置后自动使用装备根源炼满上级装备强化石（4/4）与上级饰品强化石（4/4），绝不碰装备。"
+    },
+    "EquipmentCoreFloor": {
+      "name": "装备根源保留底线",
+      "help": "可用装备根源低于（底线 + 单次需求）或无法读取时安全停手，0 表示不预留额外底线。"
+    },
+    "MonthlyGemEnable": {
+      "name": "每月自动炼制转换石",
+      "help": "默认关闭。开启后在每月 1 日服务器重置后仅使用已有转换石萃取粉按白名单炼制目标套装与能力值转换石，永久禁止点击「萃取转换石」。"
+    },
+    "MonthlyGemSet": {
+      "name": "每月转换石目标套装",
+      "help": "选中后经实屏 OCR 二次核实套装名称，不匹配时安全中止不盲炼。",
+      "Speed": "速度套装",
+      "Counter": "反击套装",
+      "Immunity": "免疫套装",
+      "Penetration": "穿透套装",
+      "Torrent": "激流套装",
+      "Destruction": "破灭套装",
+      "Lifesteal": "吸血套装",
+      "Injury": "伤痕套装",
+      "Protection": "守护套装",
+      "Revenge": "报复套装",
+      "Health": "生命套装",
+      "Defense": "防御套装",
+      "Attack": "攻击套装",
+      "Critical": "暴击套装",
+      "Hit": "命中套装",
+      "Resist": "抵抗套装"
+    },
+    "MonthlyGemStat": {
+      "name": "每月转换石目标能力值",
+      "help": "严格区分百分比与固定值，不包含「随机能力值」以防浪费萃取粉。",
+      "Speed": "速度",
+      "AttackPercent": "攻击力（%）",
+      "HealthPercent": "生命值（%）",
+      "DefensePercent": "防御力（%）",
+      "CritRate": "暴击率",
+      "CritDamage": "暴击伤害",
+      "Effectiveness": "效果命中",
+      "EffectResistance": "效果抗性",
+      "AttackFlat": "攻击力（固定）",
+      "HealthFlat": "生命值（固定）",
+      "DefenseFlat": "防御力（固定）"
+    },
+    "GemPowderFloor": {
+      "name": "转换石萃取粉保留底线",
+      "help": "需满足可用萃取粉 >= 单次需求（通常 84）+ 底线才炼制；不足时跳过且不锁死整月。"
+    }
+  },
+  "AlchemistTowerRuntime": {
+    "_info": {
+      "name": "炼金术师之塔运行记录",
+      "help": ""
+    },
+    "WeeklyCharmLastDone": {
+      "name": "每周强化石完成时间",
+      "help": ""
+    },
+    "MonthlyGemLastDone": {
+      "name": "每月转换石完成时间",
+      "help": ""
+    }
+  },
   "SanctuaryMonthly": {
     "_info": {
       "name": "圣域-月常设置",

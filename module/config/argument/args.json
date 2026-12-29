@@ -505,6 +505,77 @@
         "value": "02:00",
         "display": "hide"
       }
+    },
+    "AlchemistTower": {
+      "WeeklyCharmEnable": {
+        "type": "checkbox",
+        "value": false
+      },
+      "EquipmentCoreFloor": {
+        "type": "input",
+        "value": 0
+      },
+      "MonthlyGemEnable": {
+        "type": "checkbox",
+        "value": false
+      },
+      "MonthlyGemSet": {
+        "type": "select",
+        "value": "Speed",
+        "option": [
+          "Speed",
+          "Counter",
+          "Immunity",
+          "Penetration",
+          "Torrent",
+          "Destruction",
+          "Lifesteal",
+          "Injury",
+          "Protection",
+          "Revenge",
+          "Health",
+          "Defense",
+          "Attack",
+          "Critical",
+          "Hit",
+          "Resist"
+        ]
+      },
+      "MonthlyGemStat": {
+        "type": "select",
+        "value": "Speed",
+        "option": [
+          "Speed",
+          "AttackPercent",
+          "HealthPercent",
+          "DefensePercent",
+          "CritRate",
+          "CritDamage",
+          "Effectiveness",
+          "EffectResistance",
+          "AttackFlat",
+          "HealthFlat",
+          "DefenseFlat"
+        ]
+      },
+      "GemPowderFloor": {
+        "type": "input",
+        "value": 0
+      }
+    },
+    "AlchemistTowerRuntime": {
+      "WeeklyCharmLastDone": {
+        "type": "input",
+        "value": "",
+        "display": "hide",
+        "keepvalue": true
+      },
+      "MonthlyGemLastDone": {
+        "type": "input",
+        "value": "",
+        "display": "hide",
+        "keepvalue": true
+      }
     }
   },
   "Knights": {
