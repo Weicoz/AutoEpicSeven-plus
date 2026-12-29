@@ -1277,3 +1277,46 @@ class PurchaseReplayTests(unittest.TestCase):
         self.assertGreaterEqual(len(r.clicks('TOUCH_TO_CLOSE')), 2)
         self.assert_no_confirm(r)
         self.assertEqual(r.clicks('DAILY_FREE_ITEM'), [1])
+
+    def test_invalid_purchase_counter_rejected_and_white_fallback_recovers(self):
+        from tasks.store.current import CurrentStore
+        from tasks.store.purchase import (
+            PurchaseCounterPreset,
+            is_valid_purchase_counter,
+            plan_purchase_selection,
+        )
+
+        for invalid in ((0, 0, 0), (1, -1, 0), (11, -9, 2), (12, -10, 2), (2, 1, 2)):
+            with self.subTest(counter=invalid):
+                self.assertFalse(is_valid_purchase_counter(invalid))
+                selection = plan_purchase_selection('target', invalid, desired_quantity=2)
+                self.assertEqual(selection.action, 'none')
+        for valid in ((0, 2, 2), (1, 1, 2), (2, 0, 2)):
+            with self.subTest(counter=valid):
+                self.assertTrue(is_valid_purchase_counter(valid))
+
+        config = self.store_config('global_cn')
+        store = CurrentStore(config, device=SimpleNamespace(config=config, image=None))
+        item = ItemPurchasePlan(
+            name='inheritance_potential_fragments',
+            asset=DAILY_FREE_ITEM,
+            desired_quantity=2,
+            quantity_strategy='target',
+            purchase_limit=2,
+            counter_preset=PurchaseCounterPreset(
+                name='StoreInheritancePotentialFragmentsCounter',
+                area=store.BUY_COUNTER_AREA,
+            ),
+        )
+        with (
+            patch('tasks.store.current.ocr_purchase_counter', return_value=(12, -10, 2)),
+            patch('tasks.store.current.ocr_purchase_counter_white_fallback', return_value=(2, 0, 2)) as fallback,
+        ):
+            self.assertEqual(store._ocr_purchase_counter(item), (2, 0, 2))
+            fallback.assert_called_once()
+        with (
+            patch('tasks.store.current.ocr_purchase_counter', return_value=(12, -10, 2)),
+            patch('tasks.store.current.ocr_purchase_counter_white_fallback', return_value=(0, 0, 0)),
+        ):
+            recovered = store._ocr_purchase_counter(item)
+            self.assertFalse(is_valid_purchase_counter(recovered))

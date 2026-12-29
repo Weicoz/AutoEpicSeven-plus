@@ -45,6 +45,7 @@ from tasks.store.purchase import (
     is_valid_purchase_counter,
     normalize_config_purchase_quantity,
     ocr_purchase_counter,
+    ocr_purchase_counter_white_fallback,
     ocr_remaining_buy_times,
     plan_purchase_selection,
     resolve_period_purchase_quantity,
@@ -559,6 +560,20 @@ class CurrentStore(FriendshipGiftMixin, UI):
             return 0, 0, 0
 
         counter = ocr_purchase_counter(self.device.image, self.config, item.counter_preset)
+        if not is_valid_purchase_counter(counter) or (
+            item.purchase_limit > 1 and counter[2] > item.purchase_limit
+        ):
+            white_counter = ocr_purchase_counter_white_fallback(
+                self.device.image, self.config, item.counter_preset
+            )
+            if is_valid_purchase_counter(white_counter) and (
+                item.purchase_limit <= 1 or white_counter[2] <= item.purchase_limit
+            ):
+                logger.info(
+                    f'{item.name}: recovered purchase counter via white-text OCR '
+                    f'{counter_to_text(white_counter)} (raw={counter})'
+                )
+                counter = white_counter
         if is_valid_purchase_counter(counter):
             if item.purchase_limit > 1 and counter[2] > item.purchase_limit:
                 logger.warning(
@@ -568,7 +583,7 @@ class CurrentStore(FriendshipGiftMixin, UI):
                 return 0, 0, 0
             logger.attr(f'{item.name}.BuyCounter', counter_to_text(counter))
         else:
-            logger.warning(f'{item.name}: invalid purchase counter OCR')
+            logger.warning(f'{item.name}: invalid purchase counter OCR ({counter})')
         return counter
 
     def _ocr_remaining_purchase_times(self, item: ItemPurchasePlan) -> int:

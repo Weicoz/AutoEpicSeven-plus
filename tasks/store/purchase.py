@@ -259,8 +259,8 @@ def counter_to_text(counter: tuple[int, int, int]) -> str:
 
 
 def is_valid_purchase_counter(counter: tuple[int, int, int]) -> bool:
-    _, _, total = counter
-    return total > 0
+    current, remain, total = counter
+    return total > 0 and 0 <= current <= total and remain == total - current
 
 
 def normalize_config_purchase_quantity(value, maximum: int = 1) -> int:
@@ -292,6 +292,18 @@ def ocr_purchase_counter(image, config, preset: PurchaseCounterPreset) -> tuple[
         lang=resolve_ocr_lang(config),
         name=preset.name,
     ).ocr_single_line(image)
+
+
+def ocr_purchase_counter_white_fallback(
+    image, config, preset: PurchaseCounterPreset
+) -> tuple[int, int, int]:
+    """Retry counter OCR with white-letter filtering to suppress translucent background bleed."""
+    text = OcrWhiteLetterOnComplexBackground(
+        preset.to_button(),
+        lang=resolve_ocr_lang(config),
+        name=f'{preset.name}White',
+    ).ocr_single_line(image)
+    return parse_purchase_counter_text(str(text))
 
 
 def ocr_remaining_buy_times(image, config, preset: PurchaseCounterPreset) -> int:
