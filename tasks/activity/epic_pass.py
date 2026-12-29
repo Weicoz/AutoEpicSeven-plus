@@ -2,8 +2,9 @@
 
 Strictly zero-spend:
 - Never clicks ``购买赛季Rank``, ``升级史诗通行券``, or the ``超值奖励`` row.
-- Scans target button and surrounding text against spend keywords before every click.
-- Cancels any spend confirmation popup strictly via ``POPUP_CANCEL`` and aborts.
+- Scans target button and live multi-line OCR of its expanded neighborhood before every click.
+- Cancels any ``POPUP_CANCEL`` popup fail-closed with bounded disappearance verification and aborts.
+- Never calls ``ui_goto`` or ``handle_popup_confirm`` on unregistered pages.
 """
 
 from __future__ import annotations
@@ -15,11 +16,13 @@ from typing import Any
 
 from module.base.button import ClickButton
 from module.base.timer import Timer
+from module.config import server
 from module.config.utils import get_server_last_update
 from module.logger import logger
+from module.ocr.language import resolve_ocr_lang
 from module.ocr.ocr import OcrWhiteLetterOnComplexBackground
+from tasks.base.assets.assets_base_page import BACK
 from tasks.base.assets.assets_base_popup import POPUP_CANCEL, TOUCH_TO_CLOSE
-from tasks.base.page import page_main
 from tasks.base.ui import UI
 
 EPIC_PASS_TITLE = "史诗通行券"
@@ -33,6 +36,7 @@ MISSION_TAB_AREA = (485, 96, 560, 140)
 FREE_ROW_AREA = (320, 290, 960, 420)
 MISSION_CLAIM_AREA = (260, 200, 1220, 660)
 POPUP_TEXT_AREA = (300, 120, 980, 580)
+BACK_FALLBACK_BUTTON = ClickButton((23, 19, 66, 54), name="EpicPassBackFallback")
 
 # Hard forbidden click rectangles (x1, y1, x2, y2) with safety padding.
 HARD_FORBIDDEN_BOXES: tuple[tuple[str, tuple[int, int, int, int]], ...] = (
@@ -72,6 +76,18 @@ def contains_forbidden_spend_text(text: str | None) -> bool:
     return bool(FORBIDDEN_SPEND_PATTERN.search(_normalize_text(text)))
 
 
+def is_epic_pass_language_supported(config) -> bool:
+    """Only Simplified Chinese (global_cn / cn OCR on oversea server) is supported."""
+    if resolve_ocr_lang(config) != "cn":
+        return False
+    if server.lang == "global_cn":
+        return True
+    if server.lang != "cn":
+        return False
+    package = getattr(config, "Emulator_PackageName", "")
+    return bool(package) and server.is_oversea_server(package)
+
+
 def _expand_area(
     area: tuple[int, int, int, int],
     pad_x: int = 36,
@@ -88,9 +104,7 @@ def _expand_area(
 
 
 def _checked_storage_path(config) -> str:
-    from module.config.server import server_family
-
-    family = server_family(config.Emulator_PackageName)
+    family = server.server_family(config.Emulator_PackageName)
     return f"{CHECKED_PATH_PREFIX}.{family}"
 
 
@@ -133,6 +147,10 @@ class EpicPass(UI):
 
     CLAIM_TIMEOUT_SECONDS = 20
     MAX_CLAIMS_PER_TAB = 6
+    POPUP_CANCEL_TIMEOUT_SECONDS = 6
+    MAX_POPUP_CANCEL_CLICKS = 3
+    RETURN_TO_LOBBY_TIMEOUT_SECONDS = 15
+    MAX_RETURN_TO_LOBBY_STEPS = 8
 
     def __init__(self, config, device=None, task="LimitedActivity"):
         super().__init__(config, device=device, task=task)
@@ -156,6 +174,10 @@ class EpicPass(UI):
         single = _normalize_text(ocr.ocr_single_line(self.device.image))
         return [(single, area)] if single else []
 
+    def _ocr_joined_text(self, area: tuple[int, int, int, int], name: str) -> str:
+        """Join all OCR lines detected in ``area`` for robust multi-line scanning."""
+        return " ".join(text for text, _ in self._ocr_lines(area, name) if text)
+
     def _is_on_epic_pass(self) -> bool:
         return EPIC_PASS_TITLE in self._ocr_single_line(TITLE_AREA, "EpicPassTitle")
 
@@ -166,13 +188,34 @@ class EpicPass(UI):
                 return box
         return None
 
+    def _dismiss_cancel_popup_fail_closed(self, popup_text: str = "") -> bool:
+        """Click ``POPUP_CANCEL`` in a bounded loop until it disappears."""
+        logger.warning(
+            f"EpicPass: cancelable popup detected ({popup_text or 'unreadable'}), "
+            "clicking POPUP_CANCEL and aborting fail-closed"
+        )
+        timeout = Timer(self.POPUP_CANCEL_TIMEOUT_SECONDS, count=0).start()
+        for attempt in range(self.MAX_POPUP_CANCEL_CLICKS):
+            self.device.click(POPUP_CANCEL)
+            self.device.screenshot()
+            if self.device.image is not None and not POPUP_CANCEL.match_template_color(self.device.image):
+                return True
+            if timeout.reached():
+                break
+            logger.warning(
+                f"EpicPass: POPUP_CANCEL still visible after attempt "
+                f"{attempt + 1}/{self.MAX_POPUP_CANCEL_CLICKS}, retrying"
+            )
+        logger.warning("EpicPass: POPUP_CANCEL did not disappear within bounded retries")
+        return False
+
     def _handle_popup_fail_closed(self) -> str:
         """Inspect active popup. Returns ``'none'``, ``'reward_closed'``, or ``'spend_blocked'``."""
-        popup_text = self._ocr_single_line(POPUP_TEXT_AREA, "EpicPassPopup")
-        cancel_visible = POPUP_CANCEL.match_template_color(self.device.image)
-        if cancel_visible and contains_forbidden_spend_text(popup_text):
-            logger.warning(f"EpicPass: spend confirmation popup detected ({popup_text}), cancel via POPUP_CANCEL")
-            self.device.click(POPUP_CANCEL)
+        if self.device.image is None:
+            self.device.screenshot()
+        popup_text = self._ocr_joined_text(POPUP_TEXT_AREA, "EpicPassPopup")
+        if POPUP_CANCEL.match_template_color(self.device.image):
+            self._dismiss_cancel_popup_fail_closed(popup_text)
             return "spend_blocked"
         if TOUCH_TO_CLOSE.match_template_color(self.device.image):
             if contains_forbidden_spend_text(popup_text):
@@ -183,17 +226,31 @@ class EpicPass(UI):
         return "none"
 
     def _safe_click_area(self, area: tuple[int, int, int, int], name: str, *, surrounding_text: str = "") -> bool:
-        """Fail-closed click guard verifying hard coordinates and spend keywords."""
+        """Fail-closed click guard verifying popups, hard coordinates, caller text, and live multi-line OCR."""
+        popup_state = self._handle_popup_fail_closed()
+        if popup_state == "spend_blocked":
+            return False
+        if popup_state == "reward_closed":
+            self.device.screenshot()
+            if self._handle_popup_fail_closed() == "spend_blocked":
+                return False
+
         forbidden = is_forbidden_area(area)
         if forbidden is not None:
             logger.warning(f"EpicPass: blocked click {name} at {area} (forbidden zone: {forbidden})")
             return False
 
+        if surrounding_text and contains_forbidden_spend_text(surrounding_text):
+            logger.warning(f"EpicPass: blocked click {name} at {area} (caller spend text: {surrounding_text})")
+            return False
+
         h, w = self.device.image.shape[:2] if self.device.image is not None else (720, 1280)
         expanded = _expand_area(area, width=w, height=h)
-        nearby_text = surrounding_text or self._ocr_single_line(expanded, f"{name}Guard")
-        if contains_forbidden_spend_text(nearby_text):
-            logger.warning(f"EpicPass: blocked click {name} at {area} (spend text: {nearby_text})")
+        live_nearby_text = self._ocr_joined_text(expanded, f"{name}Guard")
+        if contains_forbidden_spend_text(live_nearby_text):
+            logger.warning(
+                f"EpicPass: blocked click {name} at {area} (live nearby spend text: {live_nearby_text})"
+            )
             return False
 
         self.device.click(ClickButton(area, name=name))
@@ -263,22 +320,75 @@ class EpicPass(UI):
         logger.warning("EpicPass: failed to confirm title anchor after clicking lobby entry")
         return "failed"
 
-    def _return_to_lobby(self) -> None:
-        self.ui_goto(page_main, skip_first_screenshot=True)
+    def _return_to_lobby(self) -> bool:
+        """Bounded fail-closed return to lobby. Never calls ``ui_goto`` or ``handle_popup_confirm``."""
+        timeout = Timer(self.RETURN_TO_LOBBY_TIMEOUT_SECONDS, count=0).start()
+        for _ in range(self.MAX_RETURN_TO_LOBBY_STEPS):
+            if self.device.image is None:
+                self.device.screenshot()
+
+            if POPUP_CANCEL.match_template_color(self.device.image):
+                popup_text = self._ocr_joined_text(POPUP_TEXT_AREA, "EpicPassReturnPopup")
+                if not self._dismiss_cancel_popup_fail_closed(popup_text):
+                    logger.warning("EpicPass: stop returning to lobby because POPUP_CANCEL remained visible")
+                    return False
+                continue
+
+            if TOUCH_TO_CLOSE.match_template_color(self.device.image):
+                popup_text = self._ocr_joined_text(POPUP_TEXT_AREA, "EpicPassReturnOverlay")
+                if contains_forbidden_spend_text(popup_text):
+                    logger.warning(f"EpicPass: stop returning to lobby on spend overlay ({popup_text})")
+                    return False
+                self.device.click(TOUCH_TO_CLOSE)
+                self.device.screenshot()
+                continue
+
+            if self.is_in_main(interval=0):
+                return True
+
+            if timeout.reached():
+                break
+
+            if BACK.match_template_color(self.device.image):
+                self.device.click(BACK)
+            else:
+                self.device.click(BACK_FALLBACK_BUTTON)
+            self.device.screenshot()
+
+        if self.device.image is not None and self.is_in_main(interval=0):
+            return True
+        logger.warning("EpicPass: timed out returning to lobby safely without calling POPUP_CONFIRM")
+        return False
 
     def run_claim(self, *, now: datetime | None = None) -> bool:
         """Execute daily idempotent Epic Pass free claim flow.
 
         Returns:
-            True if completed cleanly or safely skipped (already checked today / no entry).
+            True if completed cleanly or safely skipped (unsupported lang / already checked / no entry).
             False on spend-guard abort or unexpected navigation failure.
         """
+        if not is_epic_pass_language_supported(self.config):
+            logger.info(
+                f"EpicPass: unsupported language/server "
+                f"(server.lang={server.lang}, ocr_lang={resolve_ocr_lang(self.config)}), skip"
+            )
+            return True
+
         if is_epic_pass_checked_today(self.config, now=now):
             logger.info("EpicPass: already checked today, skip")
             return True
 
+        if self.device.image is None:
+            self.device.screenshot()
+
         entered = self._is_on_epic_pass()
         if not entered:
+            if not self.is_in_main(interval=0):
+                logger.info("EpicPass: not on lobby or Epic Pass page, returning to lobby first")
+                if not self._return_to_lobby() or not self.is_in_main(interval=0):
+                    logger.warning("EpicPass: failed to reach lobby before searching Epic Pass entry")
+                    return False
+
             enter_state = self._enter_epic_pass_from_lobby()
             if enter_state == "missing":
                 return True
