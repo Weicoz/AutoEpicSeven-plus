@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import json
 import time
 import unittest
 from datetime import datetime, timedelta
@@ -38,12 +37,8 @@ from tasks.base.assets.assets_base_popup import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-REAL_07_ACTIVITY_JSON = Path(
-    "C:/Users/weico/AppData/Roaming/orca/chat-scratch/"
-    "edc0d942022754f902d578c7f0cb4146/pr0_captures/07_activity.json"
-)
 
-# Exact snapshot of 07_activity.json OCR entries so CI works even without local scratch dir.
+# Desensitized inline snapshot of activity screen OCR entries.
 FIXTURE_07_ACTIVITY_OCR = [
     {"text": "活动", "cx": 94, "cy": 34, "bbox": [65, 16, 123, 52]},
     {"text": "①剩余1天21小时45分", "cx": 1137, "cy": 42, "bbox": [1024, 29, 1251, 56]},
@@ -139,11 +134,7 @@ class _FakeDevice:
 
 class WebEventPureLayerTests(unittest.TestCase):
     def test_07_activity_fixture_excludes_managed_and_blacklisted_tabs(self):
-        ocr_rows = list(FIXTURE_07_ACTIVITY_OCR)
-        if REAL_07_ACTIVITY_JSON.exists():
-            data = json.loads(REAL_07_ACTIVITY_JSON.read_text(encoding="utf-8"))
-            ocr_rows = data["ocr"]
-        ocr_rows = list(ocr_rows) + [
+        ocr_rows = list(FIXTURE_07_ACTIVITY_OCR) + [
             {"text": "公告", "cx": 60, "cy": 700, "bbox": [24, 690, 96, 712]},
         ]
         tabs = classify_web_event_sidebar_tabs(ocr_rows)

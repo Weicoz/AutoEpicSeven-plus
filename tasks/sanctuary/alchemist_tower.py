@@ -69,16 +69,53 @@ MONTHLY_GEM_LAST_DONE_PATH = "SanctuaryDaily.AlchemistTowerRuntime.MonthlyGemLas
 MAX_WEEKLY_CRAFT_STEPS = 12
 MAX_MONTHLY_CRAFT_STEPS = 4
 POPUP_CANCEL_MAX_CLICKS = 3
+REWARD_OVERLAY_MAX_CLICKS = 4
+REWARD_OVERLAY_CLICK_INTERVAL_SECONDS = 0.6
+REWARD_OVERLAY_TIMEOUT_SECONDS = 6.0
+REWARD_OVERLAY_MAX_POLLS = 12
+CORE_STOCK_WAIT_TIMEOUT_SECONDS = 4.0
+CORE_STOCK_WAIT_MAX_POLLS = 8
+CORE_STOCK_WAIT_POLL_INTERVAL_SECONDS = 0.3
 ENTER_TOWER_TIMEOUT_SECONDS = 12.0
+MAX_ENTER_TOWER_POLLS = 40
+CONFIRM_WAIT_TIMEOUT_SECONDS = 5.0
+CONFIRM_WAIT_MAX_POLLS = 20
 RETURN_SANCTUARY_TIMEOUT_SECONDS = 15.0
 RETURN_SANCTUARY_BACK_INTERVAL_SECONDS = 1.2
 MAX_RETURN_SANCTUARY_STEPS = 8
 MAX_RETURN_SANCTUARY_POLLS = 60
 
 _PUNCT_RE = re.compile(r"[\s!！?？.。:：;；,，·•\-—_()（）\[\]【】<>《》'\"“”‘’]+")
+_TOKEN_SPLIT_RE = re.compile(r"[\s!！?？.。:：;；,，·•\-—_()（）\[\]【】<>《》'\"“”‘’/／]+")
 _COUNTER_RE = re.compile(r"([\d,]+)\s*[/／]\s*([\d,]+)")
 _GOLD_COST_RE = re.compile(
     r"(?:(?:金币|金幣|gold)\s*[:：]?\s*([\d,]+)|([\d,]+)\s*(?:金币|金幣|gold))",
+    re.IGNORECASE,
+)
+
+# Explicit stat phrases that overlap with set names (e.g. 攻击力(%) vs 攻击套装,
+# 暴击率 vs 暴击套装, 效果命中 vs 命中套装). Stripped before set-name matching.
+_EXPLICIT_STAT_PHRASE_RE = re.compile(
+    r"(?:"
+    r"攻击力\s*[（(]\s*[%％]\s*[）)]|攻擊力\s*[（(]\s*[%％]\s*[）)]|"
+    r"防御力\s*[（(]\s*[%％]\s*[）)]|防禦力\s*[（(]\s*[%％]\s*[）)]|"
+    r"生命值\s*[（(]\s*[%％]\s*[）)]|"
+    r"攻击力\s*[%％]|攻擊力\s*[%％]|防御力\s*[%％]|防禦力\s*[%％]|生命值\s*[%％]|"
+    r"攻击力|攻擊力|防御力|防禦力|生命值|"
+    r"暴击几率|暴擊機率|暴击率|暴擊率|暴击伤害|暴擊傷害|效果命中|效果抗性|"
+    r"critical\s+hit\s+chance|critical\s+hit\s+damage|"
+    r"crit(?:ical)?\s*(?:rate|chance|damage)|"
+    r"effect\s+resistance|effectiveness|"
+    r"attack\s*(?:[%％]|percent)|defense\s*(?:[%％]|percent)|health\s*(?:[%％]|percent)"
+    r")",
+    re.IGNORECASE,
+)
+
+# Strip stat word directly preceding a graded conversion gem title
+# (e.g. "速度 上级装备转换石" -> " 上级装备转换石") so stat-named gems cannot spoof a set name.
+_STAT_GEM_PREFIX_RE = re.compile(
+    r"(?:速度|(?<![a-z])(?:speed|attack|defense|health))"
+    r"(?=\s*(?:上级|上級|下级|下級|greater|lesser)\s*(?:装备|裝備|equipment)?\s*(?:转换石|轉換石|conversion\s*gem))",
     re.IGNORECASE,
 )
 
@@ -120,6 +157,39 @@ WEEKLY_CHARM_KINDS: dict[str, tuple[str, ...]] = {
         "上級飾品強化石",
         "greateraccessorycharm",
         "accessorycharm",
+    ),
+}
+
+CRAFT_ACTION_KEYWORDS: tuple[str, ...] = (
+    "炼制",
+    "煉製",
+    "craft",
+    "制作",
+    "製作",
+)
+
+MONTHLY_GEM_PRODUCT_KEYWORDS: tuple[str, ...] = (
+    "转换石",
+    "轉換石",
+    "conversion gem",
+)
+
+MONTHLY_GEM_FORBIDDEN_KEYWORDS: tuple[str, ...] = (
+    "随机",
+    "隨機",
+    "random",
+)
+
+WEEKLY_CHARM_FORBIDDEN_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "equipment_charm": (
+        "饰品",
+        "飾品",
+        "accessory",
+    ),
+    "accessory_charm": (
+        "装备强化石",
+        "裝備強化石",
+        "equipment charm",
     ),
 }
 
@@ -211,6 +281,12 @@ MONTHLY_GEM_SET_KEYWORDS: dict[str, tuple[str, ...]] = {
     "Hit": ("命中", "hit"),
     "Resist": ("抵抗", "resist"),
 }
+
+_ALL_SET_KEYWORDS_NORM: frozenset[str] = frozenset(
+    kw.lower()
+    for kws in MONTHLY_GEM_SET_KEYWORDS.values()
+    for kw in kws
+)
 
 # Intentionally excludes Random to prevent wasting gem extraction powder.
 MONTHLY_GEM_STAT_OPTIONS: tuple[str, ...] = (
@@ -709,21 +785,117 @@ def find_monthly_gem_stat_button(
     return None
 
 
+def _strip_stat_phrases_for_set_match(text: str) -> str:
+    """Strip explicit stat phrases and stat-prefixed graded gem names before set matching."""
+    cleaned = _EXPLICIT_STAT_PHRASE_RE.sub(" ", str(text or ""))
+    cleaned = _STAT_GEM_PREFIX_RE.sub(" ", cleaned)
+    return cleaned
+
+
+def _matches_set_keyword_in_texts(stripped_texts: Sequence[str], kw: str) -> bool:
+    """Match a set keyword via standalone token or explicit set/gem compound."""
+    kw_norm = normalize_alchemist_text(kw)
+    if not kw_norm:
+        return False
+    is_ascii = kw_norm.isascii()
+
+    for raw in stripped_texts:
+        if not raw.strip():
+            continue
+        for token in _TOKEN_SPLIT_RE.split(raw):
+            if normalize_alchemist_text(token) == kw_norm:
+                return True
+
+        norm = normalize_alchemist_text(raw)
+        if not norm:
+            continue
+        if is_ascii:
+            if re.search(
+                rf"(?<![a-z]){re.escape(kw_norm)}(?:set|gem|conversion)",
+                norm,
+            ):
+                return True
+        else:
+            if any(
+                (kw_norm + suffix) in norm
+                for suffix in (
+                    "套装",
+                    "套裝",
+                    "套",
+                    "转换石",
+                    "轉換石",
+                    "上级",
+                    "上級",
+                    "下级",
+                    "下級",
+                )
+            ):
+                return True
+    return False
+
+
+def _filter_popup_overlay_items(
+    items: Sequence[tuple[str, tuple[int, int, int, int]]],
+) -> list[tuple[str, tuple[int, int, int, int]]]:
+    """Filter out static Tab 2 top-banner copy when inspecting popup/reward overlays."""
+    filtered: list[tuple[str, tuple[int, int, int, int]]] = []
+    for text, box in items:
+        norm = normalize_alchemist_text(text)
+        if "可萃取" in norm or "各套装" in norm or "各套裝" in norm:
+            continue
+        if box[1] < 155 and "eachset" in norm:
+            continue
+        filtered.append((text, box))
+    return filtered
+
+
+def build_monthly_gem_confirm_rules(
+    target_set: str,
+) -> tuple[tuple[tuple[str, ...], ...], tuple[str, ...]]:
+    """Build AND-of-OR required keyword groups and forbidden keywords for monthly gem craft."""
+    target_kws = MONTHLY_GEM_SET_KEYWORDS.get(target_set, ())
+    other_set_kws: list[str] = []
+    for other_set, kws in MONTHLY_GEM_SET_KEYWORDS.items():
+        if other_set != target_set:
+            other_set_kws.extend(kws)
+    required_groups = (
+        CRAFT_ACTION_KEYWORDS,
+        MONTHLY_GEM_PRODUCT_KEYWORDS,
+        target_kws,
+    )
+    forbidden = MONTHLY_GEM_FORBIDDEN_KEYWORDS + tuple(other_set_kws)
+    return required_groups, forbidden
+
+
+def build_weekly_charm_confirm_rules(
+    charm_kind: str,
+) -> tuple[tuple[tuple[str, ...], ...], tuple[str, ...]]:
+    """Build AND-of-OR required keyword groups and forbidden keywords for weekly charm craft."""
+    product_kws = WEEKLY_CHARM_CONFIRM_KEYWORDS.get(charm_kind, ())
+    forbidden = WEEKLY_CHARM_FORBIDDEN_KEYWORDS.get(charm_kind, ())
+    required_groups = (
+        CRAFT_ACTION_KEYWORDS,
+        product_kws,
+    )
+    return required_groups, forbidden
+
+
 def verify_selected_gem_set_name(
     ocr_results: Sequence[Any],
     set_key: str,
 ) -> bool:
     """Verify via center-panel OCR that the currently selected gem matches ``set_key``.
 
-    Reads only the center preview/info panel (``x < 880, y >= 70``) so stat labels
-    in the right-hand ``选择能力值`` list (e.g. ``速度``, ``攻击力``) can never
-    cause a false positive. Also rejects conflicting other set names.
+    Reads only the center preview/info panel (``x < 880, y >= 70``), strips explicit
+    stat phrases and stat-prefixed graded gem titles (e.g. ``攻击力(%)``,
+    ``速度 上级装备转换石``), requires a clean match for ``set_key``, and rejects any
+    conflicting non-target set keyword (standalone token or set/gem compound).
     """
     target_keywords = MONTHLY_GEM_SET_KEYWORDS.get(set_key)
     if not target_keywords:
         return False
 
-    center_texts: list[str] = []
+    stripped_center_texts: list[str] = []
     for row in ocr_results:
         item = _extract_ocr_item(row)
         if item is None:
@@ -737,27 +909,26 @@ def verify_selected_gem_set_name(
         # Skip static banner "可萃取转换石炼制新转换石" and generic unselected placeholder.
         if "可萃取" in norm or "各套装" in norm or "各套裝" in norm:
             continue
-        center_texts.append(norm)
+        cleaned = _strip_stat_phrases_for_set_match(text)
+        if cleaned.strip():
+            stripped_center_texts.append(cleaned)
 
-    if not center_texts:
+    if not stripped_center_texts:
         return False
 
-    joined = " ".join(center_texts)
-    matched_target = any(kw in joined for kw in target_keywords)
+    matched_target = any(
+        _matches_set_keyword_in_texts(stripped_center_texts, kw)
+        for kw in target_keywords
+    )
     if not matched_target:
         return False
 
-    # Reject if another distinct set name explicitly appears in the center preview.
+    # Reject if any other distinct set appears as a standalone token or set/gem compound.
     for other_set, other_keywords in MONTHLY_GEM_SET_KEYWORDS.items():
         if other_set == set_key:
             continue
         if any(
-            (kw + "套装" in joined)
-            or (kw + "套裝" in joined)
-            or (kw + "转换石" in joined)
-            or (kw + "轉換石" in joined)
-            or (kw + "set" in joined)
-            or (kw + "gem" in joined)
+            _matches_set_keyword_in_texts(stripped_center_texts, kw)
             for kw in other_keywords
         ):
             return False
@@ -766,8 +937,10 @@ def verify_selected_gem_set_name(
 
 def verify_alchemist_craft_confirm_popup(
     ocr_texts: Sequence[Any],
-    expected_product_keywords: Sequence[str],
+    expected_product_keywords: Sequence[str] = (),
     *,
+    required_keyword_groups: Sequence[Sequence[str]] | None = None,
+    forbidden_extra_keywords: Sequence[str] = (),
     max_gold_cost: int | None = None,
 ) -> tuple[bool, str]:
     """Fail-closed pure validator for the final craft confirmation popup.
@@ -775,8 +948,11 @@ def verify_alchemist_craft_confirm_popup(
     Checks:
     1. Non-empty OCR text.
     2. Zero forbidden spend/extract/currency/equipment-consume keywords.
-    3. Optional gold cost ceiling if ``max_gold_cost`` is specified.
-    4. Product name in popup matches at least one expected product keyword.
+    3. Zero caller-supplied ``forbidden_extra_keywords`` (e.g. ``随机``/wrong charm kind/
+       conflicting non-target set keywords).
+    4. Optional gold cost ceiling if ``max_gold_cost`` is specified.
+    5. AND-of-OR match across ``required_keyword_groups`` (plus ``expected_product_keywords``
+       when provided for backward compatibility).
     """
     texts: list[str] = []
     for entry in ocr_texts:
@@ -812,9 +988,51 @@ def verify_alchemist_craft_confirm_popup(
                 return False, "gold_cost_exceeded"
 
     joined_norm = normalize_alchemist_text(joined_raw)
-    expected_norms = [normalize_alchemist_text(kw) for kw in expected_product_keywords if kw]
-    if not expected_norms or not any(kw in joined_norm for kw in expected_norms):
+    stripped_texts = [_strip_stat_phrases_for_set_match(t) for t in texts]
+
+    for fkw in forbidden_extra_keywords:
+        fnorm = normalize_alchemist_text(fkw)
+        if not fnorm:
+            continue
+        if fnorm in _ALL_SET_KEYWORDS_NORM:
+            if _matches_set_keyword_in_texts(stripped_texts, fnorm):
+                return False, "forbidden_popup_keyword"
+        elif fnorm in joined_norm:
+            return False, "forbidden_popup_keyword"
+
+    groups: list[list[str]] = []
+    if required_keyword_groups is not None:
+        if not required_keyword_groups:
+            return False, "product_mismatch"
+        for grp in required_keyword_groups:
+            norm_grp = [
+                normalize_alchemist_text(kw)
+                for kw in grp
+                if normalize_alchemist_text(kw)
+            ]
+            if not norm_grp:
+                return False, "product_mismatch"
+            groups.append(norm_grp)
+    if expected_product_keywords:
+        norm_exp = [
+            normalize_alchemist_text(kw)
+            for kw in expected_product_keywords
+            if normalize_alchemist_text(kw)
+        ]
+        if norm_exp:
+            groups.append(norm_exp)
+
+    if not groups:
         return False, "product_mismatch"
+
+    for group in groups:
+        is_set_group = all(kw in _ALL_SET_KEYWORDS_NORM for kw in group)
+        if is_set_group:
+            if not any(_matches_set_keyword_in_texts(stripped_texts, kw) for kw in group):
+                return False, "product_mismatch"
+        else:
+            if not any(kw in joined_norm for kw in group):
+                return False, "product_mismatch"
 
     return True, "ok"
 
@@ -1020,7 +1238,17 @@ class AlchemistTower(UI):
     MAX_WEEKLY_CRAFT_STEPS = MAX_WEEKLY_CRAFT_STEPS
     MAX_MONTHLY_CRAFT_STEPS = MAX_MONTHLY_CRAFT_STEPS
     POPUP_CANCEL_MAX_CLICKS = POPUP_CANCEL_MAX_CLICKS
+    REWARD_OVERLAY_MAX_CLICKS = REWARD_OVERLAY_MAX_CLICKS
+    REWARD_OVERLAY_CLICK_INTERVAL_SECONDS = REWARD_OVERLAY_CLICK_INTERVAL_SECONDS
+    REWARD_OVERLAY_TIMEOUT_SECONDS = REWARD_OVERLAY_TIMEOUT_SECONDS
+    REWARD_OVERLAY_MAX_POLLS = REWARD_OVERLAY_MAX_POLLS
+    CORE_STOCK_WAIT_TIMEOUT_SECONDS = CORE_STOCK_WAIT_TIMEOUT_SECONDS
+    CORE_STOCK_WAIT_MAX_POLLS = CORE_STOCK_WAIT_MAX_POLLS
+    CORE_STOCK_WAIT_POLL_INTERVAL_SECONDS = CORE_STOCK_WAIT_POLL_INTERVAL_SECONDS
     ENTER_TOWER_TIMEOUT_SECONDS = ENTER_TOWER_TIMEOUT_SECONDS
+    MAX_ENTER_TOWER_POLLS = MAX_ENTER_TOWER_POLLS
+    CONFIRM_WAIT_TIMEOUT_SECONDS = CONFIRM_WAIT_TIMEOUT_SECONDS
+    CONFIRM_WAIT_MAX_POLLS = CONFIRM_WAIT_MAX_POLLS
     RETURN_SANCTUARY_TIMEOUT_SECONDS = RETURN_SANCTUARY_TIMEOUT_SECONDS
     RETURN_SANCTUARY_BACK_INTERVAL_SECONDS = RETURN_SANCTUARY_BACK_INTERVAL_SECONDS
     MAX_RETURN_SANCTUARY_STEPS = MAX_RETURN_SANCTUARY_STEPS
@@ -1028,6 +1256,7 @@ class AlchemistTower(UI):
 
     def __init__(self, config, device=None, task="SanctuaryDaily"):
         super().__init__(config, device=device, task=task)
+        self._may_have_entered_tower = False
 
     def _ocr_lang(self) -> str:
         lang = resolve_ocr_lang(self.config)
@@ -1093,6 +1322,23 @@ class AlchemistTower(UI):
                 return text, box
         return None
 
+    def _is_blocking_popup_still_visible(self) -> bool:
+        """Return True if any native popup, TOUCH_TO_CLOSE overlay, OCR cancel, or forbidden copy remains."""
+        if (
+            self._appear_button(POPUP_CANCEL)
+            or self._appear_button(POPUP_CONFIRM)
+            or self._appear_button(TOUCH_TO_CLOSE)
+        ):
+            return True
+        items = self._ocr_area_items(POPUP_TEXT_AREA, "AlchemistPopupCancelVerify")
+        filtered = _filter_popup_overlay_items(items)
+        if self._find_ocr_cancel_button(filtered) is not None:
+            return True
+        joined = " ".join(t for t, _ in filtered)
+        if contains_forbidden_alchemist_spend_text(joined):
+            return True
+        return bool(FORBIDDEN_EQUIPMENT_CONSUME_RE.search(joined))
+
     def _cancel_popup_or_raise(self, *, reason: str) -> None:
         """Dismiss any blocking/unexpected popup via POPUP_CANCEL only, or raise RequestHumanTakeover."""
         logger.warning(
@@ -1104,7 +1350,9 @@ class AlchemistTower(UI):
             if self._appear_button(POPUP_CANCEL):
                 self.device.click(POPUP_CANCEL)
             else:
-                items = self._ocr_area_items(POPUP_TEXT_AREA, "AlchemistPopupCancel")
+                items = _filter_popup_overlay_items(
+                    self._ocr_area_items(POPUP_TEXT_AREA, "AlchemistPopupCancel")
+                )
                 cancel_btn = self._find_ocr_cancel_button(items)
                 if cancel_btn is None:
                     message = (
@@ -1117,7 +1365,7 @@ class AlchemistTower(UI):
 
             self._sleep_if_supported(0.3)
             self.device.screenshot()
-            if not self._appear_button(POPUP_CANCEL) and not self._appear_button(POPUP_CONFIRM):
+            if not self._is_blocking_popup_still_visible():
                 return
             logger.warning(
                 f"AlchemistTower: popup ({reason}) still visible after cancel attempt "
@@ -1132,41 +1380,75 @@ class AlchemistTower(UI):
         raise RequestHumanTakeover(message)
 
     def _dismiss_safe_reward_overlay(self) -> bool:
-        """Close post-craft reward overlay via TOUCH_TO_CLOSE only when zero forbidden text appears."""
-        timeout = Timer(6.0, count=12).start()
-        while not timeout.reached():
+        """Close post-craft reward overlay via TOUCH_TO_CLOSE only when zero forbidden text appears.
+
+        Fail-closed:
+        - Immediately delegates both ``POPUP_CANCEL`` and ``POPUP_CONFIRM`` to
+          ``_cancel_popup_or_raise()`` and returns ``False``.
+        - Enforces an explicit click cap (``<= 4``) and throttle interval on ``TOUCH_TO_CLOSE``.
+        - Never returns ``True`` if ``TOUCH_TO_CLOSE`` or any blocking popup remains visible.
+        """
+        timeout = Timer(self.REWARD_OVERLAY_TIMEOUT_SECONDS, count=0).start()
+        click_throttle = Timer(
+            self.REWARD_OVERLAY_CLICK_INTERVAL_SECONDS, count=0
+        ).clear()
+        touch_clicks = 0
+
+        for _ in range(self.REWARD_OVERLAY_MAX_POLLS):
             if self.device.image is None:
                 self.device.screenshot()
-            if self._appear_button(POPUP_CANCEL):
+            if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
                 self._cancel_popup_or_raise(reason="unexpected_popup_after_craft")
                 return False
-            if self._appear_button(TOUCH_TO_CLOSE):
-                items = self._ocr_area_items(POPUP_TEXT_AREA, "AlchemistRewardOverlay")
-                filtered = [
-                    t
-                    for t, box in items
-                    if box[1] >= 155
-                    and "可萃取" not in normalize_alchemist_text(t)
-                    and "各套装" not in normalize_alchemist_text(t)
-                    and "各套裝" not in normalize_alchemist_text(t)
-                ]
-                joined = " ".join(filtered)
-                if contains_forbidden_alchemist_spend_text(joined):
-                    self._cancel_popup_or_raise(reason="forbidden_text_on_reward_overlay")
-                    return False
+            if not self._appear_button(TOUCH_TO_CLOSE):
+                return True
+
+            items = self._ocr_area_items(POPUP_TEXT_AREA, "AlchemistRewardOverlay")
+            filtered = _filter_popup_overlay_items(items)
+            joined = " ".join(t for t, _ in filtered)
+            if (
+                contains_forbidden_alchemist_spend_text(joined)
+                or FORBIDDEN_EQUIPMENT_CONSUME_RE.search(joined)
+            ):
+                self._cancel_popup_or_raise(reason="forbidden_text_on_reward_overlay")
+                return False
+
+            if touch_clicks >= self.REWARD_OVERLAY_MAX_CLICKS or timeout.reached():
+                logger.warning(
+                    f"AlchemistTower: reward overlay remained visible after "
+                    f"{touch_clicks} TOUCH_TO_CLOSE clicks; aborting fail-closed"
+                )
+                return False
+
+            if (
+                self.REWARD_OVERLAY_CLICK_INTERVAL_SECONDS <= 0
+                or click_throttle.reached()
+            ):
                 self.device.click(TOUCH_TO_CLOSE)
-                self._sleep_if_supported(0.3)
-                self.device.screenshot()
-                if not self._appear_button(TOUCH_TO_CLOSE):
-                    return True
-                continue
-            return True
-        return True
+                touch_clicks += 1
+                click_throttle.reset()
+            self._sleep_if_supported(self.REWARD_OVERLAY_CLICK_INTERVAL_SECONDS)
+            self.device.screenshot()
+
+        if self.device.image is not None:
+            if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
+                self._cancel_popup_or_raise(reason="unexpected_popup_after_craft")
+                return False
+            if not self._appear_button(TOUCH_TO_CLOSE):
+                return True
+
+        logger.warning(
+            f"AlchemistTower: reward overlay did not close within poll budget "
+            f"(clicks={touch_clicks}); aborting fail-closed"
+        )
+        return False
 
     def _confirm_craft_popup_two_frames(
         self,
-        expected_product_keywords: Sequence[str],
+        expected_product_keywords: Sequence[str] = (),
         *,
+        required_keyword_groups: Sequence[Sequence[str]] | None = None,
+        forbidden_extra_keywords: Sequence[str] = (),
         max_gold_cost: int | None = None,
     ) -> bool:
         """Require two consecutive fresh frames of the craft confirmation popup to pass validation.
@@ -1175,15 +1457,22 @@ class AlchemistTower(UI):
         product name, cancels via ``POPUP_CANCEL`` (or raises ``RequestHumanTakeover``)
         and returns ``False`` without ever clicking ``POPUP_CONFIRM``.
         """
-        wait_timer = Timer(5.0, count=10).start()
-        while not wait_timer.reached():
-            if self.device.image is None:
+        wait_timer = Timer(self.CONFIRM_WAIT_TIMEOUT_SECONDS, count=0).start()
+        for poll_idx in range(self.CONFIRM_WAIT_MAX_POLLS):
+            if poll_idx > 0:
+                if wait_timer.reached():
+                    break
+                self._sleep_if_supported(0.25)
+                self.device.screenshot()
+            elif self.device.image is None:
                 self.device.screenshot()
             if self._appear_button(POPUP_CONFIRM) or self._appear_button(POPUP_CANCEL):
                 break
-            self._sleep_if_supported(0.25)
-            self.device.screenshot()
         else:
+            logger.warning("AlchemistTower: craft confirmation popup did not appear")
+            return False
+
+        if not self._appear_button(POPUP_CONFIRM) and not self._appear_button(POPUP_CANCEL):
             logger.warning("AlchemistTower: craft confirmation popup did not appear")
             return False
 
@@ -1201,6 +1490,8 @@ class AlchemistTower(UI):
             ok, reason = verify_alchemist_craft_confirm_popup(
                 popup_items,
                 expected_product_keywords,
+                required_keyword_groups=required_keyword_groups,
+                forbidden_extra_keywords=forbidden_extra_keywords,
                 max_gold_cost=max_gold_cost,
             )
             if not ok:
@@ -1236,22 +1527,30 @@ class AlchemistTower(UI):
             self._cancel_popup_or_raise(reason="popup_before_enter_tower")
             return False
         if self._is_in_alchemist_tower():
+            self._may_have_entered_tower = True
             return True
 
-        timeout = Timer(self.ENTER_TOWER_TIMEOUT_SECONDS, count=20).start()
+        timeout = Timer(self.ENTER_TOWER_TIMEOUT_SECONDS, count=0).start()
         retry = Timer(1.5, count=0).clear()
-        while not timeout.reached():
+        for _ in range(self.MAX_ENTER_TOWER_POLLS):
             if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
                 self._cancel_popup_or_raise(reason="popup_while_entering_tower")
                 return False
             if self._is_in_alchemist_tower():
+                self._may_have_entered_tower = True
                 return True
+            if timeout.reached():
+                break
             if retry.reached() and self._appear_button(ALCHEMISTS_TOWER):
+                self._may_have_entered_tower = True
                 self.device.click(ALCHEMISTS_TOWER)
                 retry.reset()
             self._sleep_if_supported(0.3)
             self.device.screenshot()
 
+        if self.device.image is not None and self._is_in_alchemist_tower():
+            self._may_have_entered_tower = True
+            return True
         logger.warning("AlchemistTower: timed out entering Alchemist's Steeple")
         return False
 
@@ -1268,7 +1567,11 @@ class AlchemistTower(UI):
                 self._cancel_popup_or_raise(reason="popup_while_returning_sanctuary")
                 continue
             if self._appear_button(TOUCH_TO_CLOSE):
-                self._dismiss_safe_reward_overlay()
+                if not self._dismiss_safe_reward_overlay():
+                    logger.warning(
+                        "AlchemistTower: stuck reward overlay prevented return to page_sanctuary"
+                    )
+                    break
                 continue
             if self._is_in_sanctuary():
                 return True
@@ -1288,6 +1591,28 @@ class AlchemistTower(UI):
             return True
         logger.warning("AlchemistTower: timed out returning to page_sanctuary")
         return False
+
+    def _poll_equipment_core_counter(self) -> tuple[int, int] | None:
+        """Bounded short poll waiting for Tab 1 craft popup / equipment core stock OCR."""
+        timeout = Timer(self.CORE_STOCK_WAIT_TIMEOUT_SECONDS, count=0).start()
+        popup_text_polls = 0
+        for poll_idx in range(self.CORE_STOCK_WAIT_MAX_POLLS):
+            if poll_idx > 0:
+                if timeout.reached():
+                    break
+                self._sleep_if_supported(self.CORE_STOCK_WAIT_POLL_INTERVAL_SECONDS)
+            self.device.screenshot()
+            stock_items = self._ocr_area_items(POPUP_TEXT_AREA, "AlchemistCoreStockCheck")
+            core_counter = parse_equipment_core_counter(stock_items)
+            if core_counter is not None:
+                return core_counter
+            if (
+                self._appear_button(POPUP_CONFIRM) or self._appear_button(POPUP_CANCEL)
+            ) and stock_items:
+                popup_text_polls += 1
+                if popup_text_polls >= 2:
+                    return None
+        return None
 
     def _run_weekly_charms(self) -> tuple[bool, bool]:
         """Run Tab 1 weekly charm crafting using equipment cores only.
@@ -1345,12 +1670,8 @@ class AlchemistTower(UI):
             ):
                 return False, False
             steps += 1
-            self._sleep_if_supported(0.4)
-            self.device.screenshot()
-
-            # Read live equipment core stock/cost before confirming; fail-closed if unreadable or below floor.
-            stock_items = self._ocr_area_items(POPUP_TEXT_AREA, "AlchemistCoreStockCheck")
-            core_counter = parse_equipment_core_counter(stock_items)
+            # Bounded short poll waiting for craft popup / equipment core stock to render.
+            core_counter = self._poll_equipment_core_counter()
             if core_counter is None:
                 logger.warning(
                     "AlchemistTower: failed to read live equipment core stock; "
@@ -1370,8 +1691,11 @@ class AlchemistTower(UI):
                     self._cancel_popup_or_raise(reason="equipment_core_below_floor")
                 return True, False
 
-            expected_kws = WEEKLY_CHARM_CONFIRM_KEYWORDS[target_card.kind]
-            if not self._confirm_craft_popup_two_frames(expected_kws):
+            required_groups, forbidden_kws = build_weekly_charm_confirm_rules(target_card.kind)
+            if not self._confirm_craft_popup_two_frames(
+                required_keyword_groups=required_groups,
+                forbidden_extra_keywords=forbidden_kws,
+            ):
                 return False, False
 
         logger.warning("AlchemistTower: weekly charm craft loop reached step limit")
@@ -1524,10 +1848,11 @@ class AlchemistTower(UI):
             self._sleep_if_supported(0.4)
             self.device.screenshot()
 
-            expected_kws = ("转换石", "轉換石", "conversion gem") + MONTHLY_GEM_SET_KEYWORDS[
-                target_set
-            ]
-            if not self._confirm_craft_popup_two_frames(expected_kws):
+            required_groups, forbidden_kws = build_monthly_gem_confirm_rules(target_set)
+            if not self._confirm_craft_popup_two_frames(
+                required_keyword_groups=required_groups,
+                forbidden_extra_keywords=forbidden_kws,
+            ):
                 return False, False
 
         logger.warning("AlchemistTower: monthly gem craft loop reached step limit")
@@ -1559,9 +1884,9 @@ class AlchemistTower(UI):
             logger.info("AlchemistTower: disabled or already completed for current period, skip")
             return True
 
-        entered_tower = False
+        self._may_have_entered_tower = False
         returned_to_sanctuary = False
-        raised_exc = False
+        raised_takeover = False
         weekly_completed = False
         monthly_completed = False
         overall_ok = True
@@ -1571,12 +1896,33 @@ class AlchemistTower(UI):
                 self.device.screenshot()
             if not self._enter_alchemist_tower():
                 return False
-            entered_tower = True
+            self._may_have_entered_tower = True
 
             if need_weekly:
                 w_ok, w_done = self._run_weekly_charms()
                 overall_ok = overall_ok and w_ok
                 weekly_completed = w_done
+                if not w_ok:
+                    logger.warning(
+                        "AlchemistTower: weekly charm routine aborted abnormally; "
+                        "skipping monthly gem routine and returning safely to page_sanctuary"
+                    )
+                    need_monthly = False
+
+            if need_monthly and need_weekly:
+                if self.device.image is None:
+                    self.device.screenshot()
+                if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
+                    self._cancel_popup_or_raise(reason="popup_before_monthly_tab")
+                    overall_ok = False
+                    need_monthly = False
+                elif not self._is_in_alchemist_tower():
+                    logger.warning(
+                        "AlchemistTower: not confirmed inside Alchemist's Steeple before "
+                        "monthly tab switch; skipping monthly routine fail-closed"
+                    )
+                    overall_ok = False
+                    need_monthly = False
 
             if need_monthly:
                 m_ok, m_done = self._run_monthly_gems()
@@ -1599,19 +1945,18 @@ class AlchemistTower(UI):
                 mark_monthly_gem_done(self.config, now=now)
 
             return overall_ok
-        except BaseException:
-            raised_exc = True
+        except RequestHumanTakeover:
+            raised_takeover = True
             raise
         finally:
-            if (
-                entered_tower
-                and not returned_to_sanctuary
-                and not raised_exc
-                and not self._return_to_sanctuary()
-            ):
-                message = (
-                    "AlchemistTower: failed to return to page_sanctuary after abort; "
-                    "human takeover required."
+            if not returned_to_sanctuary and not raised_takeover:
+                need_return = self._may_have_entered_tower or (
+                    self.device.image is not None and not self._is_in_sanctuary()
                 )
-                logger.critical(message)
-                raise RequestHumanTakeover(message)
+                if need_return and not self._return_to_sanctuary():
+                    message = (
+                        "AlchemistTower: failed to return to page_sanctuary before exit; "
+                        "human takeover required."
+                    )
+                    logger.critical(message)
+                    raise RequestHumanTakeover(message)

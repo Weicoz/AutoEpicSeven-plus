@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import json
 import time
 import unittest
 from datetime import datetime, timedelta
@@ -25,6 +24,8 @@ from tasks.sanctuary.alchemist_tower import (
     FORBIDDEN_EXTRACT_ZONE,
     MONTHLY_GEM_STAT_OPTIONS,
     AlchemistTower,
+    build_monthly_gem_confirm_rules,
+    build_weekly_charm_confirm_rules,
     contains_forbidden_alchemist_spend_text,
     find_monthly_gem_stat_button,
     has_enough_material,
@@ -47,12 +48,8 @@ from tasks.sanctuary.assets.assets_sanctuary import (
 from tasks.sanctuary.sanctuary import Sanctuary
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-REAL_06B_ALCHEMIST_JSON = Path(
-    "C:/Users/weico/AppData/Roaming/orca/chat-scratch/"
-    "edc0d942022754f902d578c7f0cb4146/pr0_captures/06b_alchemist.json"
-)
 
-# Exact snapshot of 06b_alchemist.json OCR entries so CI passes even without local scratch dir.
+# Desensitized inline snapshot of Tab 1 alchemist screen OCR entries.
 FIXTURE_06B_ALCHEMIST_OCR = [
     {"text": "炼金术师之塔", "cx": 144, "cy": 35, "bbox": [67, 19, 221, 51]},
     {"text": "514,996,858", "cx": 779, "cy": 32, "bbox": [717, 21, 841, 44]},
@@ -162,8 +159,6 @@ class _FakeDevice:
 class AlchemistTowerPureLayerTests(unittest.TestCase):
     def test_06b_alchemist_fixture_parses_both_weekly_charm_cards_and_buttons(self):
         ocr_rows = list(FIXTURE_06B_ALCHEMIST_OCR)
-        if REAL_06B_ALCHEMIST_JSON.exists():
-            ocr_rows = json.loads(REAL_06B_ALCHEMIST_JSON.read_text(encoding="utf-8"))["ocr"]
 
         cards = parse_weekly_charm_cards(ocr_rows)
         eq = cards["equipment_charm"]
@@ -312,6 +307,117 @@ class AlchemistTowerPureLayerTests(unittest.TestCase):
         )
         self.assertTrue(ok, msg=reason)
 
+        # Weekly charm AND-of-OR + cross-kind rejection
+        eq_groups, eq_forbid = build_weekly_charm_confirm_rules("equipment_charm")
+        acc_groups, acc_forbid = build_weekly_charm_confirm_rules("accessory_charm")
+        self.assertEqual(
+            verify_alchemist_craft_confirm_popup(
+                ["确定炼制 上级装备强化石？", "消耗 装备根源 x80"],
+                required_keyword_groups=eq_groups,
+                forbidden_extra_keywords=eq_forbid,
+            ),
+            (True, "ok"),
+        )
+        self.assertEqual(
+            verify_alchemist_craft_confirm_popup(
+                ["确定炼制 上级饰品强化石？", "消耗 装备根源 x80"],
+                required_keyword_groups=acc_groups,
+                forbidden_extra_keywords=acc_forbid,
+            ),
+            (True, "ok"),
+        )
+        # Reject wrong charm kind and non-craft prompt
+        self.assertFalse(
+            verify_alchemist_craft_confirm_popup(
+                ["确定炼制 上级饰品强化石？"],
+                required_keyword_groups=eq_groups,
+                forbidden_extra_keywords=eq_forbid,
+            )[0]
+        )
+        self.assertFalse(
+            verify_alchemist_craft_confirm_popup(
+                ["确定炼制 上级装备强化石？"],
+                required_keyword_groups=acc_groups,
+                forbidden_extra_keywords=acc_forbid,
+            )[0]
+        )
+        self.assertFalse(
+            verify_alchemist_craft_confirm_popup(
+                ["上级装备强化石背包已满，是否前往清理？"],
+                required_keyword_groups=eq_groups,
+                forbidden_extra_keywords=eq_forbid,
+            )[0]
+        )
+
+        # Monthly gem AND-of-OR rules: C3a / C3b / C3c MUST be rejected
+        speed_groups, speed_forbid = build_monthly_gem_confirm_rules("Speed")
+        counter_groups, counter_forbid = build_monthly_gem_confirm_rules("Counter")
+
+        # Positive monthly gem popups (including stat names overlapping other set names)
+        self.assertEqual(
+            verify_alchemist_craft_confirm_popup(
+                ["确定炼制 速度套装 速度 上级装备转换石？"],
+                required_keyword_groups=speed_groups,
+                forbidden_extra_keywords=speed_forbid,
+            ),
+            (True, "ok"),
+        )
+        self.assertEqual(
+            verify_alchemist_craft_confirm_popup(
+                ["确定炼制 速度套装 攻击力(%) 上级装备转换石？"],
+                required_keyword_groups=speed_groups,
+                forbidden_extra_keywords=speed_forbid,
+            ),
+            (True, "ok"),
+        )
+        self.assertEqual(
+            verify_alchemist_craft_confirm_popup(
+                ["确定炼制 反击套装 速度 上级装备转换石？"],
+                required_keyword_groups=counter_groups,
+                forbidden_extra_keywords=counter_forbid,
+            ),
+            (True, "ok"),
+        )
+
+        # C3a: Wrong set (Counter) with generic '转换石' or Speed stat MUST be rejected for Speed
+        ok_c3a, reason_c3a = verify_alchemist_craft_confirm_popup(
+            ["确定炼制 反击套装 上级装备转换石？"],
+            required_keyword_groups=speed_groups,
+            forbidden_extra_keywords=speed_forbid,
+        )
+        self.assertFalse(ok_c3a, msg=f"C3a must reject wrong set, got {reason_c3a}")
+        ok_c3a_stat, reason_c3a_stat = verify_alchemist_craft_confirm_popup(
+            ["确定炼制 反击套装 速度 上级装备转换石？"],
+            required_keyword_groups=speed_groups,
+            forbidden_extra_keywords=speed_forbid,
+        )
+        self.assertFalse(ok_c3a_stat, msg=f"C3a stat spoof must reject, got {reason_c3a_stat}")
+
+        # C3b: Random stat MUST be rejected even if set keyword matches
+        ok_c3b, reason_c3b = verify_alchemist_craft_confirm_popup(
+            ["确定炼制 生命套装 随机能力值 转换石？"],
+            required_keyword_groups=speed_groups,
+            forbidden_extra_keywords=speed_forbid,
+        )
+        self.assertFalse(ok_c3b, msg=f"C3b must reject random stat, got {reason_c3b}")
+        self.assertEqual(reason_c3b, "forbidden_popup_keyword")
+        ok_c3b_same_set, reason_c3b_same_set = verify_alchemist_craft_confirm_popup(
+            ["确定炼制 速度套装 随机能力值 转换石？"],
+            required_keyword_groups=speed_groups,
+            forbidden_extra_keywords=speed_forbid,
+        )
+        self.assertFalse(ok_c3b_same_set)
+        self.assertEqual(reason_c3b_same_set, "forbidden_popup_keyword")
+
+        # C3c: Non-craft popup mentioning generic '转换石' MUST be rejected
+        ok_c3c, reason_c3c = verify_alchemist_craft_confirm_popup(
+            ["转换石背包已满，是否前往清理？"],
+            required_keyword_groups=speed_groups,
+            forbidden_extra_keywords=speed_forbid,
+        )
+        self.assertFalse(ok_c3c, msg=f"C3c must reject non-craft prompt, got {reason_c3c}")
+        self.assertEqual(reason_c3c, "product_mismatch")
+
         # Forbidden currency/extract/equipment consume/product mismatch rejected
         for bad_texts, expected_kws, err_tag in [
             (["确认萃取 速度转换石？"], ("速度", "转换石"), "forbidden_spend_detected"),
@@ -335,6 +441,42 @@ class AlchemistTowerPureLayerTests(unittest.TestCase):
         ]
         self.assertTrue(verify_selected_gem_set_name(center_speed, "Speed"))
         self.assertFalse(verify_selected_gem_set_name(center_speed, "Counter"))
+
+        # C10: Bare '反击' + '速度 上级装备转换石' MUST reject Speed and match Counter
+        c10_ocr = [
+            ("反击", (420, 360, 480, 390)),
+            ("速度 上级装备转换石", (360, 395, 620, 425)),
+        ]
+        self.assertFalse(verify_selected_gem_set_name(c10_ocr, "Speed"))
+        self.assertTrue(verify_selected_gem_set_name(c10_ocr, "Counter"))
+        # Stat-prefixed gem name alone without set label MUST NOT spoof Speed
+        self.assertFalse(
+            verify_selected_gem_set_name([("速度 上级装备转换石", (360, 395, 620, 425))], "Speed")
+        )
+
+        # C11: Bare '反击' + '攻击力(%) 上级装备转换石' MUST reject Attack and match Counter
+        c11_ocr = [
+            ("反击", (420, 360, 480, 390)),
+            ("攻击力(%) 上级装备转换石", (360, 395, 620, 425)),
+        ]
+        self.assertFalse(verify_selected_gem_set_name(c11_ocr, "Attack"))
+        self.assertTrue(verify_selected_gem_set_name(c11_ocr, "Counter"))
+
+        # Stat-only lines for overlapping set names MUST NOT spoof target sets
+        for stat_text, set_key in (
+            ("攻击力(%) 上级装备转换石", "Attack"),
+            ("防御力（%） 上级装备转换石", "Defense"),
+            ("生命值(%) 上级装备转换石", "Health"),
+            ("暴击率 上级装备转换石", "Critical"),
+            ("暴击伤害 上级装备转换石", "Critical"),
+            ("效果命中 上级装备转换石", "Hit"),
+            ("效果抗性 上级装备转换石", "Resist"),
+            ("Attack% Greater Conversion Gem", "Attack"),
+        ):
+            self.assertFalse(
+                verify_selected_gem_set_name([(stat_text, (360, 395, 620, 425))], set_key),
+                msg=f"{stat_text!r} must not spoof set {set_key!r}",
+            )
 
     def test_alchemist_tower_module_forbids_confirm_ui_goto_and_ui_additional_ast(self):
         source = (REPO_ROOT / "tasks/sanctuary/alchemist_tower.py").read_text(encoding="utf-8")
@@ -683,7 +825,14 @@ class AlchemistTowerStateMachineTests(unittest.TestCase):
             with (
                 patch.object(POPUP_CONFIRM, "match_template_color", side_effect=lambda img, s=pop_state: s["open"]),
                 patch.object(POPUP_CANCEL, "match_template_color", side_effect=lambda img, s=pop_state: s["open"]),
-                patch.object(w, "_ocr_area_items", return_value=[(bad_popup_text, (360, 260, 820, 300))]),
+                patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+                patch.object(
+                    w,
+                    "_ocr_area_items",
+                    side_effect=lambda area, name, s=pop_state, t=bad_popup_text: (
+                        [(t, (360, 260, 820, 300))] if s["open"] else []
+                    ),
+                ),
             ):
                 self.assertFalse(w._confirm_craft_popup_two_frames(("上级装备强化石",)))
             names = [n for n, _ in d.clicks]
@@ -821,6 +970,205 @@ class AlchemistTowerStateMachineTests(unittest.TestCase):
         mark_monthly_gem_done(sanctuary_on.config, now=now)
         self.assertTrue(is_weekly_charm_done_this_week(sanctuary_on.config, now=now))
         self.assertTrue(is_monthly_gem_done_this_month(sanctuary_on.config, now=now))
+
+    def test_r1_adversarial_c3_confirm_rejects_wrong_set_random_and_non_craft_end_to_end(self):
+        # End-to-end check on _confirm_craft_popup_two_frames using build_monthly_gem_confirm_rules
+        required_groups, forbidden_kws = build_monthly_gem_confirm_rules("Speed")
+        for popup_text in (
+            "确定炼制 反击套装 上级装备转换石？",  # C3a
+            "确定炼制 生命套装 随机能力值 转换石？",  # C3b
+            "转换石背包已满，是否前往清理？",  # C3c
+        ):
+            w, _c, d = self._make_worker(monthly_enable=True, gem_set="Speed", gem_stat="Speed")
+            pop_state = {"open": True}
+            d.on_click = (
+                lambda n, a, s=pop_state: s.__setitem__("open", False)
+                if n == POPUP_CANCEL.name
+                else None
+            )
+            with (
+                patch.object(POPUP_CONFIRM, "match_template_color", side_effect=lambda img, s=pop_state: s["open"]),
+                patch.object(POPUP_CANCEL, "match_template_color", side_effect=lambda img, s=pop_state: s["open"]),
+                patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+                patch.object(
+                    w,
+                    "_ocr_area_items",
+                    side_effect=lambda area, name, s=pop_state, t=popup_text: (
+                        [(t, (340, 260, 860, 300))] if s["open"] else []
+                    ),
+                ),
+            ):
+                self.assertFalse(
+                    w._confirm_craft_popup_two_frames(
+                        required_keyword_groups=required_groups,
+                        forbidden_extra_keywords=forbidden_kws,
+                    )
+                )
+            names = [n for n, _ in d.clicks]
+            self.assertIn(POPUP_CANCEL.name, names)
+            self.assertNotIn(POPUP_CONFIRM.name, names)
+
+    def test_r1_adversarial_c4_enter_timeout_after_click_must_return_or_takeover(self):
+        # C4a: Click ALCHEMISTS_TOWER then timeout -> MUST call _return_to_sanctuary()
+        w_ok, cfg_ok, d_ok = self._make_worker(weekly_enable=True)
+        now = datetime(2026, 12, 29, 19, 30, 0)
+        with (
+            patch("tasks.sanctuary.alchemist_tower.server_time_offset", return_value=timedelta(0)),
+            patch.object(SANCTUARY_CHECK, "match_template_color", return_value=False),
+            patch.object(ALCHEMISTS_TOWER, "match_template_color", return_value=True),
+            patch.object(ALCHEMISTS_TOWER_CHECK, "match_template_color", return_value=False),
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+            patch.object(w_ok, "_ocr_area_items", return_value=[]),
+            patch.object(w_ok, "_return_to_sanctuary", return_value=True) as ret_mock,
+        ):
+            self.assertFalse(w_ok.run(already_in_sanctuary=True, now=now))
+        self.assertIn(ALCHEMISTS_TOWER.name, [n for n, _ in d_ok.clicks])
+        ret_mock.assert_called_once()
+        self.assertFalse(is_weekly_charm_done_this_week(cfg_ok, now=now))
+
+        # C4b: Same timeout but _return_to_sanctuary() fails -> MUST raise RequestHumanTakeover
+        w_fail, cfg_fail, _d_fail = self._make_worker(weekly_enable=True)
+        with (
+            patch("tasks.sanctuary.alchemist_tower.server_time_offset", return_value=timedelta(0)),
+            patch.object(SANCTUARY_CHECK, "match_template_color", return_value=False),
+            patch.object(ALCHEMISTS_TOWER, "match_template_color", return_value=True),
+            patch.object(ALCHEMISTS_TOWER_CHECK, "match_template_color", return_value=False),
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+            patch.object(w_fail, "_ocr_area_items", return_value=[]),
+            patch.object(w_fail, "_return_to_sanctuary", return_value=False) as ret_fail_mock,
+            self.assertRaises(RequestHumanTakeover),
+        ):
+            w_fail.run(already_in_sanctuary=True, now=now)
+        ret_fail_mock.assert_called_once()
+        self.assertFalse(is_weekly_charm_done_this_week(cfg_fail, now=now))
+
+    def test_r1_adversarial_c5a_c5b_reward_overlay_confirm_and_stuck_cap(self):
+        # C5a: Single-button POPUP_CONFIRM during reward overlay MUST NOT return True or click confirm
+        w_confirm, _c1, d_confirm = self._make_worker(weekly_enable=True)
+        with (
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=True),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+            patch.object(w_confirm, "_ocr_area_items", return_value=[("是否购买礼包？", (360, 260, 700, 300))]),
+            self.assertRaises(RequestHumanTakeover),
+        ):
+            w_confirm._dismiss_safe_reward_overlay()
+        self.assertNotIn(POPUP_CONFIRM.name, [n for n, _ in d_confirm.clicks])
+
+        # C5b-1: Default throttled stuck TOUCH_TO_CLOSE MUST NOT spam-click and MUST return False
+        w_throttled, _cfg_t, d_throttled = self._make_worker(weekly_enable=True)
+        with (
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=True),
+            patch.object(w_throttled, "_ocr_area_items", return_value=[("获得 上级装备强化石", (400, 300, 700, 340))]),
+        ):
+            res_throttled = w_throttled._dismiss_safe_reward_overlay()
+        self.assertFalse(res_throttled)
+        self.assertGreaterEqual(len(d_throttled.clicks), 1)
+        self.assertLessEqual(len(d_throttled.clicks), w_throttled.REWARD_OVERLAY_MAX_CLICKS)
+
+        # C5b-2: Unthrottled stuck TOUCH_TO_CLOSE MUST hit exact click cap == 4 and return False
+        w_stuck, cfg_stuck, d_stuck = self._make_worker(weekly_enable=True)
+        w_stuck.REWARD_OVERLAY_CLICK_INTERVAL_SECONDS = 0.0
+        t0 = time.perf_counter()
+        with (
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=True),
+            patch.object(w_stuck, "_ocr_area_items", return_value=[("获得 上级装备强化石", (400, 300, 700, 340))]),
+        ):
+            res = w_stuck._dismiss_safe_reward_overlay()
+        elapsed = time.perf_counter() - t0
+        self.assertFalse(res)
+        self.assertEqual(len(d_stuck.clicks), w_stuck.REWARD_OVERLAY_MAX_CLICKS)
+        self.assertLess(elapsed, 1.0)
+        self.assertFalse(is_weekly_charm_done_this_week(cfg_stuck, now=datetime(2026, 12, 29, 19, 30, 0)))
+
+    def test_r1_adversarial_c6_stuck_ocr_only_blocking_overlay_raises_takeover(self):
+        # C6: OCR-only blocking overlay with forbidden text + OCR '取消' remains visible -> retry 3x & raise
+        w, _c, d = self._make_worker(weekly_enable=True)
+        stuck_ocr = [
+            ("消耗 100 天空石 立即完成", (360, 260, 720, 300)),
+            ("取消", (420, 440, 520, 480)),
+        ]
+        with (
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=True),
+            patch.object(w, "_ocr_area_items", return_value=stuck_ocr),
+            self.assertRaises(RequestHumanTakeover),
+        ):
+            w._dismiss_safe_reward_overlay()
+        ocr_cancel_clicks = [n for n, _ in d.clicks if n == "AlchemistPopupCancelOcr"]
+        self.assertEqual(len(ocr_cancel_clicks), w.POPUP_CANCEL_MAX_CLICKS)
+        self.assertNotIn(POPUP_CONFIRM.name, [n for n, _ in d.clicks])
+        self.assertNotIn(TOUCH_TO_CLOSE.name, [n for n, _ in d.clicks])
+
+    def test_r1_adversarial_c7_weekly_abort_skips_monthly_and_returns_safely(self):
+        # C7: Weekly abnormal abort (False, False) MUST skip _run_monthly_gems and never write monthly stamp
+        w, cfg, d = self._make_worker(
+            weekly_enable=True,
+            monthly_enable=True,
+            gem_set="Speed",
+            gem_stat="Speed",
+        )
+        now = datetime(2026, 12, 29, 19, 30, 0)
+        with (
+            patch("tasks.sanctuary.alchemist_tower.server_time_offset", return_value=timedelta(0)),
+            patch.object(w, "_enter_alchemist_tower", return_value=True),
+            patch.object(w, "_run_weekly_charms", return_value=(False, False)),
+            patch.object(w, "_run_monthly_gems", return_value=(True, True)) as monthly_mock,
+            patch.object(w, "_return_to_sanctuary", return_value=True) as ret_mock,
+        ):
+            res = w.run(already_in_sanctuary=True, now=now)
+        self.assertFalse(res)
+        monthly_mock.assert_not_called()
+        ret_mock.assert_called_once()
+        self.assertNotIn("AlchemistTabGem", [n for n, _ in d.clicks])
+        self.assertFalse(is_weekly_charm_done_this_week(cfg, now=now))
+        self.assertFalse(is_monthly_gem_done_this_month(cfg, now=now))
+
+        # When weekly succeeds cleanly (True, False) but we are no longer in tower, monthly is also skipped
+        w2, cfg2, _d2 = self._make_worker(weekly_enable=True, monthly_enable=True)
+        with (
+            patch("tasks.sanctuary.alchemist_tower.server_time_offset", return_value=timedelta(0)),
+            patch.object(w2, "_enter_alchemist_tower", return_value=True),
+            patch.object(w2, "_run_weekly_charms", return_value=(True, False)),
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+            patch.object(w2, "_is_in_alchemist_tower", return_value=False),
+            patch.object(w2, "_run_monthly_gems", return_value=(True, True)) as monthly_mock2,
+            patch.object(w2, "_return_to_sanctuary", return_value=True) as ret_mock2,
+        ):
+            self.assertFalse(w2.run(already_in_sanctuary=True, now=now))
+        monthly_mock2.assert_not_called()
+        ret_mock2.assert_called_once()
+        self.assertFalse(is_monthly_gem_done_this_month(cfg2, now=now))
+
+    def test_r1_p2_2_weekly_core_stock_bounded_short_poll_waits_for_delayed_render(self):
+        # Simulate slow emulator: first 2 polls return empty OCR, 3rd poll returns equipment core stock
+        w, _cfg, _d = self._make_worker(weekly_enable=True)
+        poll_calls = {"n": 0}
+
+        def delayed_ocr(area, name):
+            poll_calls["n"] += 1
+            if poll_calls["n"] < 3:
+                return []
+            return [("装备根源", (380, 420, 480, 450)), ("500/80", (520, 420, 620, 450))]
+
+        t0 = time.perf_counter()
+        with (
+            patch.object(POPUP_CONFIRM, "match_template_color", side_effect=lambda img: poll_calls["n"] >= 2),
+            patch.object(POPUP_CANCEL, "match_template_color", side_effect=lambda img: poll_calls["n"] >= 2),
+            patch.object(w, "_ocr_area_items", side_effect=delayed_ocr),
+        ):
+            counter = w._poll_equipment_core_counter()
+        self.assertEqual(counter, (500, 80))
+        self.assertEqual(poll_calls["n"], 3)
+        self.assertLess(time.perf_counter() - t0, 1.0)
 
 
 if __name__ == "__main__":
