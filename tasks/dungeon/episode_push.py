@@ -243,7 +243,13 @@ class Episode(SideStoryPushMixin, StorySkipMixin, EpisodeNavigateMixin, CombatEn
         self.completed_stages = 0
         report_task_progress('Episode', stages=(self.completed_stages, None))
         if self.is_in_main(interval=0):
-            logger.info('Episode: open the desired story list before starting this tool')
+            if mode == 'Side':
+                logger.info(
+                    'Episode: open the desired side-story list before starting this tool '
+                    '(or run preflight_side_story(navigate_from_main=True) to stop safely at overview)'
+                )
+            else:
+                logger.info('Episode: open the desired story list before starting this tool')
             self.stop_reason = 'wrong_start_page'
             return False
         self.stop_reason = self._push_side_story(limit) if mode == 'Side' else self._push(limit=limit)
@@ -296,6 +302,7 @@ class Episode(SideStoryPushMixin, StorySkipMixin, EpisodeNavigateMixin, CombatEn
         last_identity = None
         scrolls = 0
         active_episode = number or None
+        auto_combat_clicks = 0
 
         while 1:
             if skip_first_screenshot:
@@ -345,6 +352,7 @@ class Episode(SideStoryPushMixin, StorySkipMixin, EpisodeNavigateMixin, CombatEn
                 stamina_values, stamina_matches = None, 0
                 stamina_timeout.clear()
             if prepare:
+                auto_combat_clicks = 0
                 self._reset_story_intro()
             if prepare and self.appear(EPISODE_STORY_TEAM_CHECK):
                 condition = self._last_star_condition()
@@ -374,6 +382,7 @@ class Episode(SideStoryPushMixin, StorySkipMixin, EpisodeNavigateMixin, CombatEn
             # Count once only after a result AND an unobscured map are seen;
             # neither repeated rewards nor an entry click can count a clear.
             if self._map_ready():
+                auto_combat_clicks = 0
                 self._reset_story_intro()
                 chapter_timeout.clear()
                 identity, selected = self._map_identity()
@@ -464,12 +473,14 @@ class Episode(SideStoryPushMixin, StorySkipMixin, EpisodeNavigateMixin, CombatEn
                 self._click(EPISODE_CHAPTER_REWARD)
                 continue
             if self.appear(COMBAT_RESULT_CONFIRM):
+                auto_combat_clicks = 0
                 self._reset_story_intro()
                 pending = pending or ('resumed_result',)
                 result_seen = True
                 self._click(COMBAT_RESULT_CONFIRM)
                 continue
             if self.appear(COMBAT_RESULT_CLEAR):
+                auto_combat_clicks = 0
                 self._reset_story_intro()
                 # As in normal foreground combat, CLEAR is positive result
                 # evidence. A fast transition or manual dismissal may hide
@@ -481,6 +492,7 @@ class Episode(SideStoryPushMixin, StorySkipMixin, EpisodeNavigateMixin, CombatEn
                 self._click(COMBAT_RESULT_CLEAR)
                 continue
             if self._story_visible():
+                auto_combat_clicks = 0
                 pending = pending or ('resumed_story',)
                 entered = True
                 self._handle_story_skip()
@@ -528,6 +540,7 @@ class Episode(SideStoryPushMixin, StorySkipMixin, EpisodeNavigateMixin, CombatEn
                     self._click(COMBAT_START)
                 continue
             if self._is_episode_supporter_page():
+                auto_combat_clicks = 0
                 self._reset_story_intro()
                 entered = True
                 if self.appear(CHOOSE_TEAM):
@@ -545,10 +558,20 @@ class Episode(SideStoryPushMixin, StorySkipMixin, EpisodeNavigateMixin, CombatEn
                 self._finish_story_skips()
                 self._reset_story_intro()
                 entered = True
+                if auto is True:
+                    auto_combat_clicks = 0
+                    self.device.stuck_record_clear()
+                    continue
+                if auto_combat_clicks >= self.MAX_CONSECUTIVE_AUTO_COMBAT_CLICKS:
+                    logger.warning(
+                        f'Episode: AUTO_COMBAT clicked {auto_combat_clicks} consecutive times '
+                        'without leaving manual state; stopping to avoid infinite clicks'
+                    )
+                    return 'auto_combat_stuck'
                 self.device.stuck_record_clear()
-                if auto is False:
-                    self.device.click_record_remove(AUTO_COMBAT)
-                    self._click(AUTO_COMBAT)
+                self.device.click_record_remove(AUTO_COMBAT)
+                if self._click(AUTO_COMBAT):
+                    auto_combat_clicks += 1
                 continue
 
             selected_episode = self._selector_episode()

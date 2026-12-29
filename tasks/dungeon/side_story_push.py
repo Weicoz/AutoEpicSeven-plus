@@ -10,6 +10,7 @@ from module.exception import RequestHumanTakeover
 from module.execution_progress import report_task_progress
 from module.logger import logger
 from module.ocr.ocr import Ocr
+from tasks.base.assets.assets_base_page import MAIN_GOTO_SIDE_STORY
 from tasks.base.stamina_reserve import (
     evaluate_stamina_spend,
     local_now,
@@ -21,6 +22,9 @@ from tasks.dungeon.assets.assets_dungeon_action import (
     CHOOSE_TEAM,
     COMBAT_RESULT_CONFIRM,
     COMBAT_START,
+)
+from tasks.dungeon.assets.assets_dungeon_configs_side_story_entry import (
+    SIDE_STORY_CHECK,
 )
 from tasks.dungeon.assets.assets_dungeon_repeat_common import REPEAT_COMBAT_MENU
 from tasks.dungeon.assets.assets_dungeon_state import (
@@ -42,6 +46,117 @@ class SideStoryPushMixin:
     MAX_SIDE_STORY_STAMINA_COST = 99
     WATCH_RETRY_TIMEOUT = 10
     WATCH_MAX_RETRIES = 2
+    MAX_CONSECUTIVE_AUTO_COMBAT_CLICKS = 6
+    SIDE_STORY_OVERVIEW_TIMEOUT = 15
+
+    def _is_side_story_overview(self):
+        return self.match_template_luma(SIDE_STORY_CHECK, similarity=self.COMBAT_CHECK_SIMILARITY)
+
+    def _goto_side_story_overview(self, skip_first_screenshot=True):
+        """Navigate safely from the lobby to the side-story overview page only.
+
+        Never clicks event cards, shops, gacha banners, or paid actions.
+        """
+        timeout = Timer(self.SIDE_STORY_OVERVIEW_TIMEOUT, count=0).start()
+        while 1:
+            if skip_first_screenshot:
+                skip_first_screenshot = False
+            else:
+                self.device.screenshot()
+            if self._handle_dungeon_network_error(interval=self.ACTION_INTERVAL):
+                timeout.reset()
+                continue
+            if self._is_side_story_overview():
+                return True
+            if self._side_story_list_ready() or self._side_story_complete():
+                return True
+            if timeout.reached():
+                return False
+            if self.is_in_main(interval=0) and self.appear(MAIN_GOTO_SIDE_STORY):
+                self._click(MAIN_GOTO_SIDE_STORY)
+
+    def preflight_side_story(self, navigate_from_main=False, skip_first_screenshot=True):
+        """Check Episode(Side) configuration and current page before pushing.
+
+        When ``navigate_from_main=True`` and the device is on the lobby, navigate
+        only as far as the side-story overview and stop with an actionable hint.
+        """
+        from module.config import server
+
+        issues = []
+        mode = getattr(self.config, 'Episode_Mode', None)
+        raw_limit = getattr(self.config, 'Episode_MaxStages', 0)
+        try:
+            limit = int(raw_limit)
+        except (TypeError, ValueError):
+            limit = -1
+        if server.lang != 'global_cn':
+            issues.append(f'unsupported_lang:{server.lang}')
+        if mode != 'Side':
+            issues.append(f'mode_not_side:{mode}')
+        if limit < 0:
+            issues.append(f'invalid_max_stages:{raw_limit}')
+
+        if not skip_first_screenshot:
+            self.device.screenshot()
+
+        def _detect_page():
+            if self._side_story_complete():
+                return 'side_story_complete'
+            if self._side_story_list_ready():
+                return 'side_story_list'
+            if self._story_visible():
+                return 'story'
+            if self.match_template_color(
+                REPEAT_COMBAT_MENU, similarity=self.COMBAT_CHECK_SIMILARITY, threshold=25,
+            ):
+                return 'prepare'
+            if self._is_episode_supporter_page():
+                return 'supporter'
+            if self.appear(COMBAT_RESULT_CONFIRM) or self.appear(COMBAT_RESULT_CLEAR):
+                return 'result'
+            if self._story_auto_state() is not None:
+                return 'battle'
+            if self._is_side_story_overview():
+                return 'side_story_overview'
+            if self.is_in_main(interval=0):
+                return 'main'
+            if self._map_ready():
+                return 'episode_map'
+            if self._is_episode_selector():
+                return 'episode_selector'
+            return 'unknown'
+
+        page = _detect_page()
+        navigated = False
+        if page == 'main' and navigate_from_main and not issues:
+            navigated = self._goto_side_story_overview(skip_first_screenshot=True)
+            page = _detect_page()
+
+        ready_pages = ('side_story_list', 'story', 'prepare', 'supporter', 'battle', 'result')
+        if page in ready_pages and not issues:
+            return {
+                'ready': True,
+                'page': page,
+                'navigated': navigated,
+                'issues': issues,
+                'message': f'支线前置自检通过（page={page}, Mode={mode}, MaxStages={limit}）',
+            }
+        if page == 'side_story_overview':
+            msg = '已停在支线总览：请手动进入目标活动剧情列表后再启动推进（禁止盲点活动入口或消费/抽卡页）'
+        elif page == 'side_story_complete':
+            msg = '当前支线列表已完成，无需继续推进'
+        elif page == 'main':
+            msg = '当前在大厅：请设置 Mode=Side 后使用 navigate_from_main=True 或手动进入支线列表'
+        else:
+            msg = f'支线前置自检未就绪（page={page}, issues={issues}）'
+        return {
+            'ready': False,
+            'page': page,
+            'navigated': navigated,
+            'issues': issues,
+            'message': msg,
+        }
 
     def _side_story_complete(self):
         # The final selected node retains a green completion badge. Earlier
@@ -128,6 +243,7 @@ class SideStoryPushMixin:
         completed = set()
         stamina_values = None
         stamina_matches = 0
+        auto_combat_clicks = 0
 
         while 1:
             if skip_first_screenshot:
@@ -145,6 +261,7 @@ class SideStoryPushMixin:
                 raise RequestHumanTakeover('Story: automatic combat is unavailable; complete the battle manually')
 
             if self._side_story_complete():
+                auto_combat_clicks = 0
                 self._reset_story_intro()
                 self._side_story_identity_cache = None
                 # The badge is positive completion evidence even though the
@@ -158,6 +275,7 @@ class SideStoryPushMixin:
                 return 'story_complete'
 
             if self._side_story_list_ready():
+                auto_combat_clicks = 0
                 self._reset_story_intro()
                 identity = self._side_story_identity()
                 if identity is None:
@@ -279,6 +397,7 @@ class SideStoryPushMixin:
             if self._story_visible():
                 # A positive departure ends this list visit. Unknown frames
                 # and ignored entry clicks alone do not invalidate its text.
+                auto_combat_clicks = 0
                 self._side_story_identity_cache = None
                 watch_retry.clear()
                 watch_dispatched_available = None
@@ -287,6 +406,7 @@ class SideStoryPushMixin:
                 self._handle_story_skip()
                 continue
             if self.appear(COMBAT_RESULT_CONFIRM) or self.appear(COMBAT_RESULT_CLEAR):
+                auto_combat_clicks = 0
                 self._side_story_identity_cache = None
                 self._reset_story_intro()
                 if not result_seen:
@@ -303,6 +423,7 @@ class SideStoryPushMixin:
                 stamina_values, stamina_matches = None, 0
                 cost_timeout.clear()
             if prepare:
+                auto_combat_clicks = 0
                 self._side_story_identity_cache = None
                 self._reset_story_intro()
                 # Side-story mode intentionally has no main-story star/team
@@ -338,6 +459,7 @@ class SideStoryPushMixin:
                     self._click(COMBAT_START)
                 continue
             if self._is_episode_supporter_page():
+                auto_combat_clicks = 0
                 self._side_story_identity_cache = None
                 self._reset_story_intro()
                 if self.appear(CHOOSE_TEAM):
@@ -349,12 +471,28 @@ class SideStoryPushMixin:
                 self._side_story_identity_cache = None
                 self._reset_story_intro()
                 entered = True
+                if auto is True:
+                    auto_combat_clicks = 0
+                    self.device.stuck_record_clear()
+                    continue
+                if auto_combat_clicks >= self.MAX_CONSECUTIVE_AUTO_COMBAT_CLICKS:
+                    logger.warning(
+                        f'SideStory: AUTO_COMBAT clicked {auto_combat_clicks} consecutive times '
+                        'without leaving manual state; stopping to avoid infinite clicks'
+                    )
+                    return 'auto_combat_stuck'
                 self.device.stuck_record_clear()
-                if auto is False:
-                    self.device.click_record_remove(AUTO_COMBAT)
-                    self._click(AUTO_COMBAT)
+                self.device.click_record_remove(AUTO_COMBAT)
+                if self._click(AUTO_COMBAT):
+                    auto_combat_clicks += 1
                 continue
             if self.is_in_main(interval=0) or self._map_ready() or self._is_episode_selector():
+                if entered or pending is not None or result_seen:
+                    logger.warning(
+                        f'SideStory: left story flow to an unsupported page '
+                        f'(entered={entered}, pending={pending is not None}, result_seen={result_seen})'
+                    )
+                    return 'unexpected_exit_page'
                 return 'wrong_start_page'
             if not entered and timeout.reached():
                 return 'navigation_timeout'

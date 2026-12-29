@@ -52,6 +52,12 @@ $py = '.\.venv\Scripts\python.exe'
 
 - **欧多马顿塔装置选择说明**：优先级为「自定义 YAML 装置方案（`active_profile`） > 智能装置偏好（`SmartDevicePreset`，默认 `none`，可选 `violet_front` 菲奥雷托前排主核） > 默认直选第一张」。启用 `SmartDevicePreset=violet_front` 时，对 3 张装置卡完整标题/标签/效果正文做确定性打分（优先菲奥雷托专属、前排反击、盗贼/单一攻击/基本技能、自然属性，强避坑其他英雄/职业/属性专属，未知新装置零卡死；OCR 全空安全回退 0 号槽）。
 - **欧多马顿塔阵亡自动换角色（`AutomatonTower.AutomatonTower.AutoReplaceDeadHero`）**：默认关闭（`false`），关闭时备战页检测到 HP 0% 阵亡英雄立即安全停止（`dead_hero_in_team`）；显式开启（`true`）后自动打开「管理队伍」从右侧候选列表替换存活角色继续爬塔，严守**零复活、零雌蕊圣叶、零天空石、零生命之叶**红线，遇任何复活或消费弹窗立刻取消并中止。体力不足停步时会先只点左侧「取消」关闭「行动力不足」弹窗并安全返回大厅。
+- **支线（Episode `Mode=Side`）前置自检与安全边界**：
+  - `Episode.run()` 保持原契约：直接在大厅启动时不会盲目进活动，记录 `stop_reason='wrong_start_page'`。
+  - 可先调用 `Episode.preflight_side_story(navigate_from_main=True)` 执行前置自检（校验 `global_cn`、`Mode=Side`、`MaxStages>=0` 与当前页面）；若在大厅则仅点击 `MAIN_GOTO_SIDE_STORY` 安全停在支线总览（`SIDE_STORY_CHECK`）并输出可读提示，严禁自动盲点活动入口或消费/抽卡页。
+  - 战斗中连续点击 `AUTO_COMBAT` 达 `MAX_CONSECUTIVE_AUTO_COMBAT_CLICKS=6` 次仍未脱离手动状态时安全返回 `auto_combat_stuck`，避免无限连点；中途已进入剧情/战斗后若退出到大厅/主线地图，返回 `unexpected_exit_page` 以区分起始错页（`wrong_start_page`）。
+  - 启动前配置检查与执行命令（需手动进入目标活动剧情列表后再执行 `run`）：`aesctl.py config get --task Episode`、`aesctl.py config set Episode.Episode.Mode=Side Episode.Episode.MaxStages=0`、`aesctl.py run Episode --replace`。
+  - 待实机验证：支线大厅→总览导航、`auto_combat_stuck` 实际停机保护、以及传承石商店 `潜能开发碎片` 白字回退 OCR 实机成单。
 
 ## 3. MCP 接入（`aes_mcp.py`）
 

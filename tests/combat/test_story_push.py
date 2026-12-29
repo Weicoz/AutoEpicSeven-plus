@@ -447,7 +447,7 @@ class StoryPushReplayTests(unittest.TestCase):
                 patch.object(replay.task, '_prepare_stamina', wraps=replay.task._prepare_stamina) as read,
                 patch.object(replay.task, '_last_star_condition', side_effect=AssertionError('Main-only condition')),
             ):
-                self.assertEqual(replay.task._push_side_story(), 'wrong_start_page')
+                self.assertEqual(replay.task._push_side_story(), 'unexpected_exit_page')
             self.assertEqual(read.call_count, 5)
             self.assertEqual(replay.actions, [])
 
@@ -911,3 +911,40 @@ class StoryIntroTests(unittest.TestCase):
                 replay.actions,
                 [(0, 'STORY_INTRO_REVEAL'), (2, 'STORY_INTRO_REVEAL'), (4, EPISODE_STORY_SKIP.name)],
             )
+
+    def test_auto_combat_stops_after_consecutive_manual_retries(self):
+        limit = Episode.MAX_CONSECUTIVE_AUTO_COMBAT_CLICKS
+        frames = [captured('212607-478', seconds=2.5) for _ in range(limit + 3)]
+        for mode in ('Side', 'Main'):
+            with self.subTest(mode=mode), ControlledClock() as clock:
+                replay = EpisodeReplay(frames, clock)
+                run = replay.task._push_side_story if mode == 'Side' else replay.task._push
+                self.assertEqual(run(), 'auto_combat_stuck')
+                self.assertEqual(len(replay.clicks(AUTO_COMBAT.name)), limit)
+
+    def test_unexpected_exit_page_distinct_from_wrong_start_page(self):
+        frames = [captured('212607-478', seconds=.5), scene(main=True, seconds=.5)]
+        with ControlledClock() as clock:
+            replay = EpisodeReplay(frames, clock)
+            self.assertEqual(replay.task._push_side_story(), 'unexpected_exit_page')
+            self.assertEqual(replay.task.completed_stages, 0)
+
+    def test_preflight_side_story_navigates_main_to_overview_only(self):
+        from tasks.base.assets.assets_base_page import MAIN_GOTO_SIDE_STORY
+        from tasks.dungeon.assets.assets_dungeon_configs_side_story_entry import (
+            SIDE_STORY_CHECK,
+        )
+
+        frames = [
+            scene(MAIN_GOTO_SIDE_STORY.name, main=True, seconds=.5),
+            scene(SIDE_STORY_CHECK.name, seconds=.5),
+        ]
+        with ControlledClock() as clock:
+            replay = EpisodeReplay(frames, clock)
+            replay.task.config.Episode_Mode = 'Side'
+            replay.task.config.Episode_MaxStages = 0
+            result = replay.task.preflight_side_story(navigate_from_main=True)
+            self.assertFalse(result['ready'])
+            self.assertTrue(result['navigated'])
+            self.assertEqual(result['page'], 'side_story_overview')
+            self.assertEqual(replay.actions, [(0, MAIN_GOTO_SIDE_STORY.name)])
