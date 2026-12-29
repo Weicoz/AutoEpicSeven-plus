@@ -998,6 +998,152 @@ class WebEventStateMachineTests(unittest.TestCase):
                 datetime(2026, 12, 29, 18, 0, 0),
             )
 
+    def test_normal_page_with_goto_and_exchange_claims_energy_without_false_positive_b1(self):
+        # R2-P1-1 / B1: normal WebView page containing an unfinished task '前往' button,
+        # an inline '兑换' button, and a completed E7 energy task '领取' button MUST NOT
+        # trigger RequestHumanTakeover; '前往'/'兑换' are skipped and '领取' is claimed.
+        worker, config, device = self._make_worker()
+        now = datetime(2026, 12, 29, 19, 30, 0)
+        state = {"claimed": False, "in_main": False}
+
+        def on_click(name, area):
+            if name == "WebEventClaimButton":
+                state["claimed"] = True
+            elif name == BACK.name:
+                state["in_main"] = True
+
+        device.on_click = on_click
+        sidebar_rows = [
+            ("特别活动", (17, 393, 93, 417)),
+            ("春日行动力补给", (24, 452, 180, 479)),
+        ]
+
+        def fake_ocr(area, name):
+            rows = [
+                ("在骑士团签到1次(0/1)", (348, 336, 557, 363)),
+                ("前往", (850, 336, 950, 363)),
+                ("积分兑换", (348, 520, 500, 548)),
+                ("兑换", (850, 520, 950, 548)),
+                ("-消耗折合200点的行动力/光谱核心", (345, 437, 660, 460)),
+                ("（商店消费除外）（200/200）", (360, 460, 609, 483)),
+                (
+                    "已领取" if state["claimed"] else "领取",
+                    (850, 444, 950, 476),
+                ),
+            ]
+            return rows
+
+        with (
+            patch.object(worker, "ui_page_appear", return_value=True),
+            patch.object(worker, "is_in_main", side_effect=lambda interval=0: state["in_main"]),
+            patch.object(worker, "_ocr_sidebar_rows", return_value=sidebar_rows),
+            patch.object(worker, "_ocr_area_items", side_effect=fake_ocr),
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+            patch.object(BACK, "match_template_color", return_value=True),
+        ):
+            self.assertTrue(worker.run_claim(already_on_activity_page=True, now=now))
+
+        self.assertTrue(state["claimed"])
+        self.assertTrue(state["in_main"])
+        claim_clicks = [c for c in device.clicks if c[0] == "WebEventClaimButton"]
+        self.assertEqual(claim_clicks, [("WebEventClaimButton", (850, 444, 950, 476))])
+        self.assertTrue(is_web_event_checked_today(config, now=now))
+
+    def test_strong_modal_spend_prompt_with_disguised_claim_button_blocked_b2(self):
+        # R2-P1-1 & R2-P2-1 / B2: strong modal spend prompt with dy=175px (>150px) and
+        # allowlisted '领取' button MUST be intercepted by Rule A (no cancel -> takeover).
+        worker, _config, device = self._make_worker()
+        popup_ocr = [
+            ("是否消耗100天空石购买超值礼包", (400, 260, 860, 310)),
+            ("领取", (580, 440, 720, 480)),
+        ]
+        with (
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+            patch.object(worker, "_ocr_area_items", return_value=popup_ocr),
+            self.assertRaises(RequestHumanTakeover),
+        ):
+            worker._guard_popups(check_webview_popup=True)
+        self.assertEqual(device.clicks, [])
+
+    def test_suffixed_spend_action_buttons_blocked_b3(self):
+        # R2-P2-1 / B3: '购买礼包' and '支付¥68' buttons MUST be matched by
+        # FORBIDDEN_POPUP_ACTION_RE and blocked both in strong modal and paired-button modal.
+        worker, _config, device = self._make_worker()
+        self.assertTrue(
+            worker._has_forbidden_popup_action_button([("购买礼包", (580, 440, 720, 480))])
+        )
+        self.assertTrue(
+            worker._has_forbidden_popup_action_button([("立即购买礼包", (580, 440, 760, 480))])
+        )
+        self.assertTrue(
+            worker._has_forbidden_popup_action_button([("支付¥68", (580, 440, 720, 480))])
+        )
+        self.assertTrue(
+            worker._has_forbidden_popup_action_button([("解锁特权", (580, 440, 720, 480))])
+        )
+
+        # Case 1: strong modal + '购买礼包' without cancel -> RequestHumanTakeover
+        popup_ocr_no_cancel = [
+            ("是否消耗100天空石购买超值礼包", (400, 260, 860, 310)),
+            ("购买礼包", (580, 440, 720, 480)),
+        ]
+        with (
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+            patch.object(worker, "_ocr_area_items", return_value=popup_ocr_no_cancel),
+            self.assertRaises(RequestHumanTakeover),
+        ):
+            worker._guard_popups(check_webview_popup=True)
+        self.assertEqual(device.clicks, [])
+
+        # Case 2: paired cancel + '购买礼包' modal (no '是否' wording) -> cancel clicked & blocked
+        worker2, _config2, device2 = self._make_worker()
+        state = {"open": True}
+        device2.on_click = (
+            lambda name, area: state.__setitem__("open", False)
+            if name == "WebEventPopupCancelOcr"
+            else None
+        )
+
+        def fake_paired_ocr(area, name):
+            if not state["open"]:
+                # Underlying normal page still has a benign '前往' button -> must NOT fail verify.
+                return [("在骑士团签到1次(0/1)", (348, 336, 557, 363)), ("前往", (850, 336, 950, 363))]
+            return [
+                ("限时特惠天空石礼包", (420, 260, 820, 310)),
+                ("取消", (420, 440, 520, 480)),
+                ("购买礼包", (600, 440, 740, 480)),
+            ]
+
+        with (
+            patch.object(POPUP_CANCEL, "match_template_color", return_value=False),
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+            patch.object(worker2, "_ocr_area_items", side_effect=fake_paired_ocr),
+        ):
+            self.assertEqual(worker2._guard_popups(check_webview_popup=True), "blocked")
+        self.assertEqual([name for name, _ in device2.clicks], ["WebEventPopupCancelOcr"])
+
+    def test_tall_spend_card_header_200px_above_get_button_blocked_b4(self):
+        # R2-P2-1 / B4: tall card (dy=200px <= 220px, strict horizontal overlap) with
+        # '¥68 特惠礼包' header above '获取' button MUST be rejected by find_safe_web_event_claim_buttons.
+        ocr_results = [
+            ("¥68 特惠礼包", (960, 240, 1180, 280)),
+            ("获取", (1020, 440, 1140, 480)),
+            # Unrelated safe card in another column -> MUST remain allowed
+            ("每日免费补给", (360, 240, 560, 280)),
+            ("获取", (400, 440, 520, 480)),
+        ]
+        buttons = find_safe_web_event_claim_buttons(
+            ocr_results, content_roi=DEFAULT_CONTENT_ROI
+        )
+        self.assertEqual([(b.text, b.box) for b in buttons], [("获取", (400, 440, 520, 480))])
+
 
 if __name__ == "__main__":
     unittest.main()

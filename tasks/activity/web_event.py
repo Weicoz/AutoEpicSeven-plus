@@ -54,6 +54,7 @@ SIDEBAR_X_MAX = 265
 SIDEBAR_Y_MIN = 66
 SAME_ROW_DY_LIMIT = 48
 VERTICAL_CARD_DY_MAX = 150
+TALL_CARD_DY_MAX = 220
 VERTICAL_CARD_DX_MAX = 180
 CONTENT_CONTEXT_X_MARGIN = 20
 
@@ -290,10 +291,28 @@ FORBIDDEN_POPUP_ACTION_EXACT = frozenset({
 
 FORBIDDEN_POPUP_ACTION_RE = re.compile(
     r"^(?:确认|确定|確認|確定|立即|马上|馬上|前往|点击|點擊)?"
-    r"(?:购买|購買|支付|付款|充值|儲值|解锁|解鎖|兑换|兌換|前往|跳转|跳轉|打开|打開|继续|繼續|确认|确定|確認|確定)$"
+    r"(?:前往|跳转|跳轉|打开|打開|继续|繼續|确认|确定|確認|確定)$"
+    r"|^(?:确认|确定|確認|確定|立即|马上|馬上|前往|点击|點擊)?"
+    r"(?:购买|購買|支付|付款|充值|儲值|解锁|解鎖|兑换|兌換)(?:$|[\s¥￥$\d\w\u4e00-\u9fff]{1,12}$)"
     r"|^前往(?:商店|商城|充值|购买|購買|支付|外部|浏览器|瀏覽器|网页|網頁|兑换|兌換|页面|頁面)"
-    r"|^(?:confirm|buy|purchase|pay|unlock|redeem|exchange|go\s*to|proceed|continue|open)"
-    r"(?:\s*(?:now|purchase|payment|order|link|shop|store))?$",
+    r"|^(?:confirm|go\s*to|proceed|continue|open)"
+    r"(?:\s*(?:now|purchase|payment|order|link|shop|store))?$"
+    r"|^(?:buy|purchase|pay|top-?up|unlock|redeem|exchange)"
+    r"(?:\s+[\S ]{1,20}|\s*[¥￥$]\d+(?:\.\d+)?)?$",
+    re.IGNORECASE,
+)
+
+STRONG_WEBVIEW_MODAL_CONFIRM_RE = re.compile(
+    r"是否.*(?:消耗|购买|購買|支付|付款|充值|儲值|解锁|解鎖|兑换|兌換|前往|跳转|跳轉|离开|離開|升级|升級|注销|註銷)"
+    r"|确定要|確定要|确认要|確認要|确认购买|確認購買|确认支付|確認支付"
+    r"|将消耗|將消耗|立即支付|跳转至外部|跳轉至外部|即将离开|即將離開|离开游戏|離開遊戲"
+    r"|are\s+you\s+sure|confirm\s+purchase|confirm\s+payment|proceed\s+to|leave\s+the\s+game|open\s+external",
+    re.IGNORECASE,
+)
+
+TALL_CARD_SPEND_RE = re.compile(
+    r"¥|￥|\$|\d+\s*元|天空石|钻石|鑽石|礼包|禮包|充值|儲值|特惠|首充|支付|付费|付費"
+    r"|skystone|diamond|pack|bundle|top-?up|pay",
     re.IGNORECASE,
 )
 
@@ -532,21 +551,26 @@ def find_safe_web_event_claim_buttons(
 
         bx1, _, bx2, _ = box
         context_blocked = False
-        for other_text, _, other_box, other_cx, other_cy in parsed_items:
+        for other_text, other_norm, other_box, other_cx, other_cy in parsed_items:
             if other_cx < context_x_min:
                 continue
             same_row = abs(other_cy - cy) <= SAME_ROW_DY_LIMIT
             ox1, _, ox2, _ = other_box
+            horizontal_overlap = ox1 <= bx2 and ox2 >= bx1
             above_card = (
-                0 < (cy - other_cy) <= VERTICAL_CARD_DY_MAX
-                and (
-                    (ox1 <= bx2 and ox2 >= bx1)
-                    or abs(other_cx - cx) <= VERTICAL_CARD_DX_MAX
-                )
+                SAME_ROW_DY_LIMIT < (cy - other_cy) <= VERTICAL_CARD_DY_MAX
+                and (horizontal_overlap or abs(other_cx - cx) <= VERTICAL_CARD_DX_MAX)
+                and other_norm not in ("前往", "goto")
             )
             if (same_row or above_card) and contains_forbidden_web_event_text(
                 other_text, allow_energy_task_exemption=True
             ):
+                context_blocked = True
+                break
+            tall_card_above = (
+                0 < (cy - other_cy) <= TALL_CARD_DY_MAX and horizontal_overlap
+            )
+            if tall_card_above and TALL_CARD_SPEND_RE.search(other_text):
                 context_blocked = True
                 break
         if context_blocked:
@@ -798,13 +822,64 @@ class WebEventEnergy(UI):
         for text, _ in items:
             raw = str(text or "").strip()
             norm = normalize_web_event_text(raw)
-            if not norm or len(norm) > 12:
+            if not norm or len(norm) > 20:
                 continue
             if norm in FORBIDDEN_POPUP_ACTION_EXACT:
                 return True
             if FORBIDDEN_POPUP_ACTION_RE.search(raw) or FORBIDDEN_POPUP_ACTION_RE.search(norm):
                 return True
         return False
+
+    def _is_webview_blocking_modal(
+        self, items: Sequence[tuple[str, tuple[int, int, int, int]]]
+    ) -> bool:
+        """Distinguish a real WebView spend/external modal dialog from normal page body text.
+
+        Rule A (strong modal confirm wording):
+            Unconditionally blocks when POPUP_TEXT_AREA contains explicit confirmation
+            phrases (e.g. ``是否...消耗/购买/支付/跳转``), regardless of button wording
+            or vertical distance.
+        Rule B (paired dual-button modal structure):
+            Requires both a cancel/close button AND a confirm/spend/external action button,
+            plus a non-exempt spend/external keyword (preserving real E7 stamina-task
+            exemption so normal body text like ``消耗200点行动力（商店消费除外）`` or
+            a standalone ``前往`` / ``兑换`` button never false-positives).
+        """
+        if not items:
+            return False
+        joined_raw = " ".join(text for text, _ in items)
+        if STRONG_WEBVIEW_MODAL_CONFIRM_RE.search(joined_raw):
+            return True
+        has_cancel_btn = (
+            self._find_ocr_button_by_labels(items, POPUP_CANCEL_BUTTON_LABELS)
+            is not None
+        )
+        has_action_btn = self._has_forbidden_popup_action_button(items)
+        return (
+            has_cancel_btn
+            and has_action_btn
+            and contains_forbidden_web_event_text(
+                joined_raw, allow_energy_task_exemption=True
+            )
+        )
+
+    def _is_blocking_popup_still_visible(
+        self,
+        items: Sequence[tuple[str, tuple[int, int, int, int]]],
+        *,
+        reason: str,
+    ) -> bool:
+        has_native_popup = self._appear_button(POPUP_CANCEL) or self._appear_button(
+            POPUP_CONFIRM
+        )
+        if has_native_popup:
+            return True
+        if reason == "webview_spend_popup":
+            return self._is_webview_blocking_modal(items)
+        return any(
+            contains_forbidden_web_event_text(text, allow_energy_task_exemption=False)
+            for text, _ in items
+        )
 
     def _is_safe_reward_only_popup(
         self, items: Sequence[tuple[str, tuple[int, int, int, int]]]
@@ -839,14 +914,7 @@ class WebEventEnergy(UI):
                 # Returned from external app via BACK; re-verify popup state instead of clicking stale coords.
                 self.device.screenshot()
                 items = self._ocr_area_items(POPUP_TEXT_AREA, "WebEventPopupVerify")
-                has_native_popup = self._appear_button(POPUP_CANCEL) or self._appear_button(
-                    POPUP_CONFIRM
-                )
-                has_blacklist = any(
-                    contains_forbidden_web_event_text(text, allow_energy_task_exemption=False)
-                    for text, _ in items
-                )
-                if not has_native_popup and not has_blacklist:
+                if not self._is_blocking_popup_still_visible(items, reason=reason):
                     return
                 logger.warning(
                     f"WebEventEnergy: blocking popup ({reason}) still visible after external BACK recovery "
@@ -879,14 +947,7 @@ class WebEventEnergy(UI):
             self._check_foreground_package()
             self.device.screenshot()
             items = self._ocr_area_items(POPUP_TEXT_AREA, "WebEventPopupVerify")
-            has_native_popup = self._appear_button(POPUP_CANCEL) or self._appear_button(
-                POPUP_CONFIRM
-            )
-            has_blacklist = any(
-                contains_forbidden_web_event_text(text, allow_energy_task_exemption=False)
-                for text, _ in items
-            )
-            if not has_native_popup and not has_blacklist:
+            if not self._is_blocking_popup_still_visible(items, reason=reason):
                 return
             logger.warning(
                 f"WebEventEnergy: blocking popup ({reason}) still visible after cancel "
@@ -977,20 +1038,11 @@ class WebEventEnergy(UI):
                         return "blocked"
                     self.device.screenshot()
                     return "reward_closed"
-            if items:
-                joined_raw = " ".join(text for text, _ in items)
-                has_cancel_btn = (
-                    self._find_ocr_button_by_labels(items, POPUP_CANCEL_BUTTON_LABELS)
-                    is not None
+            if self._is_webview_blocking_modal(items):
+                self._dismiss_forbidden_popup_or_raise(
+                    reason="webview_spend_popup", initial_items=items
                 )
-                has_action_btn = self._has_forbidden_popup_action_button(items)
-                if (has_cancel_btn or has_action_btn) and contains_forbidden_web_event_text(
-                    joined_raw, allow_energy_task_exemption=False
-                ):
-                    self._dismiss_forbidden_popup_or_raise(
-                        reason="webview_spend_popup", initial_items=items
-                    )
-                    return "blocked"
+                return "blocked"
 
         return "none"
 
