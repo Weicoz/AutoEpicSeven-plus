@@ -111,6 +111,9 @@
       - 能力：在 `LimitedActivity` 新增开关 `LimitedActivity.LimitedActivity.GetEpicPassFreeReward`（默认 `false`），同步更新 `argument.yaml`/`args.json`/`config/template.json`/`config_generated.py` 与 5 语种 `i18n`；挂入 `LimitedActivityEntry`，按子区服重置点日级幂等、大厅扩展纵向搜索区 `(0, 240, 140, 560)` 定位入口、校验标题锚点 `史诗通行券`、先切「任务」领经验再回「奖励」仅领免费行奖励并安全回大厅。
       - 零消费红线（Fail-Closed）：硬禁点排除 `购买赛季Rank` `(760, 150, 930, 215)`、`升级史诗通行券` `(990, 545, 1210, 615)`、`超值奖励行` `(250, 445, 980, 625)`；点击前执行禁词拦截（`天空石|购买|升级|超值|解锁|900|1800|付费`）；遇任何含消费词弹窗仅点 `POPUP_CANCEL` 并中止（不写幂等戳记）。
       - 验证：`tests.activity.test_epic_pass` 离线全过。**待实机验证**：在 `global_cn` 显式开启 `GetEpicPassFreeReward: true` 后实机核验「任务」页可领取按钮文案、免费档实际领奖/奖励弹窗关闭、以及同日幂等跳过。
+28. PR-5a：骑士团团战 `240` 分钟提醒选项与 `log/gvg_window_state.json` v1 原子导出（2026-12-29）：
+    - 配置项：`Knights.KnightsTeamBattle.ReminderLeadMinutes` 新增 `240` 选项（同步 `argument.yaml`/`args.json`/`config_generated.py` 与 5 语种 `i18n`，默认值保持 `60`）。
+    - 状态导出：`tasks/knights/team_battle_status.py` 在更新团战状态时经同目录 `.tmp` + `os.replace()` 原子导出 `log/gvg_window_state.json`（`schema_version: 1`，`updated_at` 与 `war_end_at` 统一 CST `+08:00`，`source: "AutoEpicSeven.KnightsTeamBattle"`），覆盖活跃团战期、`within_last_4h` 与未开放/人数不足/非活跃期；OCR `识别失败` 或非法计数跳过写入保留旧文件，写入异常仅打告警不中断 `Knights` 主流程；补齐离线单测 [tests/knights/test_team_battle_window_state.py](../tests/knights/test_team_battle_window_state.py)。
 
 ## 相关文档
 

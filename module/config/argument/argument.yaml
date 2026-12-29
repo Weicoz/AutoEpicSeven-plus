@@ -157,7 +157,7 @@ KnightsTeamBattle:
   Reminder: false
   ReminderLeadMinutes:
     value: 60
-    option: [ 30, 60, 120, 180 ]
+    option: [ 30, 60, 120, 180, 240 ]
   ReminderLastEnd:
     keepvalue: true
     display: hide

@@ -423,7 +423,8 @@
       "30": "30 minutes",
       "60": "60 minutes",
       "120": "120 minutes",
-      "180": "180 minutes"
+      "180": "180 minutes",
+      "240": "240 minutes"
     },
     "ReminderLastEnd": {
       "name": "Last Guild War Reminder End",

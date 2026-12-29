@@ -73,7 +73,7 @@ class GeneratedConfig:
     # Group `KnightsTeamBattle`
     KnightsTeamBattle_TeamBattle = True
     KnightsTeamBattle_Reminder = False
-    KnightsTeamBattle_ReminderLeadMinutes = 60  # 30, 60, 120, 180
+    KnightsTeamBattle_ReminderLeadMinutes = 60  # 30, 60, 120, 180, 240
     KnightsTeamBattle_ReminderLastEnd = None
 
     # Group `KnightsShopWeekly`

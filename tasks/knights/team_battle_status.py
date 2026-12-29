@@ -1,11 +1,34 @@
 from __future__ import annotations
 
+import json
+import os
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import ClassVar
 
 from module.logger import logger
 from module.notify import handle_notify
+
+GVG_WINDOW_STATE_SCHEMA_VERSION = 1
+GVG_WINDOW_STATE_SOURCE = "AutoEpicSeven.KnightsTeamBattle"
+GVG_WINDOW_STATE_PATH = Path(__file__).resolve().parents[2] / "log" / "gvg_window_state.json"
+GVG_CST = timezone(timedelta(hours=8))
+
+
+def _to_cst(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=GVG_CST)
+    return dt.astimezone(GVG_CST)
+
+
+def _write_json_atomic(path: Path, payload: dict) -> None:
+    tmp_path = path.with_suffix(f"{path.suffix}.tmp")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tmp_path.open("w", encoding="utf-8", newline="\n") as fp:
+        json.dump(payload, fp, ensure_ascii=False, indent=2)
+        fp.write("\n")
+    os.replace(tmp_path, path)
 
 
 @dataclass(frozen=True)
@@ -65,24 +88,97 @@ class KnightsTeamBattleStatusMixin:
     def _set_team_battle_dashboard_value(self, value: str) -> None:
         self.config.stored.TeamBattle.value = value
 
+    def _gvg_window_state_target_path(self) -> Path:
+        override = getattr(self, "_gvg_window_state_path", None)
+        return Path(override) if override is not None else GVG_WINDOW_STATE_PATH
+
+    def _export_gvg_window_state(
+        self,
+        *,
+        active_war: bool,
+        war_end: datetime | None,
+        crests_remain: int,
+        crests_total: int,
+        now: datetime | None = None,
+    ) -> bool:
+        now_cst = _to_cst(now or datetime.now(tz=GVG_CST)).replace(microsecond=0)
+        if active_war and war_end is not None:
+            war_end_cst = _to_cst(war_end).replace(microsecond=0)
+            remaining_minutes: float | None = round(
+                max((war_end_cst - now_cst).total_seconds() / 60.0, 0.0), 2
+            )
+            war_end_at: str | None = war_end_cst.isoformat()
+            within_last_4h = bool(0 < remaining_minutes <= 240)
+        else:
+            active_war = False
+            remaining_minutes = None
+            war_end_at = None
+            within_last_4h = False
+
+        payload = {
+            "schema_version": GVG_WINDOW_STATE_SCHEMA_VERSION,
+            "updated_at": now_cst.isoformat(),
+            "active_war": active_war,
+            "war_end_at": war_end_at,
+            "remaining_minutes": remaining_minutes,
+            "crests_remain": int(crests_remain),
+            "crests_total": int(crests_total),
+            "within_last_4h": within_last_4h,
+            "source": GVG_WINDOW_STATE_SOURCE,
+        }
+        target = self._gvg_window_state_target_path()
+        try:
+            _write_json_atomic(target, payload)
+            return True
+        except (OSError, TypeError, ValueError) as exc:
+            logger.warning(f"Failed to export gvg_window_state.json to {target}: {exc}")
+            return False
+
+    def _export_inactive_gvg_window_state(self, *, now: datetime | None = None) -> bool:
+        return self._export_gvg_window_state(
+            active_war=False,
+            war_end=None,
+            crests_remain=0,
+            crests_total=TeamBattleCrestStatus.TOTAL_ATTACKS,
+            now=now,
+        )
+
     def _update_team_battle_dashboard_locked(self) -> None:
         logger.attr("TeamBattleStatus", self.TEAM_BATTLE_DASHBOARD_LOCKED_TEXT)
         self._set_team_battle_dashboard_value(self.TEAM_BATTLE_DASHBOARD_LOCKED_TEXT)
         self._team_battle_next_delay_target = None
+        self._export_inactive_gvg_window_state()
 
     def _update_team_battle_dashboard_invalid(self) -> None:
         logger.attr("TeamBattleStatus", self.TEAM_BATTLE_DASHBOARD_INVALID_TEXT)
         self._set_team_battle_dashboard_value(self.TEAM_BATTLE_DASHBOARD_INVALID_TEXT)
         self._team_battle_next_delay_target = None
+        logger.info("Skip exporting gvg_window_state.json on invalid OCR status")
 
     def _update_team_battle_dashboard_not_enough_people(self) -> None:
         logger.attr("TeamBattleStatus", self.TEAM_BATTLE_DASHBOARD_NOT_ENOUGH_PEOPLE_TEXT)
         self._set_team_battle_dashboard_value(self.TEAM_BATTLE_DASHBOARD_NOT_ENOUGH_PEOPLE_TEXT)
         self._team_battle_next_delay_target = None
+        self._export_inactive_gvg_window_state()
 
     def _update_team_battle_dashboard_counter(self, status: TeamBattleCrestStatus) -> None:
         logger.attr("TeamBattleStatus", status.to_counter())
         self._set_team_battle_dashboard_value(status.to_counter())
+        if not status.is_valid():
+            logger.info(f"Skip exporting gvg_window_state.json on invalid counter {status.to_counter()}")
+            return
+        now = datetime.now(tz=GVG_CST).replace(microsecond=0)
+        war_end = self._get_active_team_battle_end(now)
+        if war_end is None:
+            self._export_inactive_gvg_window_state(now=now)
+            return
+        self._export_gvg_window_state(
+            active_war=True,
+            war_end=war_end,
+            crests_remain=status.remain,
+            crests_total=status.total,
+            now=now,
+        )
 
     def _get_team_battle_reminder_lead_minutes(self) -> int:
         value = self.config.KnightsTeamBattle_ReminderLeadMinutes
