@@ -22,6 +22,7 @@ import numpy as np
 
 from module.base.button import ClickButton
 from module.base.timer import Timer
+from module.exception import RequestHumanTakeover
 from module.logger import logger
 from module.ocr.ocr import Ocr
 from tasks.arena.assets.assets_arena import (
@@ -37,7 +38,12 @@ from tasks.arena.unequipped_popup import (
     contains_forbidden_spending_text,
     find_cancel_button_area,
 )
-from tasks.base.assets.assets_base_popup import POPUP_CANCEL, POPUP_CONFIRM
+from tasks.base.assets.assets_base_page import BACK
+from tasks.base.assets.assets_base_popup import (
+    POPUP_CANCEL,
+    POPUP_CONFIRM,
+    TOUCH_TO_CLOSE,
+)
 
 # 1280x720 verified layout from live capture `08b_arena_player.png`
 PLAYER_OPPONENT_TAB_BUTTON = ClickButton(
@@ -150,7 +156,6 @@ _PLAYER_LIST_HEADER_KEYWORDS = (
     "交战对手",
     "交戰對手",
     "opponent",
-    "battle",
 )
 
 
@@ -338,13 +343,14 @@ def select_player_opponent(
     """Select the safest regular player opponent from visible list rows.
 
     - `easy_only`:
-        1. Prefer 1-2 hero solo/duo defenses (`hero_count <= 2`), fewest heroes then lowest points.
+        1. Prefer 1-2 hero solo/duo defenses (`1 <= hero_count <= 2`), fewest heroes then lowest points.
         2. Else prefer incomplete 3-hero defenses (`hero_count == 3`) or clearly lower-point
            opponents (`points <= player_points - 150`), picking lowest points (then fewest heroes).
         3. If all remaining opponents are full 4-hero high-point teams, return None so the caller
            checks for a free refresh instead of feeding points.
     - `any`:
-        Pick the undefeated opponent with fewest heroes, breaking ties by lowest points.
+        Pick the undefeated opponent with fewest valid heroes (`1..4` before anomalous `0`),
+        breaking ties by lowest points.
     """
     mode = normalize_player_combat_strategy(strategy)
     eligible = [
@@ -359,10 +365,17 @@ def select_player_opponent(
         return c.points if c.points is not None else 10**9
 
     if mode == "any":
-        return min(eligible, key=lambda c: (c.hero_count, _points_key(c), c.row_index))
+        return min(
+            eligible,
+            key=lambda c: (
+                c.hero_count if c.hero_count > 0 else 5,
+                _points_key(c),
+                c.row_index,
+            ),
+        )
 
-    # easy_only Tier 1: solo/duo welfare defense (0..2 heroes)
-    welfare = [c for c in eligible if c.hero_count <= 2]
+    # easy_only Tier 1: solo/duo welfare defense (1..2 heroes; exclude anomalous hero_count == 0)
+    welfare = [c for c in eligible if 1 <= c.hero_count <= 2]
     if welfare:
         return min(welfare, key=lambda c: (c.hero_count, _points_key(c), c.row_index))
 
@@ -454,9 +467,13 @@ class ArenaPlayerCombatMixin:
     PLAYER_COMBAT_SELECT_TIMEOUT_SECONDS = 8
     PLAYER_COMBAT_CHALLENGE_PENDING_SECONDS = 5
     PLAYER_COMBAT_BATTLE_START_PENDING_SECONDS = 6
+    PLAYER_COMBAT_SPENDING_OCR_PROBE_INTERVAL_SECONDS = 2.0
     PLAYER_COMBAT_POPUP_CANCEL_MAX_CLICKS = 3
     PLAYER_COMBAT_POPUP_CANCEL_CONFIRM_SECONDS = 0.6
     PLAYER_COMBAT_REFRESH_SETTLE_SECONDS = 1.0
+    PLAYER_COMBAT_LEAVE_PREPARE_TIMEOUT_SECONDS = 12
+    PLAYER_COMBAT_LEAVE_PREPARE_BACK_INTERVAL_SECONDS = 1.5
+    PLAYER_COMBAT_LEAVE_PREPARE_OCR_INTERVAL_SECONDS = 2.0
 
     def _arena_player_combat_enabled(self) -> bool:
         return getattr(self.config, "Arena_PlayerCombat", False) is True
@@ -497,8 +514,10 @@ class ArenaPlayerCombatMixin:
             PLAYER_LIST_HEADER_AREA, name="ArenaPlayerListHeader"
         )
         if not header_texts:
-            return not self.appear(NPC_OPPONENT)
+            return False
         joined = " ".join(header_texts).lower()
+        if "npc" in joined:
+            return False
         return any(word in joined for word in _PLAYER_LIST_HEADER_KEYWORDS)
 
     def _ensure_player_opponent_tab(self, skip_first_screenshot: bool = True) -> bool:
@@ -530,6 +549,15 @@ class ArenaPlayerCombatMixin:
                 self.device.click(PLAYER_OPPONENT_TAB_BUTTON)
                 click_timer.reset()
 
+    def _has_player_spending_popup_visible(self, boxes: list | None = None) -> bool:
+        if self.appear(POPUP_CANCEL) or self.appear(POPUP_CONFIRM):
+            return True
+        if boxes:
+            texts = [str(getattr(item, "ocr_text", "") or "") for item in boxes]
+            if texts and contains_forbidden_spending_text(texts):
+                return True
+        return False
+
     def _dismiss_player_spending_popup(self, boxes: list | None = None) -> bool:
         """Cancel a spending/flag-refill popup via POPUP_CANCEL only; NEVER click POPUP_CONFIRM."""
         logger.warning(
@@ -545,6 +573,8 @@ class ArenaPlayerCombatMixin:
                     current_boxes = self._ocr_arena_popup_boxes()
                 cancel_area = find_cancel_button_area(current_boxes)
                 if cancel_area is None:
+                    if not self._has_player_spending_popup_visible(current_boxes):
+                        return True
                     logger.warning(
                         "Arena Player: spending popup has no safe cancel button; "
                         "refusing to click POPUP_CONFIRM"
@@ -558,13 +588,7 @@ class ArenaPlayerCombatMixin:
                 self.device.sleep(self.PLAYER_COMBAT_POPUP_CANCEL_CONFIRM_SECONDS)
             self.device.screenshot()
             current_boxes = self._ocr_arena_popup_boxes()
-            texts = [str(getattr(item, "ocr_text", "") or "") for item in current_boxes]
-            still_spending = bool(texts) and contains_forbidden_spending_text(texts)
-            if (
-                not self.appear(POPUP_CANCEL)
-                and not self.appear(POPUP_CONFIRM)
-                and not still_spending
-            ):
+            if not self._has_player_spending_popup_visible(current_boxes):
                 return True
             logger.warning(
                 "Arena Player: spending popup still visible after cancel attempt "
@@ -572,24 +596,102 @@ class ArenaPlayerCombatMixin:
             )
         return False
 
+    def _raise_if_player_spending_popup_undismissed(
+        self,
+        boxes: list | None = None,
+        *,
+        reason: str = "spending_popup",
+    ) -> None:
+        if not self._dismiss_player_spending_popup(boxes):
+            message = (
+                f"Arena Player: strict zero-skystone popup ({reason}) could not be "
+                "dismissed without clicking POPUP_CONFIRM; human takeover required."
+            )
+            logger.critical(message)
+            raise RequestHumanTakeover(message)
+
     def _detect_and_dismiss_player_spending_popup(self, *, check_ocr: bool = False) -> bool:
-        """Return True if a spending/refill popup was seen (and handled via cancel only)."""
+        """Return True if a spending/refill popup was seen and safely dismissed.
+
+        Raises RequestHumanTakeover whenever a spending popup or POPUP_CONFIRM
+        cannot be safely dismissed so no subsequent task can click POPUP_CONFIRM.
+        """
         if self.appear(POPUP_CANCEL):
-            self._dismiss_player_spending_popup()
+            self._raise_if_player_spending_popup_undismissed(
+                reason="popup_cancel_visible"
+            )
             return True
         if check_ocr or self.appear(POPUP_CONFIRM):
             boxes = self._ocr_arena_popup_boxes()
             texts = [str(getattr(item, "ocr_text", "") or "") for item in boxes]
             if texts and contains_forbidden_spending_text(texts):
-                self._dismiss_player_spending_popup(boxes)
+                self._raise_if_player_spending_popup_undismissed(
+                    boxes, reason="spending_ocr_text"
+                )
                 return True
             if self.appear(POPUP_CONFIRM):
                 # Never confirm unknown popups in zero-skystone player mode.
                 logger.warning(
                     "Arena Player: unexpected POPUP_CONFIRM blocked in zero-skystone mode"
                 )
+                self._raise_if_player_spending_popup_undismissed(
+                    boxes, reason="unexpected_popup_confirm"
+                )
                 return True
         return False
+
+    def _leave_player_prepare_to_arena_home(
+        self, *, skip_first_screenshot: bool = True
+    ) -> bool:
+        """Return from battle-prepare page to Arena home with strict zero-spend guards.
+
+        Never calls `handle_popup_confirm()` or `ui_additional()`. Raises
+        `RequestHumanTakeover` if any spending/refill popup or `POPUP_CONFIRM`
+        remains undismissed.
+        """
+        timeout = Timer(
+            self.PLAYER_COMBAT_LEAVE_PREPARE_TIMEOUT_SECONDS, count=16
+        ).start()
+        back_timer = Timer(
+            self.PLAYER_COMBAT_LEAVE_PREPARE_BACK_INTERVAL_SECONDS, count=0
+        ).clear()
+        ocr_probe_timer = Timer(
+            self.PLAYER_COMBAT_LEAVE_PREPARE_OCR_INTERVAL_SECONDS, count=0
+        ).clear()
+
+        while 1:
+            if skip_first_screenshot:
+                skip_first_screenshot = False
+            else:
+                self.device.screenshot()
+
+            if timeout.reached():
+                logger.warning(
+                    "Arena Player: timeout leaving prepare page back to Arena home"
+                )
+                return False
+
+            if self.handle_network_error():
+                timeout.reset()
+                continue
+
+            check_ocr = ocr_probe_timer.reached()
+            if check_ocr:
+                ocr_probe_timer.reset()
+            if self._detect_and_dismiss_player_spending_popup(check_ocr=check_ocr):
+                back_timer.clear()
+                timeout.reset()
+                continue
+
+            if self._is_arena_page_ready(interval=0):
+                return True
+
+            if self._is_battle_prepare_page() or self.appear(BACK):
+                if back_timer.reached():
+                    logger.info("Arena Player: click BACK to leave prepare page")
+                    self.device.click(BACK)
+                    back_timer.reset()
+                continue
 
     def _scan_player_opponents(self) -> tuple[list[PlayerOpponentCandidate], int | None]:
         image = getattr(self.device, "image", None)
@@ -668,6 +770,9 @@ class ArenaPlayerCombatMixin:
         ).clear()
         unequipped_probe = Timer(
             self.ARENA_UNEQUIPPED_POPUP_PROBE_INTERVAL_SECONDS, count=0
+        ).clear()
+        spending_ocr_probe = Timer(
+            self.PLAYER_COMBAT_SPENDING_OCR_PROBE_INTERVAL_SECONDS, count=0
         ).clear()
 
         row_click_button = ClickButton(
@@ -764,6 +869,7 @@ class ArenaPlayerCombatMixin:
                     logger.info("Arena Player: click BATTLE_START")
                     stage = "battle"
                     battle_start_pending.reset()
+                    spending_ocr_probe.clear()
                     auto_fight_enter.reset()
                     auto_fight_interval.clear()
                     unequipped_probe.reset()
@@ -792,6 +898,7 @@ class ArenaPlayerCombatMixin:
                     if unequipped_action == "clicked":
                         unequipped_clicks += 1
                         battle_start_pending.reset()
+                        spending_ocr_probe.clear()
                         auto_fight_enter.reset()
                         timeout.reset()
                         continue
@@ -802,7 +909,9 @@ class ArenaPlayerCombatMixin:
                     if unequipped_action == "blocked":
                         blocked_boxes = getattr(self, "_arena_blocked_popup_boxes", None) or []
                         self._arena_blocked_popup_boxes = None
-                        self._dismiss_player_spending_popup(blocked_boxes)
+                        self._raise_if_player_spending_popup_undismissed(
+                            blocked_boxes, reason="unequipped_guard_spending_blocked"
+                        )
                         return "spending_blocked"
 
                 # Any remaining POPUP_CANCEL / POPUP_CONFIRM is treated as spending/refill fail-closed.
@@ -823,37 +932,79 @@ class ArenaPlayerCombatMixin:
                         timeout.reset()
                     continue
 
-                if not result_seen:
-                    # Enable AUTO_FIGHT when OPPONENT marker shows manual turn.
+                if result_seen:
+                    # Dismiss rank-up / promotion TOUCH_TO_CLOSE overlay ONLY after result
+                    # confirmation and strictly when no spending popup signal is present.
                     if (
-                        self.appear(OPPONENT)
-                        and auto_fight_clicks < self.ARENA_NPC_AUTO_FIGHT_MAX_CLICKS
-                        and auto_fight_enter.reached()
-                        and auto_fight_interval.reached()
+                        not self._has_player_spending_popup_visible()
+                        and self.appear(TOUCH_TO_CLOSE)
                     ):
-                        self.device.click_record_remove(AUTO_FIGHT)
-                        self.device.click(AUTO_FIGHT)
-                        auto_fight_clicks += 1
-                        auto_fight_interval.reset()
-                        logger.info(
-                            f"Arena Player: auto fight toggle ({auto_fight_clicks})"
-                        )
-                        timeout.reset()
-                        continue
-
-                    if self.appear(AUTO_FIGHT_EXIST):
-                        timeout.reset()
-                        self.device.stuck_record_clear()
-                        continue
-
-                    if battle_start_pending.reached() and self._is_battle_prepare_page():
-                        if self._detect_and_dismiss_player_spending_popup(check_ocr=True):
+                        popup_boxes = self._ocr_arena_popup_boxes()
+                        popup_texts = [
+                            str(getattr(item, "ocr_text", "") or "")
+                            for item in popup_boxes
+                        ]
+                        if popup_texts and contains_forbidden_spending_text(popup_texts):
+                            self._raise_if_player_spending_popup_undismissed(
+                                popup_boxes, reason="touch_to_close_spending_text"
+                            )
                             return "spending_blocked"
-                        if self.appear_then_click(BATTLE_START, interval=1):
-                            logger.info("Arena Player: retry BATTLE_START")
-                            battle_start_pending.reset()
+                        if self.appear_then_click(TOUCH_TO_CLOSE, interval=1):
+                            logger.info(
+                                "Arena Player: dismiss post-battle TOUCH_TO_CLOSE overlay"
+                            )
                             timeout.reset()
-                            continue
+                        continue
+                    continue
+
+                opponent_visible = self.appear(OPPONENT)
+                auto_fight_visible = self.appear(AUTO_FIGHT_EXIST)
+
+                # Enable AUTO_FIGHT when OPPONENT marker shows manual turn.
+                if (
+                    opponent_visible
+                    and auto_fight_clicks < self.ARENA_NPC_AUTO_FIGHT_MAX_CLICKS
+                    and auto_fight_enter.reached()
+                    and auto_fight_interval.reached()
+                ):
+                    self.device.click_record_remove(AUTO_FIGHT)
+                    self.device.click(AUTO_FIGHT)
+                    auto_fight_clicks += 1
+                    auto_fight_interval.reset()
+                    logger.info(
+                        f"Arena Player: auto fight toggle ({auto_fight_clicks})"
+                    )
+                    battle_start_pending.reset()
+                    timeout.reset()
+                    continue
+
+                if auto_fight_visible:
+                    battle_start_pending.reset()
+                    timeout.reset()
+                    self.device.stuck_record_clear()
+                    continue
+
+                if opponent_visible:
+                    battle_start_pending.reset()
+                    continue
+
+                if battle_start_pending.reached():
+                    # Throttled read-only OCR probe catches dimmed non-template spending
+                    # popups even when BATTLE_START is occluded (_is_battle_prepare_page() is False).
+                    if spending_ocr_probe.reached():
+                        spending_ocr_probe.reset()
+                        if self._detect_and_dismiss_player_spending_popup(
+                            check_ocr=True
+                        ):
+                            return "spending_blocked"
+                    if self._is_battle_prepare_page() and self.appear_then_click(
+                        BATTLE_START, interval=1
+                    ):
+                        logger.info("Arena Player: retry BATTLE_START")
+                        battle_start_pending.reset()
+                        spending_ocr_probe.clear()
+                        timeout.reset()
+                        continue
 
     def _run_player_combat(self, skip_first_screenshot: bool = True) -> int:
         """Clear remaining free flags on regular Arena player opponents.
@@ -863,6 +1014,7 @@ class ArenaPlayerCombatMixin:
         """
         self._arena_player_completed_rounds = 0
         self._arena_player_stop_reason = None
+        self._arena_player_exited_cleanly = True
 
         if not self._arena_player_combat_enabled():
             return 0
@@ -884,19 +1036,29 @@ class ArenaPlayerCombatMixin:
         )
 
         # Verify live free flags before entering regular opponent combat.
+        # Never fall back to stale `_stored_arena_flag_status()` at entry:
+        # manual play can exhaust flags while cached value is still positive.
         flag_status = self._ocr_arena_flag_status(
             skip_first_screenshot=skip_first_screenshot
         )
-        skip_first_screenshot = True
         if flag_status is None:
-            flag_status = self._stored_arena_flag_status()
-        if flag_status is None or flag_status[0] <= 0:
+            logger.warning(
+                "Arena Player: live arena flag OCR failed at entry; "
+                "refusing stale cached balance and skipping"
+            )
+            self._arena_player_stop_reason = "flag_ocr_failed"
+            return 0
+        if flag_status[0] <= 0:
             logger.info("Arena Player: no free arena flags available, skip")
             self._arena_player_stop_reason = "no_flags"
             return 0
 
         if not self._ensure_player_opponent_tab(skip_first_screenshot=True):
             self._arena_player_stop_reason = "tab_failed"
+            if self._is_battle_prepare_page() and not self._leave_player_prepare_to_arena_home(
+                skip_first_screenshot=True
+            ):
+                self._arena_player_exited_cleanly = False
             return 0
 
         completed = 0
@@ -982,6 +1144,7 @@ class ArenaPlayerCombatMixin:
                 )
             else:
                 consecutive_losses += 1
+                skipped_rows.add(target.row_index)
                 logger.info(
                     f"Arena Player: battle {completed}/{max_battles} LOSS "
                     f"(consecutive_losses={consecutive_losses}/{max_losses})"
@@ -996,11 +1159,22 @@ class ArenaPlayerCombatMixin:
             # Refresh frame on Arena home before scanning next opponent.
             self.device.screenshot()
 
+        if (
+            self._arena_player_stop_reason in {"spending_blocked", "failed"}
+            or self._is_battle_prepare_page()
+        ) and not self._leave_player_prepare_to_arena_home(
+            skip_first_screenshot=True
+        ):
+            self._arena_player_exited_cleanly = False
+            if self._arena_player_stop_reason != "spending_blocked":
+                self._arena_player_stop_reason = "leave_prepare_failed"
+
         if self._arena_player_stop_reason is None and completed >= max_battles:
             self._arena_player_stop_reason = "max_battles"
 
         logger.info(
             f"Arena Player: finished {completed} battles "
-            f"(stop_reason={self._arena_player_stop_reason})"
+            f"(stop_reason={self._arena_player_stop_reason}, "
+            f"clean_exit={self._arena_player_exited_cleanly})"
         )
         return completed

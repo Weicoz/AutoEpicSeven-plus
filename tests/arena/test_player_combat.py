@@ -14,6 +14,7 @@ import numpy as np
 import yaml
 
 from module.config.config_generated import GeneratedConfig
+from module.exception import RequestHumanTakeover
 from tasks.arena.arena import Arena
 from tasks.arena.assets.assets_arena import (
     AUTO_BATTLE_RESULT_CONFIRM,
@@ -33,7 +34,13 @@ from tasks.arena.player_combat import (
     scan_player_opponents_from_image,
     select_player_opponent,
 )
-from tasks.base.assets.assets_base_popup import POPUP_CANCEL, POPUP_CONFIRM
+from tasks.base.assets.assets_base_page import BACK
+from tasks.base.assets.assets_base_popup import (
+    POPUP_CANCEL,
+    POPUP_CONFIRM,
+    TOUCH_TO_CLOSE,
+)
+from tests.support.offline import ControlledClock
 from tests.support.resources import ResourceConfig
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -152,6 +159,34 @@ class ArenaPlayerCombatPureRuleTests(unittest.TestCase):
             candidates[2],
         )
 
+    def test_select_player_opponent_excludes_zero_hero_count_from_tier1(self):
+        """PR4-P2-1: anomalous hero_count == 0 must not outrank real 1-hero welfare defense."""
+        c_zero = PlayerOpponentCandidate(0, "dimmed_zero", 2000, 0, False)
+        c_solo = PlayerOpponentCandidate(1, "solo", 2500, 1, False)
+        c_duo = PlayerOpponentCandidate(2, "duo", 2400, 2, False)
+
+        self.assertEqual(
+            select_player_opponent(
+                [c_zero, c_solo, c_duo], strategy="easy_only", player_points=2424
+            ),
+            c_solo,
+        )
+        self.assertEqual(
+            select_player_opponent(
+                [c_zero, c_solo, c_duo], strategy="any", player_points=2424
+            ),
+            c_solo,
+        )
+
+        # Without low points, hero_count == 0 must not trigger Tier 1 welfare match
+        c_zero_high = PlayerOpponentCandidate(0, "dimmed_zero_hi", 2400, 0, False)
+        c_full = PlayerOpponentCandidate(1, "full", 2450, 4, False)
+        self.assertIsNone(
+            select_player_opponent(
+                [c_zero_high, c_full], strategy="easy_only", player_points=2424
+            )
+        )
+
     def test_is_free_refresh_text_strict_whitelist_fail_closed(self):
         # Allowed exact free labels
         for ok in (["免费"], ["免費"], ["FREE"], [" free "], "免费"):
@@ -213,6 +248,9 @@ class ArenaPlayerCombatStateMachineTests(unittest.TestCase):
 
         task._ocr_arena_flag_status = MagicMock(return_value=(5, 5))
         task._ensure_player_opponent_tab = MagicMock(return_value=True)
+        task.appear = MagicMock(return_value=False)
+        task._ocr_arena_popup_boxes = MagicMock(return_value=[])
+        task._ocr_player_area_texts = MagicMock(return_value=["免费"])
         task._scan_player_opponents = MagicMock(
             return_value=(
                 [
@@ -223,7 +261,7 @@ class ArenaPlayerCombatStateMachineTests(unittest.TestCase):
                 2400,
             )
         )
-        # Sequence: loss (1) -> win (reset 0) -> loss (1) -> loss (2 => STOP!)
+        # Sequence: loss (1) -> win (reset 0) -> loss (1) -> [free refresh] -> loss (2 => STOP!)
         # 5th battle MUST NOT run.
         task._player_combat_once = MagicMock(
             side_effect=["loss", "win", "loss", "loss", "win"]
@@ -234,6 +272,516 @@ class ArenaPlayerCombatStateMachineTests(unittest.TestCase):
         self.assertEqual(task._player_combat_once.call_count, 4)
         self.assertEqual(task._arena_player_stop_reason, "max_losses")
         self.assertEqual(task.config.stored.ArenaFlag.value, 1)
+
+    def test_loss_skips_same_opponent_row_and_does_not_rematch(self):
+        """PR4-P1-1: losing to row 0 skips row 0 so the next round never rematches it."""
+        task = _make_stub_arena(flags=5)
+        task.config.Arena_PlayerCombatMaxBattles = 5
+        task.config.Arena_PlayerCombatMaxLosses = 2
+        task._ocr_arena_flag_status = MagicMock(return_value=(5, 5))
+        task._ensure_player_opponent_tab = MagicMock(return_value=True)
+        task._ocr_player_area_texts = MagicMock(return_value=["50"])
+        task._scan_player_opponents = MagicMock(
+            return_value=(
+                [
+                    PlayerOpponentCandidate(0, "trap_solo", 2100, 1, False),
+                    PlayerOpponentCandidate(1, "real_solo", 2200, 1, False),
+                    PlayerOpponentCandidate(2, "full_team", 2600, 4, False),
+                ],
+                2400,
+            )
+        )
+        challenged_rows: list[int] = []
+
+        def _fake_combat_once(*, candidate, skip_first_screenshot=True):
+            challenged_rows.append(candidate.row_index)
+            return "loss" if candidate.row_index == 0 else "win"
+
+        task._player_combat_once = MagicMock(side_effect=_fake_combat_once)
+
+        completed = task._run_player_combat(skip_first_screenshot=True)
+        self.assertEqual(completed, 2)
+        self.assertEqual(challenged_rows, [0, 1])
+        self.assertEqual(task._arena_player_stop_reason, "no_suitable_opponent")
+
+    def test_is_player_opponent_list_page_fail_closed_and_rejects_npc_battle(self):
+        """PR4-P1-2: empty header OCR fails closed and 'NPC Battle' is rejected."""
+        task = _make_stub_arena(flags=5)
+        task.appear = MagicMock(return_value=False)
+        task._is_battle_prepare_page = MagicMock(return_value=False)
+        task._is_arena_page_ready = MagicMock(return_value=True)
+
+        for rejected in ([], ["   "], ["NPC Battle"], ["npc opponent"], ["战斗记录"]):
+            with self.subTest(rejected=rejected):
+                task._ocr_player_area_texts = MagicMock(return_value=rejected)
+                self.assertFalse(task._is_player_opponent_list_page())
+
+        for accepted in (["交战对手"], ["交戰對手"], ["Opponent"], ["Opponent List"]):
+            with self.subTest(accepted=accepted):
+                task._ocr_player_area_texts = MagicMock(return_value=accepted)
+                self.assertTrue(task._is_player_opponent_list_page())
+
+    def test_entry_flag_ocr_failure_refuses_stale_cache(self):
+        """PR4-P2-3: live entry flag OCR returning None must not fall back to stale cache."""
+        task = _make_stub_arena(flags=5)
+        task._ocr_arena_flag_status = MagicMock(return_value=None)
+        task._ensure_player_opponent_tab = MagicMock(return_value=True)
+        task._scan_player_opponents = MagicMock()
+
+        completed = task._run_player_combat(skip_first_screenshot=True)
+        self.assertEqual(completed, 0)
+        self.assertEqual(task._arena_player_stop_reason, "flag_ocr_failed")
+        task._ensure_player_opponent_tab.assert_not_called()
+        task._scan_player_opponents.assert_not_called()
+
+    def test_arena_run_raises_takeover_on_confirm_only_spending_popup(self):
+        """PR4-P0-1 E2E #1: confirm-only spending popup raises RequestHumanTakeover via Arena.run()."""
+        task = _make_stub_arena(flags=5)
+        task.config.Arena_NPCCombat = False
+        task.config.Arena_PlayerCombat = True
+        task.arena_goto = MagicMock(return_value="entered")
+        task._update_arena_dashboard_snapshot = MagicMock()
+        task._ocr_arena_flag_status = MagicMock(return_value=(5, 5))
+        task._ensure_player_opponent_tab = MagicMock(return_value=True)
+        task._scan_player_opponents = MagicMock(
+            return_value=([PlayerOpponentCandidate(2, "solo", 2500, 1, False)], 2424)
+        )
+        task._claim_weekly_battle_rewards = MagicMock()
+        task._claim_battle_pass_rewards = MagicMock()
+        task.handle_network_error = MagicMock(return_value=False)
+        task._is_battle_prepare_page = MagicMock(return_value=True)
+        task._is_arena_page_ready = MagicMock(return_value=False)
+
+        clicked = []
+        task.device.click = MagicMock(side_effect=lambda btn: clicked.append(btn))
+        task.appear = MagicMock(
+            side_effect=lambda btn, interval=0: btn is POPUP_CONFIRM
+        )
+        task.appear_then_click = MagicMock(return_value=False)
+        task._ocr_arena_popup_boxes = MagicMock(
+            return_value=[
+                SimpleNamespace(
+                    ocr_text="旗帜不足，是否消耗天空石购买？", box=(360, 260, 900, 320)
+                ),
+                SimpleNamespace(ocr_text="确认", box=(610, 540, 670, 570)),
+            ]
+        )
+        task.handle_popup_confirm = MagicMock(
+            side_effect=AssertionError("handle_popup_confirm must NEVER be called")
+        )
+
+        with self.assertRaises(RequestHumanTakeover):
+            task.run()
+
+        self.assertEqual(clicked.count(POPUP_CONFIRM), 0)
+        self.assertEqual(clicked, [])
+        task.handle_popup_confirm.assert_not_called()
+        task._claim_weekly_battle_rewards.assert_not_called()
+        task._claim_battle_pass_rewards.assert_not_called()
+
+    def test_arena_run_raises_takeover_on_cancel_retry_exhausted_popup(self):
+        """PR4-P0-1 E2E #2: spending popup surviving 3 POPUP_CANCEL clicks raises RequestHumanTakeover."""
+        task = _make_stub_arena(flags=5)
+        task.config.Arena_NPCCombat = False
+        task.config.Arena_PlayerCombat = True
+        task.arena_goto = MagicMock(return_value="entered")
+        task._update_arena_dashboard_snapshot = MagicMock()
+        task._ocr_arena_flag_status = MagicMock(return_value=(5, 5))
+        task._ensure_player_opponent_tab = MagicMock(return_value=True)
+        task._scan_player_opponents = MagicMock(
+            return_value=([PlayerOpponentCandidate(2, "solo", 2500, 1, False)], 2424)
+        )
+        task._claim_weekly_battle_rewards = MagicMock()
+        task._claim_battle_pass_rewards = MagicMock()
+        task.handle_network_error = MagicMock(return_value=False)
+        task._is_battle_prepare_page = MagicMock(return_value=True)
+        task._is_arena_page_ready = MagicMock(return_value=False)
+
+        clicked = []
+        task.device.click = MagicMock(side_effect=lambda btn: clicked.append(btn))
+        task.appear = MagicMock(
+            side_effect=lambda btn, interval=0: btn in {POPUP_CANCEL, POPUP_CONFIRM}
+        )
+        task.appear_then_click = MagicMock(return_value=False)
+        task._ocr_arena_popup_boxes = MagicMock(
+            return_value=[
+                SimpleNamespace(
+                    ocr_text="旗帜不足，消耗天空石购买", box=(360, 260, 900, 320)
+                ),
+            ]
+        )
+        task.handle_popup_confirm = MagicMock(
+            side_effect=AssertionError("handle_popup_confirm must NEVER be called")
+        )
+
+        with self.assertRaises(RequestHumanTakeover):
+            task.run()
+
+        self.assertEqual(clicked, [POPUP_CANCEL, POPUP_CANCEL, POPUP_CANCEL])
+        self.assertEqual(clicked.count(POPUP_CONFIRM), 0)
+        task.handle_popup_confirm.assert_not_called()
+        task._claim_weekly_battle_rewards.assert_not_called()
+        task._claim_battle_pass_rewards.assert_not_called()
+
+    def test_unequipped_guard_blocked_undismissed_raises_takeover(self):
+        """PR4-P0-1: unequipped_action == 'blocked' with undismissable popup raises RequestHumanTakeover."""
+        task = _make_stub_arena(flags=5)
+        task.config.Arena_IgnoreUngearedHeroPopup = True
+        state = {"stage": "prepare"}
+        clicked = []
+
+        def _fake_appear_then_click(btn, interval=0):
+            if state["stage"] == "prepare" and btn is BATTLE_START:
+                state["stage"] = "battle"
+                clicked.append(btn)
+                return True
+            return False
+
+        task.device.click = MagicMock(side_effect=lambda btn: clicked.append(btn))
+        task.appear = MagicMock(
+            side_effect=lambda btn, interval=0: (
+                state["stage"] == "battle" and btn is POPUP_CONFIRM
+            )
+        )
+        task.appear_then_click = MagicMock(side_effect=_fake_appear_then_click)
+        task.handle_network_error = MagicMock(return_value=False)
+        task._is_battle_prepare_page = MagicMock(
+            side_effect=lambda: state["stage"] == "prepare"
+        )
+        task._is_arena_page_ready = MagicMock(return_value=False)
+        task._ocr_arena_popup_boxes = MagicMock(
+            return_value=[
+                SimpleNamespace(ocr_text="消耗天空石购买旗帜", box=(360, 260, 900, 320)),
+                SimpleNamespace(ocr_text="确认", box=(610, 540, 670, 570)),
+            ]
+        )
+
+        cand = PlayerOpponentCandidate(2, "solo", 2500, 1, False)
+        with self.assertRaises(RequestHumanTakeover):
+            task._player_combat_once(candidate=cand, skip_first_screenshot=True)
+        self.assertEqual(clicked.count(POPUP_CONFIRM), 0)
+
+    def test_prepare_abort_leaves_to_arena_home_and_unrecoverable_skips_rewards(self):
+        """PR4-P1-3: clean prepare abort clicks BACK to home; unrecoverable abort skips rewards."""
+        # Subcase A: cancelled popup on prepare page -> BACK returns to Arena home
+        task = _make_stub_arena(flags=5)
+        task.arena_goto = MagicMock(return_value="entered")
+        task._update_arena_dashboard_snapshot = MagicMock()
+        task._ocr_arena_flag_status = MagicMock(return_value=(5, 5))
+        task._ensure_player_opponent_tab = MagicMock(return_value=True)
+        task._scan_player_opponents = MagicMock(
+            return_value=([PlayerOpponentCandidate(2, "solo", 2500, 1, False)], 2424)
+        )
+        task._arena_delay_after_run = MagicMock()
+        task._claim_weekly_battle_rewards = MagicMock()
+        task._claim_battle_pass_rewards = MagicMock()
+        task.handle_network_error = MagicMock(return_value=False)
+        task.appear_then_click = MagicMock(return_value=False)
+
+        state = {"popup": True, "on_prepare": True, "on_home": False}
+        clicked = []
+
+        def _fake_appear(btn, interval=0):
+            if btn in {POPUP_CANCEL, POPUP_CONFIRM}:
+                return state["popup"]
+            if btn is BACK:
+                return state["on_prepare"]
+            return False
+
+        def _fake_click(btn):
+            clicked.append(btn)
+            if btn is POPUP_CANCEL:
+                state["popup"] = False
+            elif btn is BACK:
+                state["on_prepare"] = False
+                state["on_home"] = True
+
+        task.appear = MagicMock(side_effect=_fake_appear)
+        task.device.click = MagicMock(side_effect=_fake_click)
+        task._is_battle_prepare_page = MagicMock(side_effect=lambda: state["on_prepare"])
+        task._is_arena_page_ready = MagicMock(side_effect=lambda interval=0: state["on_home"])
+        task._ocr_arena_popup_boxes = MagicMock(
+            side_effect=lambda: (
+                [SimpleNamespace(ocr_text="消耗天空石购买", box=(360, 260, 900, 320))]
+                if state["popup"]
+                else []
+            )
+        )
+        task.handle_popup_confirm = MagicMock(
+            side_effect=AssertionError("handle_popup_confirm must NEVER be called")
+        )
+
+        self.assertTrue(task.run())
+        self.assertEqual(clicked, [POPUP_CANCEL, BACK])
+        self.assertTrue(task._arena_player_exited_cleanly)
+        task._claim_weekly_battle_rewards.assert_called_once()
+        task._claim_battle_pass_rewards.assert_called_once()
+        task.handle_popup_confirm.assert_not_called()
+
+        # Subcase B: BACK cannot return to Arena home -> abnormal exit skips reward waits
+        with ControlledClock() as clock:
+            task2 = _make_stub_arena(flags=5)
+            task2.arena_goto = MagicMock(return_value="entered")
+            task2._update_arena_dashboard_snapshot = MagicMock()
+            task2._ocr_arena_flag_status = MagicMock(return_value=(5, 5))
+            task2._ensure_player_opponent_tab = MagicMock(return_value=True)
+            task2._scan_player_opponents = MagicMock(
+                return_value=([PlayerOpponentCandidate(2, "solo", 2500, 1, False)], 2424)
+            )
+            task2._player_combat_once = MagicMock(return_value="failed")
+            task2._arena_delay_after_run = MagicMock()
+            task2._claim_weekly_battle_rewards = MagicMock()
+            task2._claim_battle_pass_rewards = MagicMock()
+            task2.handle_network_error = MagicMock(return_value=False)
+            task2.appear = MagicMock(side_effect=lambda btn, interval=0: btn is BACK)
+            task2._is_battle_prepare_page = MagicMock(return_value=True)
+            task2._is_arena_page_ready = MagicMock(return_value=False)
+            task2._ocr_arena_popup_boxes = MagicMock(return_value=[])
+            task2.device.screenshot = MagicMock(side_effect=lambda: clock.advance(1.0))
+
+            self.assertFalse(task2.run())
+            self.assertFalse(task2._arena_player_exited_cleanly)
+            task2.config.task_delay.assert_called_once_with(success=False)
+            task2._claim_weekly_battle_rewards.assert_not_called()
+            task2._claim_battle_pass_rewards.assert_not_called()
+
+    def test_battle_stage_dimmed_non_template_spending_popup_probed_by_ocr(self):
+        """PR4-P1-3: dimmed non-template spending popup in battle stage is caught via throttled OCR."""
+        # Subcase A: OCR finds cancel button and dismisses cleanly -> spending_blocked
+        with ControlledClock() as clock:
+            task = _make_stub_arena(flags=5)
+            task.config.Arena_IgnoreUngearedHeroPopup = False
+            state = {"stage": "prepare", "popup": True}
+            clicked = []
+
+            def _fake_appear_then_click(btn, interval=0):
+                if state["stage"] == "prepare" and btn is BATTLE_START:
+                    state["stage"] = "battle"
+                    clicked.append(btn.name)
+                    return True
+                return False
+
+            def _fake_click(btn):
+                clicked.append(btn.name)
+                if btn.name == "ARENA_PLAYER_POPUP_CANCEL_OCR":
+                    state["popup"] = False
+
+            task.device.click = MagicMock(side_effect=_fake_click)
+            task.device.screenshot = MagicMock(side_effect=lambda: clock.advance(2.0))
+            task.appear = MagicMock(return_value=False)
+            task.appear_then_click = MagicMock(side_effect=_fake_appear_then_click)
+            task.handle_network_error = MagicMock(return_value=False)
+            # Prepare page is dimmed by popup once in battle stage -> False!
+            task._is_battle_prepare_page = MagicMock(
+                side_effect=lambda: state["stage"] == "prepare"
+            )
+            task._is_arena_page_ready = MagicMock(return_value=False)
+            task._ocr_arena_popup_boxes = MagicMock(
+                side_effect=lambda: (
+                    [
+                        SimpleNamespace(
+                            ocr_text="旗帜不足，是否消耗天空石购买",
+                            box=(360, 260, 900, 320),
+                        ),
+                        SimpleNamespace(ocr_text="取消", box=(395, 540, 455, 570)),
+                    ]
+                    if state["popup"]
+                    else []
+                )
+            )
+
+            start_now = clock.now
+            cand = PlayerOpponentCandidate(2, "solo", 2500, 1, False)
+            outcome = task._player_combat_once(candidate=cand, skip_first_screenshot=True)
+            self.assertEqual(outcome, "spending_blocked")
+            self.assertIn("ARENA_PLAYER_POPUP_CANCEL_OCR", clicked)
+            self.assertLess(clock.now - start_now, 20.0)
+
+        # Subcase B: dimmed non-template spending popup without cancel button -> RequestHumanTakeover
+        with ControlledClock() as clock:
+            start_now2 = clock.now
+            task2 = _make_stub_arena(flags=5)
+            task2.config.Arena_IgnoreUngearedHeroPopup = False
+            state2 = {"stage": "prepare"}
+
+            def _fake_appear_then_click2(btn, interval=0):
+                if state2["stage"] == "prepare" and btn is BATTLE_START:
+                    state2["stage"] = "battle"
+                    return True
+                return False
+
+            task2.device.screenshot = MagicMock(side_effect=lambda: clock.advance(2.0))
+            task2.appear = MagicMock(return_value=False)
+            task2.appear_then_click = MagicMock(side_effect=_fake_appear_then_click2)
+            task2.handle_network_error = MagicMock(return_value=False)
+            task2._is_battle_prepare_page = MagicMock(
+                side_effect=lambda: state2["stage"] == "prepare"
+            )
+            task2._is_arena_page_ready = MagicMock(return_value=False)
+            task2._ocr_arena_popup_boxes = MagicMock(
+                return_value=[
+                    SimpleNamespace(
+                        ocr_text="旗帜不足，是否消耗天空石购买",
+                        box=(360, 260, 900, 320),
+                    ),
+                ]
+            )
+
+            cand = PlayerOpponentCandidate(2, "solo", 2500, 1, False)
+            with self.assertRaises(RequestHumanTakeover):
+                task2._player_combat_once(candidate=cand, skip_first_screenshot=True)
+            self.assertLess(clock.now - start_now2, 20.0)
+
+    def test_arena_run_skips_player_combat_when_npc_daily_budget_pending(self):
+        """PR4-P2-2: skip player combat when NPC daily budget has remaining quota or review/wait/uncertain."""
+        for label, budget, stop_reason, expect_run in (
+            (
+                "active_has_remaining",
+                SimpleNamespace(active=True, has_remaining=True),
+                None,
+                False,
+            ),
+            (
+                "stop_reason_review",
+                SimpleNamespace(active=True, has_remaining=False),
+                "review",
+                False,
+            ),
+            (
+                "stop_reason_wait",
+                SimpleNamespace(active=True, has_remaining=False),
+                "wait",
+                False,
+            ),
+            (
+                "stop_reason_uncertain",
+                SimpleNamespace(active=False, has_remaining=False),
+                "uncertain",
+                False,
+            ),
+            (
+                "budget_completed_runs_player",
+                SimpleNamespace(active=True, has_remaining=False),
+                None,
+                True,
+            ),
+        ):
+            with self.subTest(label=label):
+                task = _make_stub_arena(flags=5)
+                task.config.Arena_NPCCombat = True
+                task.config.Arena_PlayerCombat = True
+                task.arena_goto = MagicMock(return_value="entered")
+                task._is_npc_combat_context = MagicMock(return_value=False)
+                task._update_arena_dashboard_snapshot = MagicMock()
+
+                def _fake_npc_run(
+                    skip_first_screenshot=True,
+                    _t=task,
+                    _b=budget,
+                    _r=stop_reason,
+                ):
+                    _t._arena_daily_budget = _b
+                    _t._arena_npc_stop_reason = _r
+                    _t._arena_npc_completed_rounds = 2
+                    return True
+
+                task._run_npc_combat = MagicMock(side_effect=_fake_npc_run)
+                task._run_player_combat = MagicMock(return_value=1)
+                task._schedule_after_npc = MagicMock()
+                task._claim_weekly_battle_rewards = MagicMock()
+                task._claim_battle_pass_rewards = MagicMock()
+
+                self.assertTrue(task.run())
+                if expect_run:
+                    task._run_player_combat.assert_called_once_with(
+                        skip_first_screenshot=True
+                    )
+                else:
+                    task._run_player_combat.assert_not_called()
+
+    def test_post_result_touch_to_close_overlay_safe_dismiss_and_spending_guard(self):
+        """PR4-P2-3: TOUCH_TO_CLOSE after result_seen dismisses promotion overlay unless spending text appears."""
+        # Subcase A: safe promotion overlay after result_seen=True
+        task = _make_stub_arena(flags=3)
+        state = {"step": 2}  # 2=prepare, 3=result confirm, 4=TOUCH_TO_CLOSE, 5=home
+        clicked = []
+
+        def _fake_appear(btn, interval=0):
+            if state["step"] == 3 and btn is AUTO_BATTLE_RESULT_CONFIRM:
+                return True
+            return bool(state["step"] == 4 and btn is TOUCH_TO_CLOSE)
+
+        def _fake_appear_then_click(btn, interval=0):
+            if state["step"] == 2 and btn is BATTLE_START:
+                clicked.append(btn.name)
+                state["step"] = 3
+                return True
+            if state["step"] == 3 and btn is AUTO_BATTLE_RESULT_CONFIRM:
+                clicked.append(btn.name)
+                state["step"] = 4
+                return True
+            if state["step"] == 4 and btn is TOUCH_TO_CLOSE:
+                clicked.append(btn.name)
+                state["step"] = 5
+                return True
+            return False
+
+        task.handle_network_error = MagicMock(return_value=False)
+        task.appear = MagicMock(side_effect=_fake_appear)
+        task.appear_then_click = MagicMock(side_effect=_fake_appear_then_click)
+        task._is_battle_prepare_page = MagicMock(side_effect=lambda: state["step"] == 2)
+        task._is_arena_page_ready = MagicMock(side_effect=lambda interval=0: state["step"] == 5)
+        task._player_read_battle_result = MagicMock(return_value="win")
+        task._ocr_arena_popup_boxes = MagicMock(
+            return_value=[SimpleNamespace(ocr_text="晋级奖励", box=(450, 220, 820, 260))]
+        )
+
+        cand = PlayerOpponentCandidate(2, "epic7#hctaib", 2508, 1, False)
+        outcome = task._player_combat_once(candidate=cand, skip_first_screenshot=True)
+        self.assertEqual(outcome, "win")
+        self.assertEqual(
+            clicked, ["BATTLE_START", "AUTO_BATTLE_RESULT_CONFIRM", "TOUCH_TO_CLOSE"]
+        )
+
+        # Subcase B: TOUCH_TO_CLOSE with spending OCR text refuses click and raises takeover
+        task2 = _make_stub_arena(flags=3)
+        state2 = {"step": 2}
+        clicked2 = []
+
+        def _fake_appear2(btn, interval=0):
+            if state2["step"] == 3 and btn is AUTO_BATTLE_RESULT_CONFIRM:
+                return True
+            return bool(state2["step"] == 4 and btn is TOUCH_TO_CLOSE)
+
+        def _fake_appear_then_click2(btn, interval=0):
+            if state2["step"] == 2 and btn is BATTLE_START:
+                clicked2.append(btn.name)
+                state2["step"] = 3
+                return True
+            if state2["step"] == 3 and btn is AUTO_BATTLE_RESULT_CONFIRM:
+                clicked2.append(btn.name)
+                state2["step"] = 4
+                return True
+            if state2["step"] == 4 and btn is TOUCH_TO_CLOSE:
+                clicked2.append(btn.name)
+                return True
+            return False
+
+        task2.handle_network_error = MagicMock(return_value=False)
+        task2.appear = MagicMock(side_effect=_fake_appear2)
+        task2.appear_then_click = MagicMock(side_effect=_fake_appear_then_click2)
+        task2._is_battle_prepare_page = MagicMock(side_effect=lambda: state2["step"] == 2)
+        task2._is_arena_page_ready = MagicMock(return_value=False)
+        task2._player_read_battle_result = MagicMock(return_value="win")
+        task2._ocr_arena_popup_boxes = MagicMock(
+            return_value=[
+                SimpleNamespace(ocr_text="消耗天空石购买旗帜", box=(360, 260, 900, 320))
+            ]
+        )
+
+        with self.assertRaises(RequestHumanTakeover):
+            task2._player_combat_once(candidate=cand, skip_first_screenshot=True)
+        self.assertNotIn("TOUCH_TO_CLOSE", clicked2)
 
     def test_max_battles_cap_and_zero_flags_stop(self):
         # Subcase A: MaxBattles caps at 2 even with 5 flags

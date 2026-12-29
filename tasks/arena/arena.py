@@ -30,6 +30,13 @@ class Arena(
     def _should_schedule_mission_reward_after_npc(rounds_completed: int) -> bool:
         return rounds_completed > 0
 
+    def _should_skip_player_combat_for_npc_daily_budget(self) -> bool:
+        budget = getattr(self, "_arena_daily_budget", None)
+        reason = getattr(self, "_arena_npc_stop_reason", None)
+        if reason in {"review", "wait", "uncertain"}:
+            return True
+        return bool(budget is not None and budget.active and budget.has_remaining)
+
     def run(self) -> bool:
         logger.hr("Arena", level=1)
         ResourceCoordinator(self.config).begin("Arena")
@@ -47,12 +54,14 @@ class Arena(
         # Fast-path: if task starts inside arena/NPC context, do not force return to main page.
         # This keeps manual "already in arena" starts seamless while preserving
         # the settlement capability flag used to suppress unavailable rewards.
-        if getattr(self.config, "Arena_NPCCombat", False):
-            if self._is_npc_combat_context():
-                logger.info("Arena: detected NPC combat context, skip goto main")
-                status = (
-                    "settling_npc" if self._is_arena_settling_active() else "entered"
-                )
+        if (
+            getattr(self.config, "Arena_NPCCombat", False)
+            and self._is_npc_combat_context()
+        ):
+            logger.info("Arena: detected NPC combat context, skip goto main")
+            status = (
+                "settling_npc" if self._is_arena_settling_active() else "entered"
+            )
 
         if status is None:
             status = self.arena_goto(skip_first_screenshot=True)
@@ -64,6 +73,7 @@ class Arena(
             self._update_arena_dashboard_snapshot(skip_first_screenshot=True)
             self._arena_entry_status = status
             self._arena_player_completed_rounds = 0
+            self._arena_player_exited_cleanly = True
             npc_enabled = bool(getattr(self.config, "Arena_NPCCombat", False))
             player_enabled = self._arena_player_combat_enabled()
 
@@ -78,29 +88,44 @@ class Arena(
                     raise
                 if not success and self._arena_entry_status == "settling_unavailable":
                     self._defer_settling_unavailable()
+                player_ok = True
                 if (
                     success
                     and player_enabled
                     and self._arena_entry_status == "entered"
                 ):
-                    flags = self._stored_arena_flag_status()
-                    if flags is None or flags[0] > 0:
-                        self._run_player_combat(skip_first_screenshot=True)
+                    if self._should_skip_player_combat_for_npc_daily_budget():
+                        logger.info(
+                            "Arena: skip regular player combat while NPC daily "
+                            "budget has remaining quota or pending review/wait"
+                        )
+                    else:
+                        flags = self._stored_arena_flag_status()
+                        if flags is None or flags[0] > 0:
+                            self._run_player_combat(skip_first_screenshot=True)
+                            player_ok = getattr(
+                                self, "_arena_player_exited_cleanly", True
+                            )
                 # Record combat progress and the next run before reward popups
                 # can interrupt the session after the last consuming action.
-                self._schedule_after_npc(success)
-                if success and self._arena_entry_status == "entered":
+                run_success = success and player_ok
+                self._schedule_after_npc(run_success)
+                if run_success and self._arena_entry_status == "entered":
                     self._claim_weekly_battle_rewards(skip_first_screenshot=True)
                     self._claim_battle_pass_rewards(skip_first_screenshot=True)
-                return success
+                return run_success
 
             if player_enabled:
                 if self._arena_entry_status == "entered":
                     player_completed = self._run_player_combat(skip_first_screenshot=True)
+                    player_ok = getattr(self, "_arena_player_exited_cleanly", True)
                     if player_completed > 0:
                         if should_schedule_mission_reward(self.config):
                             self.config.task_call("MissionReward", force_call=False)
                         schedule_activity_after_battle(self.config, arena=True)
+                    if not player_ok:
+                        self.config.task_delay(success=False)
+                        return False
                     ResourceCoordinator(self.config).request("Arena", keys=("arena_flag",))
                     self._arena_delay_after_run()
                     self._claim_weekly_battle_rewards(skip_first_screenshot=True)
