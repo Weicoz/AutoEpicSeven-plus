@@ -1436,6 +1436,10 @@
       "name": "錬金術師の塔設定",
       "help": "聖域デイリーに統合され、初期状態はすべてオフです。毎週の装備の根源による強化石錬成と、毎月の所持抽出粉のみを使ったホワイトリスト変換石錬成に対応（抽出や装備・天空石の消費は永久禁止）。"
     },
+    "DemandPlanPath": {
+      "name": "動的需要計画ファイルパス",
+      "help": "alchemist_demand.json（schema v1）のパス。週間強化石の優先順位、保護対象装備の根源セットの和集合、月間変換石の動的キューに使用します。"
+    },
     "WeeklyCharmEnable": {
       "name": "毎週の強化石自動錬成",
       "help": "初期設定はオフ。月曜日のサーバーリセット後、装備の根源のみを使って上級装備・装飾品強化石を錬成します。"
@@ -1444,9 +1448,19 @@
       "name": "装備の根源の下限残高",
       "help": "所持数が（下限 + 1回消費）未満、または読み取れない場合は安全に停止します。"
     },
+    "ProtectedCoreSets": {
+      "name": "保護対象の装備の根源セット",
+      "help": "カンマ区切りの正規セット名（既定 Speed,Penetration,Immunity,Counter）。有効な需要計画と和集合を取り、保護対象または高信頼で識別できないマスは消費しません。"
+    },
     "MonthlyGemEnable": {
       "name": "毎月の変換石自動錬成",
       "help": "初期設定はオフ。毎月1日のサーバーリセット後、既存の抽出粉のみを使ってホワイトリスト設定の変換石を錬成します。「変換石抽出」の押下は永久禁止です。"
+    },
+    "MonthlyGemSelectionMode": {
+      "name": "毎月変換石の選択モード",
+      "help": "fixed は固定セット＋ステータスを錬成します。demand_plan は alchemist_demand.json の優先キューに従い、計画が無効な場合は Fail-Closed で中止します。",
+      "fixed": "固定目標（fixed）",
+      "demand_plan": "需要キュー（demand_plan）"
     },
     "MonthlyGemSet": {
       "name": "毎月変換石の対象セット",
@@ -1499,6 +1513,10 @@
     },
     "MonthlyGemLastDone": {
       "name": "毎月変換石の完了時刻",
+      "help": ""
+    },
+    "MonthlyGemLastChecked": {
+      "name": "毎月変換石の動的確認時刻",
       "help": ""
     }
   },

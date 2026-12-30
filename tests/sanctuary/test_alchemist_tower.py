@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import ast
+import json
+import os
+import tempfile
 import time
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import patch
 
 import numpy as np
+from PIL import Image
 
 from module.base.utils.utils import area_offset
 from module.config.config_updater import ConfigUpdater
@@ -24,6 +28,8 @@ from tasks.base.assets.assets_base_popup import (
 )
 from tasks.base.page import page_sanctuary
 from tasks.sanctuary.alchemist_tower import (
+    CORE_BADGE_OFFSET_XY,
+    CORE_BADGE_TEMPLATE_DIR,
     FORBIDDEN_EXTRACT_ZONE,
     MONTHLY_GEM_SET_KEYWORDS,
     MONTHLY_GEM_SET_OPTIONS,
@@ -44,21 +50,27 @@ from tasks.sanctuary.alchemist_tower import (
     find_monthly_gem_stat_button,
     get_gem_set_click_spec,
     has_enough_material,
+    identify_core_cell_badge,
     is_in_forbidden_extract_zone,
+    is_monthly_gem_checked_today,
     is_monthly_gem_done_this_month,
     is_tab1_core_select_page,
     is_tab2_gem_page,
     is_weekly_charm_done_this_week,
+    load_alchemist_demand_plan,
+    mark_monthly_gem_checked,
     mark_monthly_gem_done,
     mark_weekly_charm_done,
     parse_equipment_core_counter,
     parse_monthly_gem_material_counter,
     parse_monthly_gem_set_quota,
+    parse_protected_core_sets,
     parse_tab1_core_needed_counter,
     parse_tab1_core_stock_cells,
     parse_tab1_craft_times_button,
     parse_weekly_charm_cards,
     select_safe_core_cell,
+    should_run_alchemist_tower,
     verify_alchemist_craft_confirm_popup,
     verify_selected_gem_set_name,
     verify_selected_gem_title,
@@ -119,23 +131,33 @@ class _FakeConfig:
         gem_set: str = "Speed",
         gem_stat: str = "Speed",
         powder_floor: int = 0,
+        demand_plan_path: str = "",
+        protected_core_sets: str = "",
+        monthly_gem_mode: str = "fixed",
     ):
         self.Emulator_PackageName = "com.stove.epic7.google"
         self.Emulator_GameLanguage = "cn"
         self.Scheduler_ServerUpdate = update
+        self.AlchemistTower_DemandPlanPath = demand_plan_path
         self.AlchemistTower_WeeklyCharmEnable = weekly_enable
         self.AlchemistTower_EquipmentCoreFloor = core_floor
+        self.AlchemistTower_ProtectedCoreSets = protected_core_sets
         self.AlchemistTower_MonthlyGemEnable = monthly_enable
+        self.AlchemistTower_MonthlyGemSelectionMode = monthly_gem_mode
         self.AlchemistTower_MonthlyGemSet = gem_set
         self.AlchemistTower_MonthlyGemStat = gem_stat
         self.AlchemistTower_GemPowderFloor = powder_floor
         self.AlchemistTowerRuntime_WeeklyCharmLastDone = ""
         self.AlchemistTowerRuntime_MonthlyGemLastDone = ""
+        self.AlchemistTowerRuntime_MonthlyGemLastChecked = ""
         self._store: dict[str, object] = {
             "SanctuaryDaily.Scheduler.ServerUpdate": update,
+            "SanctuaryDaily.AlchemistTower.DemandPlanPath": demand_plan_path,
             "SanctuaryDaily.AlchemistTower.WeeklyCharmEnable": weekly_enable,
             "SanctuaryDaily.AlchemistTower.EquipmentCoreFloor": core_floor,
+            "SanctuaryDaily.AlchemistTower.ProtectedCoreSets": protected_core_sets,
             "SanctuaryDaily.AlchemistTower.MonthlyGemEnable": monthly_enable,
+            "SanctuaryDaily.AlchemistTower.MonthlyGemSelectionMode": monthly_gem_mode,
             "SanctuaryDaily.AlchemistTower.MonthlyGemSet": gem_set,
             "SanctuaryDaily.AlchemistTower.MonthlyGemStat": gem_stat,
             "SanctuaryDaily.AlchemistTower.GemPowderFloor": powder_floor,
@@ -150,6 +172,8 @@ class _FakeConfig:
             self.AlchemistTowerRuntime_WeeklyCharmLastDone = value
         elif path.endswith("MonthlyGemLastDone"):
             self.AlchemistTowerRuntime_MonthlyGemLastDone = value
+        elif path.endswith("MonthlyGemLastChecked"):
+            self.AlchemistTowerRuntime_MonthlyGemLastChecked = value
 
 
 class _FakeDevice:
@@ -1148,8 +1172,11 @@ class AlchemistTowerStateMachineTests(unittest.TestCase):
         fresh = updater.config_update({})
         alch = fresh["SanctuaryDaily"]["AlchemistTower"]
         self.assertIs(alch["WeeklyCharmEnable"], False)
+        self.assertEqual(alch["DemandPlanPath"], "./log/alchemist_demand.json")
         self.assertEqual(alch["EquipmentCoreFloor"], 0)
+        self.assertEqual(alch["ProtectedCoreSets"], "Speed,Penetration,Immunity,Counter")
         self.assertIs(alch["MonthlyGemEnable"], False)
+        self.assertEqual(alch["MonthlyGemSelectionMode"], "fixed")
         self.assertEqual(alch["MonthlyGemSet"], "Speed")
         self.assertEqual(alch["MonthlyGemStat"], "Speed")
         self.assertEqual(alch["GemPowderFloor"], 0)
@@ -1160,6 +1187,7 @@ class AlchemistTowerStateMachineTests(unittest.TestCase):
                 "AlchemistTowerRuntime": {
                     "WeeklyCharmLastDone": "2026-12-29T19:00:00",
                     "MonthlyGemLastDone": "2026-12-29T19:05:00",
+                    "MonthlyGemLastChecked": "2026-12-30T19:10:00",
                 }
             }
         }
@@ -1172,10 +1200,17 @@ class AlchemistTowerStateMachineTests(unittest.TestCase):
             updated["SanctuaryDaily"]["AlchemistTowerRuntime"]["MonthlyGemLastDone"],
             datetime(2026, 12, 29, 19, 5, 0),
         )
+        self.assertEqual(
+            updated["SanctuaryDaily"]["AlchemistTowerRuntime"]["MonthlyGemLastChecked"],
+            datetime(2026, 12, 30, 19, 10, 0),
+        )
 
         # Hidden args hide sub-options when switches are off
         hidden = set(updater.iter_hidden_args(fresh))
+        self.assertIn("SanctuaryDaily.AlchemistTower.DemandPlanPath", hidden)
         self.assertIn("SanctuaryDaily.AlchemistTower.EquipmentCoreFloor", hidden)
+        self.assertIn("SanctuaryDaily.AlchemistTower.ProtectedCoreSets", hidden)
+        self.assertIn("SanctuaryDaily.AlchemistTower.MonthlyGemSelectionMode", hidden)
         self.assertIn("SanctuaryDaily.AlchemistTower.MonthlyGemSet", hidden)
         self.assertIn("SanctuaryDaily.AlchemistTower.MonthlyGemStat", hidden)
         self.assertIn("SanctuaryDaily.AlchemistTower.GemPowderFloor", hidden)
@@ -3130,6 +3165,973 @@ class AlchemistTowerStateMachineTests(unittest.TestCase):
                 ),
                 msg=f"Cross-row poison {poison_item!r} must reject entire safe zone",
             )
+
+
+class AlchemistTowerDynamicDemandTests(unittest.TestCase):
+    """Offline tests for dynamic demand plan, Tab 1 core badge protection, and Tab 2 queue."""
+
+    @staticmethod
+    def _write_plan(tmp_dir: Path, payload: object, name: str = "alchemist_demand.json") -> Path:
+        path = tmp_dir / name
+        if isinstance(payload, str):
+            path.write_text(payload, encoding="utf-8")
+        else:
+            path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    @staticmethod
+    def _valid_plan_payload(
+        *,
+        generated_at: str = "2026-12-30T23:50:00+08:00",
+        max_age_days: int = 14,
+        weekly_charm_order: list[str] | None = None,
+        protected_core_sets: list[str] | None = None,
+        monthly_gem_queue: list[dict[str, object]] | None = None,
+    ) -> dict[str, object]:
+        return {
+            "schema_version": 1,
+            "generated_at": generated_at,
+            "max_age_days": max_age_days,
+            "source_export": "test-export.json",
+            "source_inventory": "daily_snapshot",
+            "gem_inventory_complete": False,
+            "weekly_charm_order": (
+                weekly_charm_order
+                if weekly_charm_order is not None
+                else ["accessory_charm", "equipment_charm"]
+            ),
+            "protected_core_sets": (
+                protected_core_sets
+                if protected_core_sets is not None
+                else ["Speed", "Penetration", "Immunity", "Counter"]
+            ),
+            "monthly_gem_queue": (
+                monthly_gem_queue
+                if monthly_gem_queue is not None
+                else [
+                    {
+                        "set": "Speed",
+                        "stat": "HealthPercent",
+                        "tier": "hard_deficit",
+                        "demand": 4,
+                        "stock": 0,
+                        "deficit": 4,
+                    },
+                    {
+                        "set": "Penetration",
+                        "stat": "CriticalChance",
+                        "tier": "pool_lowest_stock",
+                        "demand": 2,
+                        "stock": 0,
+                        "deficit": 2,
+                    },
+                ]
+            ),
+        }
+
+    @staticmethod
+    def _build_synthetic_06d_image_and_cells() -> tuple[
+        np.ndarray, list[tuple[int, tuple[int, int, int, int]]], dict[tuple[int, int, int, int], str]
+    ]:
+        """Compose a deterministic 1280x720 image with real calibrated 28x28 badges at 06d coords."""
+        img = np.full((720, 1280, 3), 24, dtype=np.uint8)
+        specs = [
+            (3264, (916, 257, 964, 278), "Speed"),
+            (2915, (1009, 257, 1058, 278), "Critical"),
+            (2811, (1104, 257, 1150, 278), "Hit"),
+            (927, (1204, 258, 1236, 277), "Destruction"),
+            (822, (924, 384, 956, 403), "Counter"),
+            (775, (1017, 384, 1050, 403), "Lifesteal"),
+            (773, (1111, 384, 1143, 403), "Penetration"),
+            (721, (1206, 384, 1236, 403), "Injury"),
+            (672, (924, 509, 956, 528), "Resist"),
+            (530, (1016, 507, 1049, 529), "Torrent"),
+            (480, (1110, 510, 1143, 528), "_unmapped_2_4"),
+            (480, (1204, 509, 1237, 528), "Health"),
+        ]
+        cells: list[tuple[int, tuple[int, int, int, int]]] = []
+        expected: dict[tuple[int, int, int, int], str] = {}
+        for stock, box, tpl_name in specs:
+            tpl_path = CORE_BADGE_TEMPLATE_DIR / f"{tpl_name}.png"
+            tpl = np.array(Image.open(tpl_path).convert("RGB"))
+            scx = (box[0] + box[2]) / 2.0
+            scy = (box[1] + box[3]) / 2.0
+            bx = round(scx + CORE_BADGE_OFFSET_XY[0])
+            by = round(scy + CORE_BADGE_OFFSET_XY[1])
+            th, tw = tpl.shape[:2]
+            img[by - th // 2 : by - th // 2 + th, bx - tw // 2 : bx - tw // 2 + tw] = tpl
+            cells.append((stock, box))
+            expected[box] = "UNKNOWN" if tpl_name.startswith("_") else tpl_name
+        return img, cells, expected
+
+    def test_load_alchemist_demand_plan_validation_and_fail_closed(self):
+        now = datetime(2026, 12, 30, 23, 55, 0, tzinfo=timezone(timedelta(hours=8)))
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+
+            # Valid v1 plan with contract stat aliases (Attack/CriticalChance/CriticalDamage)
+            valid_payload = self._valid_plan_payload(
+                weekly_charm_order=["accessory_charm", "equipment_charm", "accessory_charm"],
+                monthly_gem_queue=[
+                    {"set": "Speed", "stat": "HealthPercent", "tier": "hard_deficit"},
+                    {"set": "Penetration", "stat": "CriticalChance", "tier": "pool_lowest_stock"},
+                    {"set": "Counter", "stat": "Attack", "tier": "hard_deficit"},
+                ],
+            )
+            valid_path = self._write_plan(tmp_dir, valid_payload)
+            plan, reason = load_alchemist_demand_plan(valid_path, now=now)
+            self.assertEqual(reason, "ok")
+            assert plan is not None
+            self.assertEqual(plan.weekly_charm_order, ("accessory_charm", "equipment_charm"))
+            self.assertEqual(
+                plan.protected_core_sets, ("Speed", "Penetration", "Immunity", "Counter")
+            )
+            self.assertEqual(
+                [(c.set_key, c.stat_key) for c in plan.monthly_gem_queue],
+                [
+                    ("Speed", "HealthPercent"),
+                    ("Penetration", "CritRate"),
+                    ("Counter", "AttackFlat"),
+                ],
+            )
+
+            # Small future skew (<= 10 min) and upper-bound max_age_days (= 3650) allowed
+            skew_ok_path = self._write_plan(
+                tmp_dir,
+                self._valid_plan_payload(
+                    generated_at="2026-12-31T00:04:00+08:00",
+                    max_age_days=3650,
+                ),
+                name="skew_ok.json",
+            )
+            plan_ok, reason_ok = load_alchemist_demand_plan(skew_ok_path, now=now)
+            self.assertIsNotNone(plan_ok)
+            self.assertEqual(reason_ok, "ok")
+
+            # Fail-closed rejections
+            self.assertEqual(load_alchemist_demand_plan(tmp_dir / "missing.json", now=now)[0], None)
+            bad_json = self._write_plan(tmp_dir, "{bad json", name="bad.json")
+            self.assertEqual(load_alchemist_demand_plan(bad_json, now=now), (None, "invalid_json"))
+
+            cases: list[tuple[str, dict[str, object], str]] = [
+                ("bad_ver", {**self._valid_plan_payload(), "schema_version": 2}, "invalid_schema_version"),
+                ("bool_ver", {**self._valid_plan_payload(), "schema_version": True}, "invalid_schema_version"),
+                (
+                    "expired",
+                    self._valid_plan_payload(generated_at="2026-12-01T00:00:00+08:00", max_age_days=14),
+                    "plan_expired",
+                ),
+                (
+                    "future",
+                    self._valid_plan_payload(generated_at="2026-12-31T00:15:00+08:00"),
+                    "generated_at_in_future",
+                ),
+                (
+                    "bad_charm",
+                    self._valid_plan_payload(weekly_charm_order=["unknown_charm"]),
+                    "invalid_weekly_charm_order",
+                ),
+                (
+                    "bad_protected",
+                    self._valid_plan_payload(protected_core_sets=["Speed", "FakeSet"]),
+                    "invalid_protected_core_sets",
+                ),
+                (
+                    "empty_queue",
+                    self._valid_plan_payload(monthly_gem_queue=[]),
+                    "invalid_monthly_gem_queue",
+                ),
+                (
+                    "random_stat",
+                    self._valid_plan_payload(
+                        monthly_gem_queue=[{"set": "Speed", "stat": "Random"}]
+                    ),
+                    "invalid_monthly_gem_queue",
+                ),
+                (
+                    "bad_set",
+                    self._valid_plan_payload(
+                        monthly_gem_queue=[{"set": "Unity", "stat": "Speed"}]
+                    ),
+                    "invalid_monthly_gem_queue",
+                ),
+                (
+                    "overflow_max_age_days",
+                    {**self._valid_plan_payload(), "max_age_days": 1e12},
+                    "invalid_max_age_days",
+                ),
+                (
+                    "too_large_max_age_days",
+                    {**self._valid_plan_payload(), "max_age_days": 3651},
+                    "invalid_max_age_days",
+                ),
+                (
+                    "bool_demand",
+                    self._valid_plan_payload(
+                        monthly_gem_queue=[
+                            {"set": "Speed", "stat": "HealthPercent", "demand": True}
+                        ]
+                    ),
+                    "invalid_monthly_gem_queue",
+                ),
+                (
+                    "bool_stock",
+                    self._valid_plan_payload(
+                        monthly_gem_queue=[
+                            {"set": "Speed", "stat": "HealthPercent", "stock": False}
+                        ]
+                    ),
+                    "invalid_monthly_gem_queue",
+                ),
+                (
+                    "bool_deficit",
+                    self._valid_plan_payload(
+                        monthly_gem_queue=[
+                            {"set": "Speed", "stat": "HealthPercent", "deficit": True}
+                        ]
+                    ),
+                    "invalid_monthly_gem_queue",
+                ),
+            ]
+            for label, payload, expected_reason in cases:
+                p = self._write_plan(tmp_dir, payload, name=f"{label}.json")
+                loaded, err = load_alchemist_demand_plan(p, now=now)
+                self.assertIsNone(loaded, msg=label)
+                self.assertEqual(err, expected_reason, msg=label)
+
+    def test_06d_core_badges_skip_protected_and_unknown_and_hit_critical_or_hit(self):
+        protected = parse_protected_core_sets("Speed,Penetration,Immunity,Counter")
+        img, cells, expected = self._build_synthetic_06d_image_and_cells()
+
+        badges: dict[tuple[int, int, int, int], str] = {}
+        for _, box in cells:
+            name, score, margin = identify_core_cell_badge(img, box)
+            self.assertEqual(name, expected[box], msg=f"box={box} score={score:.3f} margin={margin:.3f}")
+            badges[box] = name
+
+        # Must skip 3,264 (Speed), 822 (Counter), 773 (Penetration), 480 (UNKNOWN) -> hit 2,915 (Critical)
+        status, sel_box, sel_stock = select_safe_core_cell(
+            cells,
+            needed_max=400,
+            floor=100,
+            register_max_checked=True,
+            protected_sets=protected,
+            cell_badges=badges,
+        )
+        self.assertEqual(status, "ok")
+        self.assertEqual(sel_stock, 2915)
+        assert sel_box is not None
+        self.assertEqual(badges[sel_box], "Critical")
+
+        # If Critical is also protected -> hit 2,811 (Hit)
+        status2, sel_box2, sel_stock2 = select_safe_core_cell(
+            cells,
+            needed_max=400,
+            floor=100,
+            register_max_checked=True,
+            protected_sets=protected | {"Critical"},
+            cell_badges=badges,
+        )
+        self.assertEqual(status2, "ok")
+        self.assertEqual(sel_stock2, 2811)
+        assert sel_box2 is not None
+        self.assertEqual(badges[sel_box2], "Hit")
+
+        # Blank image -> all UNKNOWN -> Fail-Closed refusal
+        blank = np.zeros((720, 1280, 3), dtype=np.uint8)
+        blank_badges = {box: identify_core_cell_badge(blank, box)[0] for _, box in cells}
+        self.assertTrue(all(v == "UNKNOWN" for v in blank_badges.values()))
+        status_blank, box_blank, _ = select_safe_core_cell(
+            cells,
+            needed_max=400,
+            floor=100,
+            register_max_checked=True,
+            protected_sets=protected,
+            cell_badges=blank_badges,
+        )
+        self.assertEqual(status_blank, "all_protected_or_unknown")
+        self.assertIsNone(box_blank)
+
+        # Optional local live-capture regression when E7_LIVE_06D_PNG is explicitly provided
+        live_06d_env = os.environ.get("E7_LIVE_06D_PNG", "").strip()
+        live_06d = Path(live_06d_env) if live_06d_env else None
+        if live_06d is not None and live_06d.is_file():
+            live_img = np.array(Image.open(live_06d).convert("RGB"))
+            live_badges = {box: identify_core_cell_badge(live_img, box)[0] for _, box in cells}
+            for _, box in cells:
+                self.assertEqual(live_badges[box], expected[box])
+            st_live, box_live, stock_live = select_safe_core_cell(
+                cells,
+                needed_max=400,
+                floor=100,
+                register_max_checked=True,
+                protected_sets=protected,
+                cell_badges=live_badges,
+            )
+            self.assertEqual(st_live, "ok")
+            self.assertEqual(stock_live, 2915)
+            assert box_live is not None
+            self.assertEqual(live_badges[box_live], "Critical")
+
+    def test_tab1_dynamic_charm_order_protected_scroll_and_fail_closed_no_lock(self):
+        now = datetime(2026, 12, 30, 23, 55, 0, tzinfo=timezone(timedelta(hours=8)))
+        img_06d, cells_06d, _ = self._build_synthetic_06d_image_and_cells()
+        blank_img = np.zeros((720, 1280, 3), dtype=np.uint8)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            plan_path = self._write_plan(
+                Path(tmp),
+                self._valid_plan_payload(
+                    weekly_charm_order=["accessory_charm", "equipment_charm"],
+                    protected_core_sets=["Speed", "Penetration", "Immunity", "Counter"],
+                ),
+            )
+            cfg = _FakeConfig(
+                weekly_enable=True,
+                core_floor=100,
+                demand_plan_path=str(plan_path),
+                protected_core_sets="Speed",
+            )
+            dev = _FakeDevice()
+            tower = AlchemistTower(cfg, device=dev)
+
+            state: dict[str, Any] = {
+                "page": "tab1_cards",
+                "eq_remain": 4,
+                "acc_remain": 4,
+                "core_scrolls": 0,
+                "selected": False,
+                "active_kind": None,
+                "crafted_order": [],
+            }
+
+            def on_click(name: str, area: tuple[int, int, int, int]):
+                if name.startswith("AlchemistWeeklyCraft_"):
+                    state["active_kind"] = name.replace("AlchemistWeeklyCraft_", "")
+                    state["page"] = "core_select"
+                    state["core_scrolls"] = 0
+                    state["selected"] = False
+                    # Scroll 0 shows blank/unknown image so tower MUST scroll down once to find Critical!
+                    dev.image = blank_img
+                elif name.startswith("AlchemistCoreCell_"):
+                    state["selected"] = True
+                elif name.startswith("AlchemistTab1CoreCraft_"):
+                    kind = state["active_kind"]
+                    state["crafted_order"].append((kind, area))
+                    if kind == "accessory_charm":
+                        state["acc_remain"] = 0
+                    else:
+                        state["eq_remain"] = 0
+                    state["page"] = "tab1_cards"
+
+            dev.on_click = on_click
+            orig_swipe = dev.swipe
+
+            def on_swipe(start, end, duration=(0.3, 0.4)):
+                orig_swipe(start, end, duration=duration)
+                state["core_scrolls"] += 1
+                # Reveal 06d badges on scroll 1
+                dev.image = img_06d
+
+            dev.swipe = on_swipe  # type: ignore[method-assign]
+
+            def fake_ocr(area, name):
+                if state["page"] == "tab1_cards":
+                    return [
+                        ("上级装备强化石", (285, 385, 415, 412)),
+                        (f"{state['eq_remain']}/4", (264, 455, 301, 481)),
+                        ("炼制", (360, 452, 408, 481)),
+                        ("上级饰品强化石", (573, 382, 704, 412)),
+                        (f"{state['acc_remain']}/4", (555, 455, 591, 481)),
+                        ("炼制", (649, 452, 699, 481)),
+                    ]
+                needed = "400/400" if state["selected"] else "0/400"
+                btn = "炼制4次" if state["selected"] else "炼制0次"
+                rows: list[tuple[str, tuple[int, int, int, int]]] = [
+                    ("所需材料", (295, 486, 390, 514)),
+                    (needed, (578, 486, 650, 514)),
+                    ("持有材料", (898, 84, 982, 112)),
+                    (btn, (1080, 656, 1185, 684)),
+                ]
+                for stock_val, box in cells_06d:
+                    rows.append((f"{stock_val:,}", box))
+                return rows
+
+            with (
+                patch("tasks.sanctuary.alchemist_tower.server_time_offset", return_value=timedelta(0)),
+                patch.object(tower, "_ocr_area_items", side_effect=fake_ocr),
+                patch.object(tower, "_appear_button", return_value=False),
+                patch.object(tower, "_is_in_sanctuary", return_value=False),
+                patch.object(tower, "_is_in_main", return_value=False),
+                patch.object(tower, "_is_register_max_checked", return_value=True),
+                patch.object(tower, "_confirm_or_complete_craft", return_value=True),
+            ):
+                ok, done = tower._run_weekly_charms(now=now)
+
+            self.assertTrue(ok)
+            self.assertTrue(done)
+            # Demand plan ordered accessory_charm first, then equipment_charm
+            self.assertEqual([k for k, _ in state["crafted_order"]], ["accessory_charm", "equipment_charm"])
+            # Must have clicked 2,915 (Critical) and NEVER 3,264 (Speed)
+            core_clicks = [name for name, _ in dev.clicks if name.startswith("AlchemistCoreCell_")]
+            self.assertEqual(core_clicks, ["AlchemistCoreCell_2915", "AlchemistCoreCell_2915"])
+            self.assertEqual(len(dev.swipes), 2)
+
+            # All-protected / all-unknown across 2 scrolls -> safe exit without locking week
+            dev2 = _FakeDevice()
+            dev2.image = blank_img
+            tower2 = AlchemistTower(cfg, device=dev2)
+            state2: dict[str, Any] = {"page": "tab1_cards"}
+
+            def on_click2(name: str, _area):
+                if name.startswith("AlchemistWeeklyCraft_"):
+                    state2["page"] = "core_select"
+                elif name in ("AlchemistBackFallback", "BACK"):
+                    state2["page"] = "tab1_cards"
+
+            dev2.on_click = on_click2
+
+            def fake_ocr2(area, name):
+                if state2["page"] == "tab1_cards":
+                    return [
+                        ("上级装备强化石", (285, 385, 415, 412)),
+                        ("4/4", (264, 455, 301, 481)),
+                        ("炼制", (360, 452, 408, 481)),
+                        ("上级饰品强化石", (573, 382, 704, 412)),
+                        ("4/4", (555, 455, 591, 481)),
+                        ("炼制", (649, 452, 699, 481)),
+                    ]
+                return [
+                    ("所需材料", (295, 486, 390, 514)),
+                    ("0/400", (578, 486, 650, 514)),
+                    ("持有材料", (898, 84, 982, 112)),
+                    ("炼制0次", (1080, 656, 1185, 684)),
+                    ("3,264", (916, 257, 964, 278)),
+                ]
+
+            with (
+                patch.object(tower2, "_ocr_area_items", side_effect=fake_ocr2),
+                patch.object(tower2, "_appear_button", return_value=False),
+                patch.object(tower2, "_is_in_sanctuary", return_value=False),
+                patch.object(tower2, "_is_in_main", return_value=False),
+                patch.object(tower2, "_is_register_max_checked", return_value=True),
+            ):
+                ok2, done2 = tower2._run_weekly_charms(now=now)
+
+            self.assertTrue(ok2)
+            self.assertFalse(done2)
+            self.assertEqual(len(dev2.swipes), 2)
+            self.assertFalse(any(n.startswith("AlchemistCoreCell_") for n, _ in dev2.clicks))
+
+    def test_tab2_demand_plan_fail_closed_when_invalid_never_falls_back(self):
+        now = datetime(2026, 12, 30, 23, 55, 0, tzinfo=timezone(timedelta(hours=8)))
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_path = self._write_plan(
+                Path(tmp),
+                self._valid_plan_payload(
+                    monthly_gem_queue=[{"set": "Speed", "stat": "Random"}]
+                ),
+            )
+            cfg = _FakeConfig(
+                monthly_enable=True,
+                monthly_gem_mode="demand_plan",
+                demand_plan_path=str(bad_path),
+                gem_set="Speed",
+                gem_stat="Speed",
+            )
+            dev = _FakeDevice()
+            tower = AlchemistTower(cfg, device=dev)
+            ok, checked = tower._run_monthly_gems(now=now)
+            self.assertFalse(ok)
+            self.assertFalse(checked)
+            self.assertEqual(dev.clicks, [])
+
+    def test_tab2_demand_plan_queue_scroll_reset_settle_wait_and_daily_cooldown(self):
+        now = datetime(2026, 12, 30, 20, 0, 0, tzinfo=timezone(timedelta(hours=8)))
+        with tempfile.TemporaryDirectory() as tmp:
+            # Candidate 1: Penetration (scroll=1) at 0/2 -> skip!
+            # Candidate 2: Speed (scroll=0) + HealthPercent at 2/2 -> must scroll back UP, craft once,
+            # wait 2 stale frames during post-craft settle without double-clicking, then stop on low powder!
+            plan_path = self._write_plan(
+                Path(tmp),
+                self._valid_plan_payload(
+                    generated_at="2026-12-30T19:50:00+08:00",
+                    monthly_gem_queue=[
+                        {"set": "Penetration", "stat": "CriticalChance", "tier": "hard_deficit"},
+                        {"set": "Speed", "stat": "HealthPercent", "tier": "hard_deficit"},
+                    ],
+                ),
+            )
+            cfg = _FakeConfig(
+                update="18:00",
+                monthly_enable=True,
+                monthly_gem_mode="demand_plan",
+                demand_plan_path=str(plan_path),
+                powder_floor=10,
+            )
+            dev = _FakeDevice()
+            tower = AlchemistTower(cfg, device=dev)
+
+            state: dict[str, Any] = {
+                "selected_set": None,
+                "selected_stat": None,
+                "powder": 100,  # 100 >= 84 + 10 -> 1 craft leaves 16 (< 94) -> stop cleanly
+                "quotas": {"Penetration": 0, "Speed": 2},
+                "stale_settle_polls": 0,
+                "craft_clicks": 0,
+            }
+
+            def on_click(name: str, _area):
+                if name.startswith("AlchemistGemSet_"):
+                    state["selected_set"] = name.replace("AlchemistGemSet_", "")
+                    state["selected_stat"] = None
+                elif name.startswith("AlchemistGemStat_"):
+                    state["selected_stat"] = name.replace("AlchemistGemStat_", "")
+                elif name == "AlchemistGemCraftButton":
+                    state["craft_clicks"] += 1
+                    # Simulate animation lag: 2 stale settle polls before quota/powder drop
+                    state["stale_settle_polls"] = 2
+
+            dev.on_click = on_click
+
+            def fake_ocr(area, name):
+                if name == "AlchemistTab2Settle" and state["stale_settle_polls"] > 0:
+                    state["stale_settle_polls"] -= 1
+                    if state["stale_settle_polls"] == 0:
+                        state["powder"] = 16
+                        state["quotas"]["Speed"] = 1
+
+                rows: list[tuple[str, tuple[int, int, int, int]]] = [
+                    ("炼制转换石", (910, 88, 1040, 122)),
+                    ("所需材料", (295, 486, 390, 514)),
+                    (f"{state['powder']}/84", (578, 486, 650, 514)),
+                ] + list(FIXTURE_TAB2_STAT_ROWS)
+
+                s_set = state["selected_set"]
+                s_stat = state["selected_stat"]
+                if s_set == "Penetration":
+                    rows.append((f"{state['quotas']['Penetration']}/2", (955, 654, 1005, 686)))
+                    if s_stat == "CritRate":
+                        rows.append(("上级暴击率转换石【穿透套装】", (350, 415, 610, 445)))
+                elif s_set == "Speed":
+                    rows.append((f"{state['quotas']['Speed']}/2", (955, 654, 1005, 686)))
+                    if s_stat == "HealthPercent":
+                        rows.append(("上级生命值（%）转换石【速度套装】", (350, 415, 630, 445)))
+                return rows
+
+            with (
+                patch("tasks.sanctuary.alchemist_tower.server_time_offset", return_value=timedelta(0)),
+                patch.object(tower, "_enter_alchemist_tower", return_value=True),
+                patch.object(tower, "_return_to_sanctuary", return_value=True),
+                patch.object(tower, "_ocr_area_items", side_effect=fake_ocr),
+                patch.object(tower, "_appear_button", return_value=False),
+                patch.object(tower, "_confirm_or_complete_craft", return_value=True),
+            ):
+                ok = tower.run(already_in_sanctuary=True, now=now)
+
+            self.assertTrue(ok)
+            # Crafted exactly once (settle wait prevented double-click during animation lag)
+            self.assertEqual(state["craft_clicks"], 1)
+            # Swiped down for Penetration (y_start > y_end), then swiped UP for Speed (y_start < y_end)
+            self.assertEqual(len(dev.swipes), 2)
+            self.assertGreater(dev.swipes[0][0][1], dev.swipes[0][1][1])
+            self.assertLess(dev.swipes[1][0][1], dev.swipes[1][1][1])
+
+            # Daily cooldown: MonthlyGemLastChecked persisted (NOT MonthlyGemLastDone)
+            self.assertEqual(cfg.AlchemistTowerRuntime_MonthlyGemLastDone, "")
+            self.assertTrue(is_monthly_gem_checked_today(cfg, now=now))
+            self.assertFalse(should_run_alchemist_tower(cfg, now=now + timedelta(hours=2)))
+            # Next day after 18:00 reset -> due again!
+            next_day = datetime(2026, 12, 31, 18, 5, 0, tzinfo=timezone(timedelta(hours=8)))
+            self.assertFalse(is_monthly_gem_checked_today(cfg, now=next_day))
+            self.assertTrue(should_run_alchemist_tower(cfg, now=next_day))
+            # Direct helper sanity check
+            mark_monthly_gem_checked(cfg, now=next_day)
+            self.assertTrue(is_monthly_gem_checked_today(cfg, now=next_day))
+
+    def test_tab2_post_craft_settle_abort_propagates_in_fixed_and_demand_plan(self):
+        now = datetime(2026, 12, 30, 20, 0, 0, tzinfo=timezone(timedelta(hours=8)))
+
+        # 1) Direct settle helper: unexpected popup -> cancel and return (False, None)
+        dev_popup = _FakeDevice()
+        tower_popup = AlchemistTower(_FakeConfig(monthly_enable=True), device=dev_popup)
+        cancelled: list[str] = []
+        with (
+            patch.object(
+                tower_popup,
+                "_appear_button",
+                side_effect=lambda btn: btn is POPUP_CANCEL,
+            ),
+            patch.object(
+                tower_popup,
+                "_cancel_popup_or_raise",
+                side_effect=lambda *, reason: cancelled.append(reason),
+            ),
+        ):
+            ok_p, ocr_p = tower_popup._wait_monthly_gem_post_craft_settle(
+                prev_quota=2, prev_powder=200
+            )
+        self.assertFalse(ok_p)
+        self.assertIsNone(ocr_p)
+        self.assertEqual(cancelled, ["unexpected_popup_during_tab2_settle"])
+
+        # 2) Direct settle helper: stuck/forbidden TOUCH_TO_CLOSE -> return (False, None)
+        dev_overlay = _FakeDevice()
+        tower_overlay = AlchemistTower(_FakeConfig(monthly_enable=True), device=dev_overlay)
+        with (
+            patch.object(
+                tower_overlay,
+                "_appear_button",
+                side_effect=lambda btn: btn is TOUCH_TO_CLOSE,
+            ),
+            patch.object(tower_overlay, "_dismiss_safe_reward_overlay", return_value=False),
+        ):
+            ok_o, ocr_o = tower_overlay._wait_monthly_gem_post_craft_settle(
+                prev_quota=2, prev_powder=200
+            )
+        self.assertFalse(ok_o)
+        self.assertIsNone(ocr_o)
+
+        # 3) _run_monthly_gems_fixed must immediately abort (False, False) when settle fails
+        cfg_fixed = _FakeConfig(
+            monthly_enable=True,
+            monthly_gem_mode="fixed",
+            gem_set="Speed",
+            gem_stat="HealthPercent",
+            powder_floor=0,
+        )
+        dev_fixed = _FakeDevice()
+        tower_fixed = AlchemistTower(cfg_fixed, device=dev_fixed)
+        fixed_state = {"craft_clicks": 0, "overlay_stuck": False}
+
+        def fixed_on_click(name: str, _area):
+            if name == "AlchemistGemCraftButton":
+                fixed_state["craft_clicks"] += 1
+                fixed_state["overlay_stuck"] = True
+
+        dev_fixed.on_click = fixed_on_click
+
+        def fixed_ocr(area, name):
+            return [
+                ("炼制转换石", (910, 88, 1040, 122)),
+                ("所需材料", (295, 486, 390, 514)),
+                ("200/84", (578, 486, 650, 514)),
+                ("2/2", (955, 654, 1005, 686)),
+                ("上级生命值（%）转换石【速度套装】", (350, 415, 630, 445)),
+            ] + list(FIXTURE_TAB2_STAT_ROWS)
+
+        with (
+            patch.object(tower_fixed, "_ocr_area_items", side_effect=fixed_ocr),
+            patch.object(
+                tower_fixed,
+                "_appear_button",
+                side_effect=lambda btn: fixed_state["overlay_stuck"] and btn is TOUCH_TO_CLOSE,
+            ),
+            patch.object(tower_fixed, "_dismiss_safe_reward_overlay", return_value=False),
+            patch.object(tower_fixed, "_confirm_or_complete_craft", return_value=True),
+        ):
+            ok_fixed, done_fixed = tower_fixed._run_monthly_gems_fixed()
+        self.assertFalse(ok_fixed)
+        self.assertFalse(done_fixed)
+        self.assertEqual(fixed_state["craft_clicks"], 1)
+
+        # 4) _run_monthly_gems_demand_plan must immediately abort (False, False) when settle fails
+        with tempfile.TemporaryDirectory() as tmp:
+            plan_path = self._write_plan(
+                Path(tmp),
+                self._valid_plan_payload(
+                    generated_at="2026-12-30T19:50:00+08:00",
+                    monthly_gem_queue=[
+                        {"set": "Speed", "stat": "HealthPercent", "tier": "hard_deficit"},
+                        {"set": "Hit", "stat": "HealthPercent", "tier": "hard_deficit"},
+                    ],
+                ),
+            )
+            cfg_dyn = _FakeConfig(
+                monthly_enable=True,
+                monthly_gem_mode="demand_plan",
+                demand_plan_path=str(plan_path),
+                powder_floor=0,
+            )
+            dev_dyn = _FakeDevice()
+            tower_dyn = AlchemistTower(cfg_dyn, device=dev_dyn)
+            dyn_state = {"craft_clicks": 0, "popup_after_craft": False}
+            dyn_cancelled: list[str] = []
+
+            def dyn_on_click(name: str, _area):
+                if name == "AlchemistGemCraftButton":
+                    dyn_state["craft_clicks"] += 1
+                    dyn_state["popup_after_craft"] = True
+
+            dev_dyn.on_click = dyn_on_click
+
+            with (
+                patch.object(tower_dyn, "_ocr_area_items", side_effect=fixed_ocr),
+                patch.object(
+                    tower_dyn,
+                    "_appear_button",
+                    side_effect=lambda btn: dyn_state["popup_after_craft"]
+                    and btn is POPUP_CONFIRM,
+                ),
+                patch.object(
+                    tower_dyn,
+                    "_cancel_popup_or_raise",
+                    side_effect=lambda *, reason: dyn_cancelled.append(reason),
+                ),
+                patch.object(tower_dyn, "_confirm_or_complete_craft", return_value=True),
+            ):
+                ok_dyn, checked_dyn = tower_dyn._run_monthly_gems_demand_plan(now=now)
+            self.assertFalse(ok_dyn)
+            self.assertFalse(checked_dyn)
+            self.assertEqual(dyn_state["craft_clicks"], 1)
+            self.assertEqual(dyn_cancelled, ["unexpected_popup_during_tab2_settle"])
+            self.assertFalse(any(n == "AlchemistGemSet_Hit" for n, _ in dev_dyn.clicks))
+
+    def test_tab2_demand_plan_scroll_and_set_click_guard_intercepts_popup_and_overlay(self):
+        now = datetime(2026, 12, 30, 20, 0, 0, tzinfo=timezone(timedelta(hours=8)))
+        tab2_init_ocr: list[tuple[str, tuple[int, int, int, int]]] = [
+            ("炼制转换石", (910, 88, 1040, 122)),
+            ("所需材料", (295, 486, 390, 514)),
+            ("200/84", (578, 486, 650, 514)),
+        ] + list(FIXTURE_TAB2_STAT_ROWS)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # A) Popup appears BEFORE scroll down (Penetration requires scroll=1) -> 0 swipes, 0 set clicks
+            plan_pen = self._write_plan(
+                Path(tmp),
+                self._valid_plan_payload(
+                    generated_at="2026-12-30T19:50:00+08:00",
+                    monthly_gem_queue=[
+                        {"set": "Penetration", "stat": "CriticalChance", "tier": "hard_deficit"},
+                    ],
+                ),
+                name="plan_pen.json",
+            )
+            cfg_a = _FakeConfig(
+                monthly_enable=True,
+                monthly_gem_mode="demand_plan",
+                demand_plan_path=str(plan_pen),
+            )
+            dev_a = _FakeDevice()
+            tower_a = AlchemistTower(cfg_a, device=dev_a)
+            cancelled_a: list[str] = []
+            with (
+                patch.object(tower_a, "_switch_to_tab2", return_value=tab2_init_ocr),
+                patch.object(
+                    tower_a,
+                    "_appear_button",
+                    side_effect=lambda btn: btn is POPUP_CANCEL,
+                ),
+                patch.object(
+                    tower_a,
+                    "_cancel_popup_or_raise",
+                    side_effect=lambda *, reason: cancelled_a.append(reason),
+                ),
+            ):
+                ok_a, checked_a = tower_a._run_monthly_gems_demand_plan(now=now)
+            self.assertFalse(ok_a)
+            self.assertFalse(checked_a)
+            self.assertEqual(dev_a.swipes, [])
+            self.assertEqual(dev_a.clicks, [])
+            self.assertEqual(cancelled_a, ["unexpected_popup_before_tab2_scroll"])
+
+            # B) Popup appears AFTER scroll down -> 1 swipe, 0 set clicks, cancelled immediately
+            dev_b = _FakeDevice()
+            tower_b = AlchemistTower(cfg_a, device=dev_b)
+            cancelled_b: list[str] = []
+            with (
+                patch.object(tower_b, "_switch_to_tab2", return_value=tab2_init_ocr),
+                patch.object(
+                    tower_b,
+                    "_appear_button",
+                    side_effect=lambda btn: len(dev_b.swipes) >= 1 and btn is POPUP_CONFIRM,
+                ),
+                patch.object(
+                    tower_b,
+                    "_cancel_popup_or_raise",
+                    side_effect=lambda *, reason: cancelled_b.append(reason),
+                ),
+            ):
+                ok_b, checked_b = tower_b._run_monthly_gems_demand_plan(now=now)
+            self.assertFalse(ok_b)
+            self.assertFalse(checked_b)
+            self.assertEqual(len(dev_b.swipes), 1)
+            self.assertEqual(dev_b.clicks, [])
+            self.assertEqual(cancelled_b, ["unexpected_popup_after_tab2_scroll"])
+
+            # C) Undismissable TOUCH_TO_CLOSE appears BEFORE set_area click (scroll=0 Speed) -> 0 clicks
+            plan_speed = self._write_plan(
+                Path(tmp),
+                self._valid_plan_payload(
+                    generated_at="2026-12-30T19:50:00+08:00",
+                    monthly_gem_queue=[
+                        {"set": "Speed", "stat": "HealthPercent", "tier": "hard_deficit"},
+                    ],
+                ),
+                name="plan_speed.json",
+            )
+            cfg_c = _FakeConfig(
+                monthly_enable=True,
+                monthly_gem_mode="demand_plan",
+                demand_plan_path=str(plan_speed),
+            )
+            dev_c = _FakeDevice()
+            tower_c = AlchemistTower(cfg_c, device=dev_c)
+            with (
+                patch.object(tower_c, "_switch_to_tab2", return_value=tab2_init_ocr),
+                patch.object(
+                    tower_c,
+                    "_appear_button",
+                    side_effect=lambda btn: btn is TOUCH_TO_CLOSE,
+                ),
+                patch.object(tower_c, "_dismiss_safe_reward_overlay", return_value=False),
+            ):
+                ok_c, checked_c = tower_c._run_monthly_gems_demand_plan(now=now)
+            self.assertFalse(ok_c)
+            self.assertFalse(checked_c)
+            self.assertEqual(dev_c.clicks, [])
+
+            # D) Popup appears AFTER scroll UP (Penetration 0/2 -> scroll back up for Speed) -> never clicks Speed
+            plan_two = self._write_plan(
+                Path(tmp),
+                self._valid_plan_payload(
+                    generated_at="2026-12-30T19:50:00+08:00",
+                    monthly_gem_queue=[
+                        {"set": "Penetration", "stat": "CriticalChance", "tier": "hard_deficit"},
+                        {"set": "Speed", "stat": "HealthPercent", "tier": "hard_deficit"},
+                    ],
+                ),
+                name="plan_two.json",
+            )
+            cfg_d = _FakeConfig(
+                monthly_enable=True,
+                monthly_gem_mode="demand_plan",
+                demand_plan_path=str(plan_two),
+            )
+            dev_d = _FakeDevice()
+            tower_d = AlchemistTower(cfg_d, device=dev_d)
+            cancelled_d: list[str] = []
+
+            def ocr_d(area, name):
+                return tab2_init_ocr + [("0/2", (955, 654, 1005, 686))]
+
+            with (
+                patch.object(tower_d, "_switch_to_tab2", return_value=tab2_init_ocr),
+                patch.object(tower_d, "_ocr_area_items", side_effect=ocr_d),
+                patch.object(
+                    tower_d,
+                    "_appear_button",
+                    side_effect=lambda btn: len(dev_d.swipes) >= 2 and btn is POPUP_CANCEL,
+                ),
+                patch.object(
+                    tower_d,
+                    "_cancel_popup_or_raise",
+                    side_effect=lambda *, reason: cancelled_d.append(reason),
+                ),
+            ):
+                ok_d, checked_d = tower_d._run_monthly_gems_demand_plan(now=now)
+            self.assertFalse(ok_d)
+            self.assertFalse(checked_d)
+            self.assertEqual(len(dev_d.swipes), 2)
+            self.assertEqual(
+                [name for name, _ in dev_d.clicks],
+                ["AlchemistGemSet_Penetration"],
+            )
+            self.assertEqual(cancelled_d, ["unexpected_popup_after_tab2_scroll"])
+
+    def test_tab2_demand_plan_skips_exhausted_set_without_reclick_or_budget_cost(self):
+        now = datetime(2026, 12, 30, 20, 0, 0, tzinfo=timezone(timedelta(hours=8)))
+        # 5 Speed candidates (all 0/2) + 8 other exhausted sets + 10th distinct set Hit (2/2) + 11th Resist
+        # Because the 4 duplicate Speed candidates are skipped via exhausted_sets without consuming
+        # MAX_DEMAND_CANDIDATES (= 10) budget, Hit (queue index #14, distinct #10) MUST be reached and crafted.
+        queue_entries: list[dict[str, object]] = [
+            {"set": "Speed", "stat": "HealthPercent", "tier": "hard_deficit"},
+            {"set": "Speed", "stat": "AttackPercent", "tier": "hard_deficit"},
+            {"set": "Speed", "stat": "CriticalDamage", "tier": "hard_deficit"},
+            {"set": "Speed", "stat": "DefensePercent", "tier": "hard_deficit"},
+            {"set": "Speed", "stat": "CriticalChance", "tier": "hard_deficit"},
+            {"set": "Health", "stat": "HealthPercent", "tier": "hard_deficit"},
+            {"set": "Defense", "stat": "HealthPercent", "tier": "hard_deficit"},
+            {"set": "Attack", "stat": "HealthPercent", "tier": "hard_deficit"},
+            {"set": "Critical", "stat": "HealthPercent", "tier": "hard_deficit"},
+            {"set": "Immunity", "stat": "HealthPercent", "tier": "hard_deficit"},
+            {"set": "Counter", "stat": "HealthPercent", "tier": "hard_deficit"},
+            {"set": "Lifesteal", "stat": "HealthPercent", "tier": "hard_deficit"},
+            {"set": "Destruction", "stat": "HealthPercent", "tier": "hard_deficit"},
+            {"set": "Hit", "stat": "HealthPercent", "tier": "hard_deficit"},
+            {"set": "Resist", "stat": "HealthPercent", "tier": "hard_deficit"},
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            plan_path = self._write_plan(
+                Path(tmp),
+                self._valid_plan_payload(
+                    generated_at="2026-12-30T19:50:00+08:00",
+                    monthly_gem_queue=queue_entries,
+                ),
+            )
+            cfg = _FakeConfig(
+                monthly_enable=True,
+                monthly_gem_mode="demand_plan",
+                demand_plan_path=str(plan_path),
+                powder_floor=0,
+            )
+            dev = _FakeDevice()
+            tower = AlchemistTower(cfg, device=dev)
+
+            state: dict[str, Any] = {
+                "selected_set": None,
+                "selected_stat": None,
+                "powder": 200,
+                "hit_quota": 2,
+                "craft_clicks": 0,
+            }
+
+            def on_click(name: str, _area):
+                if name.startswith("AlchemistGemSet_"):
+                    state["selected_set"] = name.replace("AlchemistGemSet_", "")
+                    state["selected_stat"] = None
+                elif name.startswith("AlchemistGemStat_"):
+                    state["selected_stat"] = name.replace("AlchemistGemStat_", "")
+                elif name == "AlchemistGemCraftButton":
+                    state["craft_clicks"] += 1
+                    state["powder"] -= 84
+                    state["hit_quota"] -= 1
+
+            dev.on_click = on_click
+
+            def fake_ocr(area, name):
+                rows: list[tuple[str, tuple[int, int, int, int]]] = [
+                    ("炼制转换石", (910, 88, 1040, 122)),
+                    ("所需材料", (295, 486, 390, 514)),
+                    (f"{state['powder']}/84", (578, 486, 650, 514)),
+                ] + list(FIXTURE_TAB2_STAT_ROWS)
+                if state["selected_set"] == "Hit":
+                    rows.append((f"{state['hit_quota']}/2", (955, 654, 1005, 686)))
+                    if state["selected_stat"] == "HealthPercent":
+                        rows.append(("上级生命值（%）转换石【命中套装】", (350, 415, 630, 445)))
+                elif state["selected_set"] is not None:
+                    rows.append(("0/2", (955, 654, 1005, 686)))
+                return rows
+
+            with (
+                patch.object(tower, "_ocr_area_items", side_effect=fake_ocr),
+                patch.object(tower, "_appear_button", return_value=False),
+                patch.object(tower, "_confirm_or_complete_craft", return_value=True),
+            ):
+                ok, checked = tower._run_monthly_gems_demand_plan(now=now)
+
+            self.assertTrue(ok)
+            self.assertTrue(checked)
+            set_clicks = [n for n, _ in dev.clicks if n.startswith("AlchemistGemSet_")]
+            # Speed must be clicked ONLY once (4 duplicates skipped without re-click or OCR)
+            self.assertEqual(set_clicks.count("AlchemistGemSet_Speed"), 1)
+            # Hit (10th distinct set, 14th queue entry) MUST be reached and crafted twice
+            self.assertEqual(set_clicks.count("AlchemistGemSet_Hit"), 1)
+            self.assertEqual(state["craft_clicks"], 2)
+            # 11th distinct set (Resist) must NOT be clicked (budget capped at 10 distinct candidates)
+            self.assertNotIn("AlchemistGemSet_Resist", set_clicks)
+            self.assertEqual(len(set_clicks), 10)
 
 
 if __name__ == "__main__":

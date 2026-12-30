@@ -593,9 +593,14 @@ Dashboard:
 # ==================== Sanctuary / AlchemistTower =============
 
 AlchemistTower:
+  DemandPlanPath: "./log/alchemist_demand.json"
   WeeklyCharmEnable: false
   EquipmentCoreFloor: 0
+  ProtectedCoreSets: "Speed,Penetration,Immunity,Counter"
   MonthlyGemEnable: false
+  MonthlyGemSelectionMode:
+    value: fixed
+    option: [ fixed, demand_plan ]
   MonthlyGemSet:
     value: Speed
     option: [ Speed, Counter, Immunity, Penetration, Torrent, Destruction, Lifesteal, Injury, Protection, Revenge, Health, Defense, Attack, Critical, Hit, Resist ]
@@ -610,6 +615,10 @@ AlchemistTowerRuntime:
     display: hide
     value: ""
   MonthlyGemLastDone:
+    keepvalue: true
+    display: hide
+    value: ""
+  MonthlyGemLastChecked:
     keepvalue: true
     display: hide
     value: ""

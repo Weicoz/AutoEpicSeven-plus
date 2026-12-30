@@ -1436,6 +1436,10 @@
       "name": "煉金術師之塔設定",
       "help": "掛載於聖域日常，預設全關。支援每週使用裝備根源煉製上級裝備/飾品強化石，以及每月依白名單套裝與能力值使用現有萃取粉煉製轉換石（永久禁止自動萃取轉換石或消耗裝備/天空石）。"
     },
+    "DemandPlanPath": {
+      "name": "動態需求計畫檔案路徑",
+      "help": "指向 alchemist_demand.json（schema v1），用於每週強化石缺口排序、受保護裝備根源聯集及每月轉換石動態佇列。"
+    },
     "WeeklyCharmEnable": {
       "name": "每週自動煉製強化石",
       "help": "預設關閉。開啟後於每週一伺服器重置後自動使用裝備根源煉滿上級裝備強化石與上級飾品強化石，絕不碰裝備。"
@@ -1444,9 +1448,19 @@
       "name": "裝備根源保留底線",
       "help": "可用裝備根源低於（底線 + 單次需求）或無法讀取時安全停手。"
     },
+    "ProtectedCoreSets": {
+      "name": "受保護裝備根源套裝",
+      "help": "逗號分隔的規範套裝名（預設 Speed,Penetration,Immunity,Counter），與有效需求計畫取聯集；命中受保護套裝或無法高置信辨識的格子嚴禁消耗。"
+    },
     "MonthlyGemEnable": {
       "name": "每月自動煉製轉換石",
       "help": "預設關閉。開啟後於每月 1 日伺服器重置後僅使用現有轉換石萃取粉依白名單煉製轉換石，永久禁止點擊「萃取轉換石」。"
+    },
+    "MonthlyGemSelectionMode": {
+      "name": "每月轉換石選料模式",
+      "help": "fixed 依固定目標套裝+能力值煉製；demand_plan 依 alchemist_demand.json 優先佇列動態煉製，計畫無效時 Fail-Closed 中止。",
+      "fixed": "固定目標（fixed）",
+      "demand_plan": "需求佇列（demand_plan）"
     },
     "MonthlyGemSet": {
       "name": "每月轉換石目標套裝",
@@ -1499,6 +1513,10 @@
     },
     "MonthlyGemLastDone": {
       "name": "每月轉換石完成時間",
+      "help": ""
+    },
+    "MonthlyGemLastChecked": {
+      "name": "每月轉換石動態巡檢時間",
       "help": ""
     }
   },

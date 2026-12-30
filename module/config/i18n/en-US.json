@@ -1436,6 +1436,10 @@
       "name": "Alchemist's Steeple",
       "help": "Mounted under Sanctuary Daily and disabled by default. Supports weekly charm crafting with equipment cores and monthly allowlisted conversion gem crafting using existing powder only (never extracts gems or spends equipment/skystones)."
     },
+    "DemandPlanPath": {
+      "name": "Demand Plan JSON Path",
+      "help": "Path to alchemist_demand.json (schema v1) for weekly charm priority, protected core sets union, and monthly gem queue."
+    },
     "WeeklyCharmEnable": {
       "name": "Weekly Charm Crafting",
       "help": "Disabled by default. After Monday server reset, crafts weekly Greater Equipment and Accessory Charms using equipment cores only."
@@ -1444,9 +1448,19 @@
       "name": "Equipment Core Reserve Floor",
       "help": "Stops safely if available equipment cores fall below floor + single craft cost or cannot be read."
     },
+    "ProtectedCoreSets": {
+      "name": "Protected Equipment Core Sets",
+      "help": "Comma-separated canonical set names (default Speed,Penetration,Immunity,Counter) unioned with valid demand plan; protected or UNKNOWN badges are never clicked."
+    },
     "MonthlyGemEnable": {
       "name": "Monthly Conversion Gem Crafting",
       "help": "Disabled by default. After the 1st-of-month server reset, crafts allowlisted conversion gems using existing powder only; permanently forbids clicking Extract Gem."
+    },
+    "MonthlyGemSelectionMode": {
+      "name": "Monthly Gem Selection Mode",
+      "help": "fixed crafts the configured set+stat; demand_plan follows alchemist_demand.json priority queue and aborts fail-closed if invalid.",
+      "fixed": "Fixed target",
+      "demand_plan": "Demand plan queue"
     },
     "MonthlyGemSet": {
       "name": "Monthly Gem Target Set",
@@ -1499,6 +1513,10 @@
     },
     "MonthlyGemLastDone": {
       "name": "Monthly Gem Last Done",
+      "help": ""
+    },
+    "MonthlyGemLastChecked": {
+      "name": "Monthly Gem Last Checked",
       "help": ""
     }
   },

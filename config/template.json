@@ -117,16 +117,20 @@
       "ServerUpdate": "02:00"
     },
     "AlchemistTower": {
+      "DemandPlanPath": "./log/alchemist_demand.json",
       "WeeklyCharmEnable": false,
       "EquipmentCoreFloor": 0,
+      "ProtectedCoreSets": "Speed,Penetration,Immunity,Counter",
       "MonthlyGemEnable": false,
+      "MonthlyGemSelectionMode": "fixed",
       "MonthlyGemSet": "Speed",
       "MonthlyGemStat": "Speed",
       "GemPowderFloor": 0
     },
     "AlchemistTowerRuntime": {
       "WeeklyCharmLastDone": null,
-      "MonthlyGemLastDone": null
+      "MonthlyGemLastDone": null,
+      "MonthlyGemLastChecked": null
     }
   },
   "Knights": {

@@ -275,9 +275,12 @@ class GeneratedConfig:
     Dashboard_TeamBattle = {}
 
     # Group `AlchemistTower`
+    AlchemistTower_DemandPlanPath = './log/alchemist_demand.json'
     AlchemistTower_WeeklyCharmEnable = False
     AlchemistTower_EquipmentCoreFloor = 0
+    AlchemistTower_ProtectedCoreSets = 'Speed,Penetration,Immunity,Counter'
     AlchemistTower_MonthlyGemEnable = False
+    AlchemistTower_MonthlyGemSelectionMode = 'fixed'  # fixed, demand_plan
     AlchemistTower_MonthlyGemSet = 'Speed'  # Speed, Counter, Immunity, Penetration, Torrent, Destruction, Lifesteal, Injury, Protection, Revenge, Health, Defense, Attack, Critical, Hit, Resist
     AlchemistTower_MonthlyGemStat = 'Speed'  # Speed, AttackPercent, HealthPercent, DefensePercent, CritRate, CritDamage, Effectiveness, EffectResistance, AttackFlat, HealthFlat, DefenseFlat
     AlchemistTower_GemPowderFloor = 0
@@ -285,6 +288,7 @@ class GeneratedConfig:
     # Group `AlchemistTowerRuntime`
     AlchemistTowerRuntime_WeeklyCharmLastDone = None
     AlchemistTowerRuntime_MonthlyGemLastDone = None
+    AlchemistTowerRuntime_MonthlyGemLastChecked = None
 
     # Group `SanctuaryMonthly`
     SanctuaryMonthly_RewardTier = 'A'  # Smart, A, B, S, SS, MaxMinus1, MaxMinus2

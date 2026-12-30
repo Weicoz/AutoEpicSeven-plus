@@ -507,6 +507,10 @@
       }
     },
     "AlchemistTower": {
+      "DemandPlanPath": {
+        "type": "input",
+        "value": "./log/alchemist_demand.json"
+      },
       "WeeklyCharmEnable": {
         "type": "checkbox",
         "value": false
@@ -515,9 +519,21 @@
         "type": "input",
         "value": 0
       },
+      "ProtectedCoreSets": {
+        "type": "input",
+        "value": "Speed,Penetration,Immunity,Counter"
+      },
       "MonthlyGemEnable": {
         "type": "checkbox",
         "value": false
+      },
+      "MonthlyGemSelectionMode": {
+        "type": "select",
+        "value": "fixed",
+        "option": [
+          "fixed",
+          "demand_plan"
+        ]
       },
       "MonthlyGemSet": {
         "type": "select",
@@ -567,14 +583,20 @@
       "WeeklyCharmLastDone": {
         "type": "input",
         "value": "",
-        "display": "hide",
-        "keepvalue": true
+        "keepvalue": true,
+        "display": "hide"
       },
       "MonthlyGemLastDone": {
         "type": "input",
         "value": "",
-        "display": "hide",
-        "keepvalue": true
+        "keepvalue": true,
+        "display": "hide"
+      },
+      "MonthlyGemLastChecked": {
+        "type": "input",
+        "value": "",
+        "keepvalue": true,
+        "display": "hide"
       }
     }
   },
