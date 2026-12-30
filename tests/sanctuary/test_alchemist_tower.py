@@ -27,6 +27,7 @@ from tasks.sanctuary.alchemist_tower import (
     MONTHLY_GEM_SET_KEYWORDS,
     MONTHLY_GEM_SET_OPTIONS,
     MONTHLY_GEM_STAT_OPTIONS,
+    POPUP_CONFIRM_BUTTON_SAFE_AREA,
     POPUP_TEXT_AREA,
     RETURN_SANCTUARY_BACK_INTERVAL_SECONDS,
     TAB1_CARDS_AREA,
@@ -36,6 +37,7 @@ from tasks.sanctuary.alchemist_tower import (
     build_monthly_gem_confirm_rules,
     build_weekly_charm_confirm_rules,
     contains_forbidden_alchemist_spend_text,
+    find_alchemist_popup_confirm_button_in_items,
     find_monthly_gem_stat_button,
     get_gem_set_click_spec,
     has_enough_material,
@@ -2442,6 +2444,163 @@ class AlchemistTowerStateMachineTests(unittest.TestCase):
         self.assertEqual(rst_names.count("AlchemistGemCraftButton"), 2)
         self.assertEqual(st_rst["quota"], 0)
         self.assertTrue(is_monthly_gem_done_this_month(cfg_rst, now=now))
+
+    def test_live_confirm_popup_blue_craft_button_and_concise_prompt_validation(self):
+        """Live calibration: blue '炼制' button OCR fallback + concise prompt two-frame guard."""
+        # 1) Pure confirm-button locator accepts right-side blue '炼制', rejects cancel/spend/forbidden zone.
+        ok_btn = find_alchemist_popup_confirm_button_in_items([
+            ("取消", (510, 446, 557, 476)),
+            ("炼制", (725, 447, 773, 477)),
+        ])
+        self.assertEqual(ok_btn, ("炼制", (725, 447, 773, 477)))
+        self.assertIsNone(
+            find_alchemist_popup_confirm_button_in_items([("取消", (725, 447, 773, 477))])
+        )
+        self.assertIsNone(
+            find_alchemist_popup_confirm_button_in_items([
+                ("炼制", (725, 447, 773, 477)),
+                ("消耗天空石", (700, 480, 790, 498)),
+            ])
+        )
+        self.assertIsNone(
+            find_alchemist_popup_confirm_button_in_items([("炼制", (700, 100, 790, 125))])
+        )
+
+        # 2) Tab 1 concise prompt requires exact craft count and blocks spend/wrong charm.
+        t1_groups, t1_forb = build_weekly_charm_confirm_rules("equipment_charm")
+        live_popup_items = [
+            ("是否进行4次炼制？", (557, 312, 725, 335)),
+            ("取消", (510, 446, 557, 476)),
+            ("炼制", (726, 448, 772, 475)),
+            ("400", (319, 603, 353, 619)),
+        ]
+        self.assertEqual(
+            verify_alchemist_craft_confirm_popup(
+                live_popup_items,
+                required_keyword_groups=t1_groups,
+                forbidden_extra_keywords=t1_forb,
+                allow_concise_craft_prompt=True,
+                expected_craft_times=4,
+                allow_unsized_concise_prompt=False,
+            ),
+            (True, "ok"),
+        )
+        self.assertEqual(
+            verify_alchemist_craft_confirm_popup(
+                live_popup_items,
+                required_keyword_groups=t1_groups,
+                forbidden_extra_keywords=t1_forb,
+                allow_concise_craft_prompt=True,
+                expected_craft_times=3,
+                allow_unsized_concise_prompt=False,
+            ),
+            (False, "craft_times_mismatch"),
+        )
+        self.assertEqual(
+            verify_alchemist_craft_confirm_popup(
+                [("是否进行炼制？", (557, 312, 725, 335))],
+                required_keyword_groups=t1_groups,
+                forbidden_extra_keywords=t1_forb,
+                allow_concise_craft_prompt=True,
+                expected_craft_times=4,
+                allow_unsized_concise_prompt=False,
+            ),
+            (False, "craft_times_mismatch"),
+        )
+        self.assertEqual(
+            verify_alchemist_craft_confirm_popup(
+                [("是否进行4次炼制？消耗100天空石", (500, 312, 780, 335))],
+                required_keyword_groups=t1_groups,
+                forbidden_extra_keywords=t1_forb,
+                allow_concise_craft_prompt=True,
+                expected_craft_times=4,
+                allow_unsized_concise_prompt=False,
+            ),
+            (False, "forbidden_spend_detected"),
+        )
+
+        # 3) Tab 2 concise prompt allows 1次/unsized, rejects count!=1, conflict set, or stat without target set.
+        t2_groups, t2_forb = build_monthly_gem_confirm_rules("Speed")
+        for ok_text in ("是否进行1次炼制？", "是否进行炼制？"):
+            self.assertEqual(
+                verify_alchemist_craft_confirm_popup(
+                    [(ok_text, (557, 312, 725, 335))],
+                    required_keyword_groups=t2_groups,
+                    forbidden_extra_keywords=t2_forb,
+                    allow_concise_craft_prompt=True,
+                    expected_craft_times=1,
+                    allow_unsized_concise_prompt=True,
+                ),
+                (True, "ok"),
+            )
+        self.assertEqual(
+            verify_alchemist_craft_confirm_popup(
+                [("是否进行2次炼制？", (557, 312, 725, 335))],
+                required_keyword_groups=t2_groups,
+                forbidden_extra_keywords=t2_forb,
+                allow_concise_craft_prompt=True,
+                expected_craft_times=1,
+                allow_unsized_concise_prompt=True,
+            ),
+            (False, "craft_times_mismatch"),
+        )
+        self.assertEqual(
+            verify_alchemist_craft_confirm_popup(
+                [("是否进行1次炼制？【暴击套装】", (500, 312, 780, 335))],
+                required_keyword_groups=t2_groups,
+                forbidden_extra_keywords=t2_forb,
+                allow_concise_craft_prompt=True,
+                expected_craft_times=1,
+                allow_unsized_concise_prompt=True,
+            ),
+            (False, "forbidden_popup_keyword"),
+        )
+        self.assertEqual(
+            verify_alchemist_craft_confirm_popup(
+                [("是否进行1次炼制？上级攻击力转换石", (500, 312, 780, 335))],
+                required_keyword_groups=t2_groups,
+                forbidden_extra_keywords=t2_forb,
+                allow_concise_craft_prompt=True,
+                expected_craft_times=1,
+                allow_unsized_concise_prompt=True,
+            ),
+            (False, "product_mismatch"),
+        )
+
+        # 4) Two-frame state machine clicks OCR blue '炼制' button when POPUP_CONFIRM template is absent.
+        worker, _cfg, dev = self._make_worker()
+        st = {"popup_open": True}
+
+        def on_click(name, _area):
+            if name == "AlchemistPopupConfirmButton":
+                st["popup_open"] = False
+
+        dev.on_click = on_click
+
+        def ocr_live(area, name):
+            if area == POPUP_CONFIRM_BUTTON_SAFE_AREA:
+                return [("炼制", (725, 447, 773, 477))] if st["popup_open"] else []
+            if name.startswith("AlchemistConfirmFrame"):
+                return list(live_popup_items)
+            return []
+
+        with (
+            patch.object(POPUP_CANCEL, "match_template_color", side_effect=lambda img: st["popup_open"]),
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+            patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+            patch.object(worker, "_ocr_area_items", side_effect=ocr_live),
+        ):
+            self.assertTrue(
+                worker._confirm_craft_popup_two_frames(
+                    required_keyword_groups=t1_groups,
+                    forbidden_extra_keywords=t1_forb,
+                    allow_concise_craft_prompt=True,
+                    expected_craft_times=4,
+                    allow_unsized_concise_prompt=False,
+                )
+            )
+        click_names = [n for n, _ in dev.clicks]
+        self.assertEqual(click_names, ["AlchemistPopupConfirmButton"])
 
 
 if __name__ == "__main__":

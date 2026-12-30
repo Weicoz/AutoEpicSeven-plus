@@ -59,6 +59,9 @@ FORBIDDEN_EXTRACT_ZONE: tuple[int, int, int, int] = (600, 75, 885, 205)
 GEM_CRAFT_BUTTON_AREA: tuple[int, int, int, int] = (942, 646, 1222, 694)
 TOP_BANNER_MAX_Y = 155
 POPUP_TEXT_AREA: tuple[int, int, int, int] = (220, 160, 1060, 620)
+# Right-side confirmation button safe zone on Alchemist confirmation popups
+# (strictly right of POPUP_CANCEL ~x=433..630 and strictly outside FORBIDDEN_EXTRACT_ZONE y<=205).
+POPUP_CONFIRM_BUTTON_SAFE_AREA: tuple[int, int, int, int] = (645, 420, 855, 505)
 FULL_SCREEN_OCR_AREA: tuple[int, int, int, int] = (0, 0, 1280, 720)
 HEADER_OCR_AREA: tuple[int, int, int, int] = (50, 10, 320, 62)
 TAB1_CARDS_AREA: tuple[int, int, int, int] = (140, 220, 880, 560)
@@ -178,6 +181,26 @@ POPUP_CANCEL_LABELS = frozenset({
     "back",
     "no",
 })
+
+POPUP_CONFIRM_SAFE_LABELS = frozenset({
+    "炼制",
+    "煉製",
+    "确定",
+    "確定",
+    "确认",
+    "確認",
+    "craft",
+    "confirm",
+})
+
+_CONCISE_CRAFT_PROMPT_CN_RE = re.compile(
+    r"是否(?:进行|進行)\s*(?:(\d+)\s*次)?\s*(?:炼制|煉製)"
+)
+_CONCISE_CRAFT_PROMPT_EN_RE = re.compile(
+    r"(?:proceed\s+with|confirm)\s+(?:(\d+)\s*(?:times?|x)\s+)?craft(?:ing)?"
+    r"|craft\s+(\d+)\s*(?:times?|x)",
+    re.IGNORECASE,
+)
 
 WEEKLY_CHARM_KINDS: dict[str, tuple[str, ...]] = {
     "equipment_charm": (
@@ -1281,6 +1304,101 @@ def verify_selected_gem_title(
     return any(_matches_stat_in_gem_title(t, stat_key) for t in center_texts)
 
 
+def find_alchemist_popup_confirm_button_in_items(
+    ocr_results: Sequence[Any],
+) -> tuple[str, tuple[int, int, int, int]] | None:
+    """Locate a safe right-side craft confirmation button (e.g. blue ``炼制``) via OCR.
+
+    Fail-closed guards:
+    - Restricts candidates strictly to ``POPUP_CONFIRM_BUTTON_SAFE_AREA``
+      (right of ``POPUP_CANCEL`` and outside ``FORBIDDEN_EXTRACT_ZONE``).
+    - Rejects immediately if any text in that zone contains forbidden spend/extract
+      keywords or cancel labels.
+    - Accepts only explicit safe confirmation labels in ``POPUP_CONFIRM_SAFE_LABELS``.
+    """
+    parsed_items: list[tuple[str, tuple[int, int, int, int]]] = []
+    for row in ocr_results:
+        item = _extract_ocr_item(row)
+        if item is not None:
+            parsed_items.append(item)
+
+    zone_items = _items_in_area(parsed_items, POPUP_CONFIRM_BUTTON_SAFE_AREA)
+    if not zone_items:
+        return None
+
+    for text, _ in zone_items:
+        if (
+            contains_forbidden_alchemist_spend_text(text)
+            or FORBIDDEN_EQUIPMENT_CONSUME_RE.search(text)
+        ):
+            return None
+        if normalize_alchemist_text(text) in POPUP_CANCEL_LABELS:
+            return None
+
+    for text, box in zone_items:
+        if is_in_forbidden_extract_zone(box):
+            continue
+        if normalize_alchemist_text(text) in POPUP_CONFIRM_SAFE_LABELS:
+            return text, box
+    return None
+
+
+def _popup_mentions_set_stat_or_product(
+    texts: Sequence[str],
+    stripped_texts: Sequence[str],
+    joined_norm: str,
+) -> bool:
+    """Return True if popup text mentions any set, stat, or craft product name."""
+    if any(
+        _matches_set_keyword_in_texts(stripped_texts, kw)
+        for kw in _ALL_SET_KEYWORDS_NORM
+    ):
+        return True
+    if any(_EXPLICIT_STAT_PHRASE_RE.search(t) for t in texts):
+        return True
+    for stat_key in MONTHLY_GEM_STAT_OPTIONS:
+        if any(_matches_stat_in_gem_title(t, stat_key) for t in texts):
+            return True
+    product_hints = (
+        MONTHLY_GEM_PRODUCT_KEYWORDS
+        + WEEKLY_CHARM_CONFIRM_KEYWORDS["equipment_charm"]
+        + WEEKLY_CHARM_CONFIRM_KEYWORDS["accessory_charm"]
+    )
+    return any(normalize_alchemist_text(kw) in joined_norm for kw in product_hints)
+
+
+def _match_concise_craft_prompt(
+    joined_raw: str,
+    *,
+    expected_craft_times: int | None,
+    allow_unsized_concise_prompt: bool,
+) -> tuple[bool, str]:
+    """Validate concise live confirmation prompts such as ``是否进行4次炼制？``."""
+    cn_match = _CONCISE_CRAFT_PROMPT_CN_RE.search(joined_raw)
+    en_match = None if cn_match else _CONCISE_CRAFT_PROMPT_EN_RE.search(joined_raw)
+    match = cn_match or en_match
+    if match is None:
+        return False, "product_mismatch"
+
+    count_token = match.group(1) if cn_match else (match.group(1) or match.group(2))
+    parsed_count = _parse_int_token(count_token) if count_token else None
+
+    if expected_craft_times is not None:
+        if expected_craft_times < 1:
+            return False, "craft_times_mismatch"
+        if parsed_count is None:
+            if allow_unsized_concise_prompt:
+                return True, "ok"
+            return False, "craft_times_mismatch"
+        if parsed_count != expected_craft_times:
+            return False, "craft_times_mismatch"
+        return True, "ok"
+
+    if parsed_count is not None or allow_unsized_concise_prompt:
+        return True, "ok"
+    return False, "craft_times_mismatch"
+
+
 def verify_alchemist_craft_confirm_popup(
     ocr_texts: Sequence[Any],
     expected_product_keywords: Sequence[str] = (),
@@ -1288,6 +1406,9 @@ def verify_alchemist_craft_confirm_popup(
     required_keyword_groups: Sequence[Sequence[str]] | None = None,
     forbidden_extra_keywords: Sequence[str] = (),
     max_gold_cost: int | None = None,
+    allow_concise_craft_prompt: bool = False,
+    expected_craft_times: int | None = None,
+    allow_unsized_concise_prompt: bool = False,
 ) -> tuple[bool, str]:
     """Fail-closed pure validator for the final craft confirmation popup.
 
@@ -1371,16 +1492,31 @@ def verify_alchemist_craft_confirm_popup(
     if not groups:
         return False, "product_mismatch"
 
+    full_matched = True
     for group in groups:
         is_set_group = all(kw in _ALL_SET_KEYWORDS_NORM for kw in group)
         if is_set_group:
             if not any(_matches_set_keyword_in_texts(stripped_texts, kw) for kw in group):
-                return False, "product_mismatch"
+                full_matched = False
+                break
         else:
             if not any(kw in joined_norm for kw in group):
-                return False, "product_mismatch"
+                full_matched = False
+                break
 
-    return True, "ok"
+    if full_matched:
+        return True, "ok"
+
+    if allow_concise_craft_prompt and not _popup_mentions_set_stat_or_product(
+        texts, stripped_texts, joined_norm
+    ):
+        return _match_concise_craft_prompt(
+            joined_raw,
+            expected_craft_times=expected_craft_times,
+            allow_unsized_concise_prompt=allow_unsized_concise_prompt,
+        )
+
+    return False, "product_mismatch"
 
 
 def _parse_iso_datetime(value: Any) -> datetime | None:
@@ -1797,6 +1933,25 @@ class AlchemistTower(UI):
         )
         return False
 
+    def _find_alchemist_popup_confirm_button(
+        self,
+    ) -> tuple[ButtonWrapper | None, tuple[str, tuple[int, int, int, int]] | None]:
+        """Find a safe craft confirmation button without ever calling ``handle_popup_confirm()``.
+
+        Matches ``POPUP_CONFIRM`` first; if absent (live Alchemist popup uses a blue
+        ``炼制`` button instead of generic ``确定``), falls back to strict OCR inside
+        ``POPUP_CONFIRM_BUTTON_SAFE_AREA``.
+        """
+        if self._appear_button(POPUP_CONFIRM):
+            return POPUP_CONFIRM, None
+        items = self._ocr_area_items(
+            POPUP_CONFIRM_BUTTON_SAFE_AREA, "AlchemistPopupConfirmButton"
+        )
+        matched = find_alchemist_popup_confirm_button_in_items(items)
+        if matched is None:
+            return None, None
+        return None, matched
+
     def _confirm_craft_popup_two_frames(
         self,
         expected_product_keywords: Sequence[str] = (),
@@ -1804,12 +1959,15 @@ class AlchemistTower(UI):
         required_keyword_groups: Sequence[Sequence[str]] | None = None,
         forbidden_extra_keywords: Sequence[str] = (),
         max_gold_cost: int | None = None,
+        allow_concise_craft_prompt: bool = False,
+        expected_craft_times: int | None = None,
+        allow_unsized_concise_prompt: bool = False,
     ) -> bool:
         """Require two consecutive fresh frames of the craft confirmation popup to pass validation.
 
         If either frame contains forbidden spend/extract text or mismatches the expected
         product name, cancels via ``POPUP_CANCEL`` (or raises ``RequestHumanTakeover``)
-        and returns ``False`` without ever clicking ``POPUP_CONFIRM``.
+        and returns ``False`` without ever clicking the confirmation button.
         """
         wait_timer = Timer(self.CONFIRM_WAIT_TIMEOUT_SECONDS, count=0).start()
         for poll_idx in range(self.CONFIRM_WAIT_MAX_POLLS):
@@ -1830,11 +1988,14 @@ class AlchemistTower(UI):
             logger.warning("AlchemistTower: craft confirmation popup did not appear")
             return False
 
+        confirm_wrapper: ButtonWrapper | None = None
+        confirm_ocr_btn: tuple[str, tuple[int, int, int, int]] | None = None
         for frame_idx in range(2):
             if frame_idx > 0:
                 self._sleep_if_supported(0.2)
                 self.device.screenshot()
-            if not self._appear_button(POPUP_CONFIRM):
+            confirm_wrapper, confirm_ocr_btn = self._find_alchemist_popup_confirm_button()
+            if confirm_wrapper is None and confirm_ocr_btn is None:
                 if self._appear_button(POPUP_CANCEL):
                     self._cancel_popup_or_raise(reason="confirm_button_missing")
                 return False
@@ -1847,6 +2008,9 @@ class AlchemistTower(UI):
                 required_keyword_groups=required_keyword_groups,
                 forbidden_extra_keywords=forbidden_extra_keywords,
                 max_gold_cost=max_gold_cost,
+                allow_concise_craft_prompt=allow_concise_craft_prompt,
+                expected_craft_times=expected_craft_times,
+                allow_unsized_concise_prompt=allow_unsized_concise_prompt,
             )
             if not ok:
                 logger.warning(
@@ -1856,7 +2020,18 @@ class AlchemistTower(UI):
                 self._cancel_popup_or_raise(reason=f"confirm_rejected_{reason}")
                 return False
 
-        self.device.click(POPUP_CONFIRM)
+        if confirm_wrapper is not None:
+            self.device.click(confirm_wrapper)
+        elif confirm_ocr_btn is not None:
+            label_text, box = confirm_ocr_btn
+            if not self._safe_click(
+                box, "AlchemistPopupConfirmButton", label_text=label_text
+            ):
+                self._cancel_popup_or_raise(reason="confirm_button_unsafe")
+                return False
+        else:
+            self._cancel_popup_or_raise(reason="confirm_button_missing")
+            return False
         self._sleep_if_supported(0.4)
         self.device.screenshot()
         return self._dismiss_safe_reward_overlay()
@@ -1869,6 +2044,9 @@ class AlchemistTower(UI):
         forbidden_extra_keywords: Sequence[str] = (),
         max_gold_cost: int | None = None,
         direct_complete_check: Callable[[], bool] | None = None,
+        allow_concise_craft_prompt: bool = False,
+        expected_craft_times: int | None = None,
+        allow_unsized_concise_prompt: bool = False,
     ) -> bool:
         """Handle both live post-craft outcomes fail-closed without ``handle_popup_confirm()``.
 
@@ -1894,6 +2072,9 @@ class AlchemistTower(UI):
                     required_keyword_groups=required_keyword_groups,
                     forbidden_extra_keywords=forbidden_extra_keywords,
                     max_gold_cost=max_gold_cost,
+                    allow_concise_craft_prompt=allow_concise_craft_prompt,
+                    expected_craft_times=expected_craft_times,
+                    allow_unsized_concise_prompt=allow_unsized_concise_prompt,
                 )
 
             if self._appear_button(TOUCH_TO_CLOSE):
@@ -2376,6 +2557,9 @@ class AlchemistTower(UI):
                 required_keyword_groups=required_groups,
                 forbidden_extra_keywords=forbidden_kws,
                 direct_complete_check=_weekly_direct_complete,
+                allow_concise_craft_prompt=True,
+                expected_craft_times=craft_times,
+                allow_unsized_concise_prompt=False,
             ):
                 self._exit_tab1_core_select_page()
                 return False, False
@@ -2633,6 +2817,9 @@ class AlchemistTower(UI):
                 required_keyword_groups=required_groups,
                 forbidden_extra_keywords=forbidden_kws,
                 direct_complete_check=_monthly_direct_complete,
+                allow_concise_craft_prompt=True,
+                expected_craft_times=1,
+                allow_unsized_concise_prompt=True,
             ):
                 return False, False
 
