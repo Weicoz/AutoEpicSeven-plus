@@ -90,6 +90,7 @@ DEFAULT_DEMAND_PLAN_PATH = "./log/alchemist_demand.json"
 DEFAULT_PROTECTED_CORE_SETS = "Speed,Penetration,Immunity,Counter"
 MONTHLY_GEM_SELECTION_MODES: tuple[str, ...] = ("fixed", "demand_plan")
 DEMAND_PLAN_MAX_FUTURE_SKEW_MINUTES = 10
+DEMAND_PLAN_MAX_AGE_DAYS_LIMIT = 3650
 MAX_DEMAND_CANDIDATES = 10
 TAB1_CORE_GRID_MAX_SCROLLS = 2
 TAB2_POST_CRAFT_SETTLE_TIMEOUT_SECONDS = 2.5
@@ -529,10 +530,11 @@ def load_alchemist_demand_plan(
         isinstance(raw_max_age, bool)
         or not isinstance(raw_max_age, (int, float))
         or not math.isfinite(float(raw_max_age))
-        or float(raw_max_age) <= 0
     ):
         return None, "invalid_max_age_days"
     max_age_days = float(raw_max_age)
+    if max_age_days <= 0 or max_age_days > DEMAND_PLAN_MAX_AGE_DAYS_LIMIT:
+        return None, "invalid_max_age_days"
 
     ref_now = now if now is not None else datetime.now().astimezone()
     gen_cmp = gen_dt
@@ -545,7 +547,11 @@ def load_alchemist_demand_plan(
     age = now_cmp - gen_cmp
     if age < -timedelta(minutes=DEMAND_PLAN_MAX_FUTURE_SKEW_MINUTES):
         return None, "generated_at_in_future"
-    if age > timedelta(days=max_age_days):
+    try:
+        max_age_delta = timedelta(days=max_age_days)
+    except OverflowError:
+        return None, "invalid_max_age_days"
+    if age > max_age_delta:
         return None, "plan_expired"
 
     raw_order = data.get("weekly_charm_order")
@@ -591,24 +597,24 @@ def load_alchemist_demand_plan(
             not isinstance(tier_val, str) or tier_val not in DEMAND_PLAN_VALID_TIERS
         ):
             return None, "invalid_monthly_gem_queue"
+        parsed_counts: dict[str, int] = {}
+        for count_key in ("demand", "stock", "deficit"):
+            raw_count = entry.get(count_key)
+            if raw_count is None:
+                parsed_counts[count_key] = 0
+            elif isinstance(raw_count, bool) or not isinstance(raw_count, int):
+                return None, "invalid_monthly_gem_queue"
+            else:
+                parsed_counts[count_key] = raw_count
         queue.append(
             AlchemistGemCandidate(
                 set_key=set_val,
                 stat_key=internal_stat,
                 raw_stat=stat_val,
                 tier=str(tier_val or ""),
-                demand=int(entry.get("demand", 0) or 0)
-                if isinstance(entry.get("demand", 0), int)
-                and not isinstance(entry.get("demand", 0), bool)
-                else 0,
-                stock=int(entry.get("stock", 0) or 0)
-                if isinstance(entry.get("stock", 0), int)
-                and not isinstance(entry.get("stock", 0), bool)
-                else 0,
-                deficit=int(entry.get("deficit", 0) or 0)
-                if isinstance(entry.get("deficit", 0), int)
-                and not isinstance(entry.get("deficit", 0), bool)
-                else 0,
+                demand=parsed_counts["demand"],
+                stock=parsed_counts["stock"],
+                deficit=parsed_counts["deficit"],
                 reason=str(entry.get("reason", "") or ""),
             )
         )
@@ -3238,16 +3244,40 @@ class AlchemistTower(UI):
         self._sleep_if_supported(0.4)
         self.device.screenshot()
 
+    def _guard_tab2_no_popup_or_overlay(self, *, reason: str) -> bool:
+        """Fail-closed guard before/after Tab 2 grid scrolls or set selection clicks.
+
+        Cancels unexpected ``POPUP_CANCEL``/``POPUP_CONFIRM`` and returns ``False``;
+        dismisses ``TOUCH_TO_CLOSE`` safely or returns ``False`` if it cannot be closed.
+        """
+        if self.device.image is None:
+            self.device.screenshot()
+        if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
+            self._cancel_popup_or_raise(reason=reason)
+            return False
+        if self._appear_button(TOUCH_TO_CLOSE):
+            if not self._dismiss_safe_reward_overlay():
+                return False
+            if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
+                self._cancel_popup_or_raise(reason=reason)
+                return False
+        return True
+
     def _wait_monthly_gem_post_craft_settle(
         self,
         *,
         prev_quota: int,
         prev_powder: int,
-    ) -> list[tuple[str, tuple[int, int, int, int]]] | None:
+    ) -> tuple[bool, list[tuple[str, tuple[int, int, int, int]]] | None]:
         """Wait for Tab 2 post-craft animation to settle so quota/powder reflect the deduction.
 
         Prevents clicking ``AlchemistGemCraftButton`` a second time while the previous
         craft animation is still finishing.
+
+        Returns:
+            ``(True, ocr_items)`` on settled deduction or clean timeout;
+            ``(False, None)`` fail-closed on unexpected popup cancellation or
+            undismissable/forbidden ``TOUCH_TO_CLOSE`` overlay.
         """
         timeout = Timer(self.TAB2_POST_CRAFT_SETTLE_TIMEOUT_SECONDS, count=0).start()
         last_ocr: list[tuple[str, tuple[int, int, int, int]]] | None = None
@@ -3262,10 +3292,10 @@ class AlchemistTower(UI):
 
             if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
                 self._cancel_popup_or_raise(reason="unexpected_popup_during_tab2_settle")
-                return None
+                return False, None
             if self._appear_button(TOUCH_TO_CLOSE):
                 if not self._dismiss_safe_reward_overlay():
-                    return None
+                    return False, None
                 continue
 
             screen_ocr = self._ocr_area_items(FULL_SCREEN_OCR_AREA, "AlchemistTab2Settle")
@@ -3277,8 +3307,8 @@ class AlchemistTower(UI):
             if (quota is not None and quota[0] < prev_quota) or (
                 mat is not None and mat[0] < prev_powder
             ):
-                return screen_ocr
-        return last_ocr
+                return True, screen_ocr
+        return True, last_ocr
 
     def _read_monthly_gem_quota_with_fallback(
         self,
@@ -3585,10 +3615,12 @@ class AlchemistTower(UI):
             ):
                 return False, False
 
-            self._wait_monthly_gem_post_craft_settle(
+            settle_ok, _ = self._wait_monthly_gem_post_craft_settle(
                 prev_quota=remain_quota,
                 prev_powder=cur_powder,
             )
+            if not settle_ok:
+                return False, False
 
         logger.warning("AlchemistTower: monthly gem craft loop reached step limit")
         return False, False
@@ -3650,19 +3682,30 @@ class AlchemistTower(UI):
             return True, True
 
         grid_scroll_level = 0
-        candidates = plan.monthly_gem_queue[: self.MAX_DEMAND_CANDIDATES]
+        exhausted_sets: set[str] = set()
+        checked_candidates = 0
 
-        for cand_idx, cand in enumerate(candidates, start=1):
+        for cand in plan.monthly_gem_queue:
+            target_set = cand.set_key
+            target_stat = cand.stat_key
+            if target_set in exhausted_sets:
+                logger.info(
+                    f"AlchemistTower: skipping demand candidate set={target_set!r} "
+                    f"stat={target_stat!r} (set already observed at 0/2)"
+                )
+                continue
+            if checked_candidates >= self.MAX_DEMAND_CANDIDATES:
+                break
+            checked_candidates += 1
+
             if not has_enough_material(cur_powder, TAB2_GEM_POWDER_REQUIRED, floor):
                 logger.info(
-                    f"AlchemistTower: gem powder below threshold before candidate #{cand_idx} "
+                    f"AlchemistTower: gem powder below threshold before candidate #{checked_candidates} "
                     f"(stock={cur_powder}, required={TAB2_GEM_POWDER_REQUIRED}, floor={floor}); "
                     "stopping cleanly"
                 )
                 return True, True
 
-            target_set = cand.set_key
-            target_stat = cand.stat_key
             set_spec = get_gem_set_click_spec(target_set)
             if set_spec is None:
                 logger.warning(
@@ -3673,14 +3716,35 @@ class AlchemistTower(UI):
 
             target_scroll, set_area = set_spec
             while grid_scroll_level < target_scroll:
+                if not self._guard_tab2_no_popup_or_overlay(
+                    reason="unexpected_popup_before_tab2_scroll"
+                ):
+                    return False, False
                 self._scroll_gem_set_grid_down()
                 grid_scroll_level += 1
+                if not self._guard_tab2_no_popup_or_overlay(
+                    reason="unexpected_popup_after_tab2_scroll"
+                ):
+                    return False, False
             while grid_scroll_level > target_scroll:
+                if not self._guard_tab2_no_popup_or_overlay(
+                    reason="unexpected_popup_before_tab2_scroll"
+                ):
+                    return False, False
                 self._scroll_gem_set_grid_up()
                 grid_scroll_level -= 1
+                if not self._guard_tab2_no_popup_or_overlay(
+                    reason="unexpected_popup_after_tab2_scroll"
+                ):
+                    return False, False
+
+            if not self._guard_tab2_no_popup_or_overlay(
+                reason="unexpected_popup_before_tab2_set_click"
+            ):
+                return False, False
 
             logger.info(
-                f"AlchemistTower: demand candidate #{cand_idx}/{len(candidates)} "
+                f"AlchemistTower: demand candidate #{checked_candidates}/{self.MAX_DEMAND_CANDIDATES} "
                 f"set={target_set} stat={target_stat} (raw={cand.raw_stat}, tier={cand.tier})"
             )
             if not self._safe_click(set_area, f"AlchemistGemSet_{target_set}"):
@@ -3710,6 +3774,7 @@ class AlchemistTower(UI):
                     pre_stat_ocr, "AlchemistTab2PreQuotaCrop"
                 )
                 if pre_quota is not None and pre_quota[0] == 0:
+                    exhausted_sets.add(target_set)
                     logger.info(
                         f"AlchemistTower: demand candidate {target_set!r} at "
                         f"0/{pre_quota[1]}; advancing to next candidate"
@@ -3722,6 +3787,10 @@ class AlchemistTower(UI):
                     screen_ocr = pre_stat_ocr
                 else:
                     if cand_steps > 0:
+                        if not self._guard_tab2_no_popup_or_overlay(
+                            reason="unexpected_popup_before_set_reselect"
+                        ):
+                            return False, False
                         if not self._safe_click(set_area, f"AlchemistGemSet_{target_set}"):
                             return False, False
                         self._sleep_if_supported(0.4)
@@ -3736,6 +3805,7 @@ class AlchemistTower(UI):
                             pre_stat_ocr, "AlchemistTab2PreQuotaCrop"
                         )
                         if re_quota is not None and re_quota[0] == 0:
+                            exhausted_sets.add(target_set)
                             logger.info(
                                 f"AlchemistTower: demand candidate {target_set!r} at "
                                 f"0/{re_quota[1]}; advancing to next candidate"
@@ -3784,6 +3854,7 @@ class AlchemistTower(UI):
                     return False, False
                 remain_quota, total_quota = quota
                 if remain_quota == 0:
+                    exhausted_sets.add(target_set)
                     logger.info(
                         f"AlchemistTower: demand candidate {target_set!r} at "
                         f"0/{total_quota}; advancing to next candidate"
@@ -3850,10 +3921,12 @@ class AlchemistTower(UI):
                 ):
                     return False, False
 
-                settled_ocr = self._wait_monthly_gem_post_craft_settle(
+                settle_ok, settled_ocr = self._wait_monthly_gem_post_craft_settle(
                     prev_quota=remain_quota,
                     prev_powder=cur_powder,
                 )
+                if not settle_ok:
+                    return False, False
                 if settled_ocr is not None:
                     settled_mat = parse_monthly_gem_material_counter(settled_ocr)
                     if settled_mat is not None:
@@ -3873,7 +3946,7 @@ class AlchemistTower(UI):
                 return False, False
 
         logger.info(
-            f"AlchemistTower: demand_plan queue exhausted ({len(candidates)} candidate(s) checked); "
+            f"AlchemistTower: demand_plan queue exhausted ({checked_candidates} candidate(s) checked); "
             "marking daily check"
         )
         return True, True

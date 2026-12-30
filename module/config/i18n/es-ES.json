@@ -1437,8 +1437,8 @@
       "help": "Integrada en Santuario Diario y desactivada por defecto. Permite fabricar amuletos semanales con núcleos de equipo y gemas de conversión mensuales en lista blanca solo con polvo existente (nunca extrae gemas ni gasta equipo o cielopiedras)."
     },
     "DemandPlanPath": {
-      "name": "AlchemistTower.DemandPlanPath.name",
-      "help": "AlchemistTower.DemandPlanPath.help"
+      "name": "Ruta del plan de demanda JSON",
+      "help": "Ruta a alchemist_demand.json (schema v1) para prioridad semanal de amuletos, unión de conjuntos de núcleos protegidos y cola mensual de gemas."
     },
     "WeeklyCharmEnable": {
       "name": "Fabricación semanal de amuletos",
@@ -1449,18 +1449,18 @@
       "help": "Se detiene con seguridad si los núcleos disponibles son inferiores a reserva + coste unitario o no pueden leerse."
     },
     "ProtectedCoreSets": {
-      "name": "AlchemistTower.ProtectedCoreSets.name",
-      "help": "AlchemistTower.ProtectedCoreSets.help"
+      "name": "Conjuntos de núcleos de equipo protegidos",
+      "help": "Nombres canónicos de conjuntos separados por comas (por defecto Speed,Penetration,Immunity,Counter) unidos con el plan válido; nunca consume conjuntos protegidos o no reconocidos."
     },
     "MonthlyGemEnable": {
       "name": "Fabricación mensual de gemas",
       "help": "Desactivada por defecto. Tras el reinicio del día 1 fabrica gemas de la lista blanca usando solo polvo existente; prohíbe permanentemente pulsar Extraer gema."
     },
     "MonthlyGemSelectionMode": {
-      "name": "AlchemistTower.MonthlyGemSelectionMode.name",
-      "help": "AlchemistTower.MonthlyGemSelectionMode.help",
-      "fixed": "fixed",
-      "demand_plan": "demand_plan"
+      "name": "Modo de selección de gemas mensuales",
+      "help": "fixed fabrica el conjunto+estadística configurados; demand_plan sigue la cola de prioridad de alchemist_demand.json y cancela en modo Fail-Closed si el plan no es válido.",
+      "fixed": "Objetivo fijo (fixed)",
+      "demand_plan": "Cola de demanda (demand_plan)"
     },
     "MonthlyGemSet": {
       "name": "Conjunto objetivo mensual",
@@ -1516,8 +1516,8 @@
       "help": ""
     },
     "MonthlyGemLastChecked": {
-      "name": "AlchemistTowerRuntime.MonthlyGemLastChecked.name",
-      "help": "AlchemistTowerRuntime.MonthlyGemLastChecked.help"
+      "name": "Última revisión dinámica de gemas mensuales",
+      "help": ""
     }
   },
   "SanctuaryMonthly": {
