@@ -648,12 +648,28 @@ class ConfigUpdater:
                 yield 'SpecialActivity.SpecialActivity.ArtenaMode'
 
         # Sanctuary / AlchemistTower
-        if deep_get(data, 'SanctuaryDaily.AlchemistTower.WeeklyCharmEnable', default=False) is not True:
+        weekly_charm_enable = (
+            deep_get(data, 'SanctuaryDaily.AlchemistTower.WeeklyCharmEnable', default=False) is True
+        )
+        monthly_gem_enable = (
+            deep_get(data, 'SanctuaryDaily.AlchemistTower.MonthlyGemEnable', default=False) is True
+        )
+        if not weekly_charm_enable and not monthly_gem_enable:
+            yield 'SanctuaryDaily.AlchemistTower.DemandPlanPath'
+        if not weekly_charm_enable:
             yield 'SanctuaryDaily.AlchemistTower.EquipmentCoreFloor'
-        if deep_get(data, 'SanctuaryDaily.AlchemistTower.MonthlyGemEnable', default=False) is not True:
+            yield 'SanctuaryDaily.AlchemistTower.ProtectedCoreSets'
+        if not monthly_gem_enable:
+            yield 'SanctuaryDaily.AlchemistTower.MonthlyGemSelectionMode'
             yield 'SanctuaryDaily.AlchemistTower.MonthlyGemSet'
             yield 'SanctuaryDaily.AlchemistTower.MonthlyGemStat'
             yield 'SanctuaryDaily.AlchemistTower.GemPowderFloor'
+        elif (
+            deep_get(data, 'SanctuaryDaily.AlchemistTower.MonthlyGemSelectionMode', default='fixed')
+            == 'demand_plan'
+        ):
+            yield 'SanctuaryDaily.AlchemistTower.MonthlyGemSet'
+            yield 'SanctuaryDaily.AlchemistTower.MonthlyGemStat'
         # Knights
         if deep_get(data, 'Knights.KnightsTeamBattle.Reminder', default=False) is False:
             yield 'Knights.KnightsTeamBattle.ReminderLeadMinutes'

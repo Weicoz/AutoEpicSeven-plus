@@ -1436,6 +1436,10 @@
       "name": "炼金术师之塔设置",
       "help": "挂载于圣域日常，默认全关。支持每周自动用装备根源炼制上级装备/饰品强化石，以及每月按白名单套装与能力值用现有萃取粉炼制转换石（永久禁止自动萃取转换石或消耗任何装备/天空石）。"
     },
+    "DemandPlanPath": {
+      "name": "动态需求计划文件路径",
+      "help": "指向 alchemist_demand.json（schema v1），用于周强化石缺口排序、受保护装备根源并集及月转换石动态队列。"
+    },
     "WeeklyCharmEnable": {
       "name": "每周自动炼制强化石",
       "help": "默认关闭。开启后在每周一服务器重置后自动使用装备根源炼满上级装备强化石（4/4）与上级饰品强化石（4/4），绝不碰装备。"
@@ -1444,9 +1448,19 @@
       "name": "装备根源保留底线",
       "help": "可用装备根源低于（底线 + 单次需求）或无法读取时安全停手，0 表示不预留额外底线。"
     },
+    "ProtectedCoreSets": {
+      "name": "受保护装备根源套装",
+      "help": "逗号分隔的规范套装名（默认 Speed,Penetration,Immunity,Counter），与有效需求计划取并集；命中受保护套装或无法高置信识别的格子严禁消耗。"
+    },
     "MonthlyGemEnable": {
       "name": "每月自动炼制转换石",
       "help": "默认关闭。开启后在每月 1 日服务器重置后仅使用已有转换石萃取粉按白名单炼制目标套装与能力值转换石，永久禁止点击「萃取转换石」。"
+    },
+    "MonthlyGemSelectionMode": {
+      "name": "每月转换石选料模式",
+      "help": "fixed 按固定目标套装+能力值炼制；demand_plan 按 alchemist_demand.json 优先队列动态炼制，计划无效时 Fail-Closed 中止。",
+      "fixed": "固定目标（fixed）",
+      "demand_plan": "需求队列（demand_plan）"
     },
     "MonthlyGemSet": {
       "name": "每月转换石目标套装",
@@ -1499,6 +1513,10 @@
     },
     "MonthlyGemLastDone": {
       "name": "每月转换石完成时间",
+      "help": ""
+    },
+    "MonthlyGemLastChecked": {
+      "name": "每月转换石动态巡检时间",
       "help": ""
     }
   },

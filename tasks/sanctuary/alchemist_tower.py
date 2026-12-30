@@ -18,14 +18,18 @@ Strictly zero-extract, zero-skystone, zero-equipment-spend, and fail-closed:
 
 from __future__ import annotations
 
+import json
 import math
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from pathlib import Path
+from typing import Any, cast
 
+import cv2
 import numpy as np
+from PIL import Image
 
 from module.base.button import Button, ButtonWrapper, ClickButton
 from module.base.timer import Timer
@@ -80,6 +84,33 @@ TAB2_QUOTA_BUTTON_AREA: tuple[int, int, int, int] = (920, 635, 1065, 705)
 
 WEEKLY_CHARM_LAST_DONE_PATH = "SanctuaryDaily.AlchemistTowerRuntime.WeeklyCharmLastDone"
 MONTHLY_GEM_LAST_DONE_PATH = "SanctuaryDaily.AlchemistTowerRuntime.MonthlyGemLastDone"
+MONTHLY_GEM_LAST_CHECKED_PATH = "SanctuaryDaily.AlchemistTowerRuntime.MonthlyGemLastChecked"
+
+DEFAULT_DEMAND_PLAN_PATH = "./log/alchemist_demand.json"
+DEFAULT_PROTECTED_CORE_SETS = "Speed,Penetration,Immunity,Counter"
+MONTHLY_GEM_SELECTION_MODES: tuple[str, ...] = ("fixed", "demand_plan")
+DEMAND_PLAN_MAX_FUTURE_SKEW_MINUTES = 10
+MAX_DEMAND_CANDIDATES = 10
+TAB1_CORE_GRID_MAX_SCROLLS = 2
+TAB2_POST_CRAFT_SETTLE_TIMEOUT_SECONDS = 2.5
+TAB2_POST_CRAFT_SETTLE_MAX_POLLS = 8
+TAB2_POST_CRAFT_SETTLE_INTERVAL_SECONDS = 0.3
+
+CORE_BADGE_TEMPLATE_DIR = (
+    Path(__file__).resolve().parents[2]
+    / "assets"
+    / "global_cn"
+    / "sanctuary"
+    / "alchemist_core_badges"
+)
+# Pixel-calibrated on live 1280x720 06d_alch_tab1_cores.png + 06c_alchemist_tab2.png:
+# each equipment-core cell's circular set emblem sits at (+29.0, -25.5) px relative to
+# the cell's stock number OCR center; 38x38 ROI vs 28x28 template tolerates +/-5px jitter.
+CORE_BADGE_OFFSET_XY: tuple[float, float] = (29.0, -25.5)
+CORE_BADGE_ROI_HALF_SIZE = 19
+CORE_BADGE_MIN_SCORE = 0.72
+CORE_BADGE_MIN_MARGIN = 0.08
+CORE_BADGE_MIN_ROI_STD = 5.0
 
 MAX_WEEKLY_CRAFT_STEPS = 12
 MAX_MONTHLY_CRAFT_STEPS = 4
@@ -384,6 +415,303 @@ MONTHLY_GEM_STAT_OPTIONS: tuple[str, ...] = (
     "HealthFlat",
     "DefenseFlat",
 )
+
+# Maps alchemist-demand-contract-v1 canonical stat names (and internal keys) -> MONTHLY_GEM_STAT_OPTIONS.
+# Explicitly excludes "Random".
+DEMAND_STAT_TO_INTERNAL: dict[str, str] = {
+    "Speed": "Speed",
+    "Attack": "AttackFlat",
+    "AttackFlat": "AttackFlat",
+    "Defense": "DefenseFlat",
+    "DefenseFlat": "DefenseFlat",
+    "Health": "HealthFlat",
+    "HealthFlat": "HealthFlat",
+    "CriticalChance": "CritRate",
+    "CritRate": "CritRate",
+    "CriticalDamage": "CritDamage",
+    "CritDamage": "CritDamage",
+    "AttackPercent": "AttackPercent",
+    "DefensePercent": "DefensePercent",
+    "HealthPercent": "HealthPercent",
+    "Effectiveness": "Effectiveness",
+    "EffectResistance": "EffectResistance",
+}
+
+DEMAND_PLAN_VALID_TIERS: frozenset[str] = frozenset({"hard_deficit", "pool_lowest_stock"})
+
+_CORE_BADGE_TEMPLATE_CACHE: dict[Path, dict[str, np.ndarray]] = {}
+
+
+@dataclass(frozen=True)
+class AlchemistGemCandidate:
+    """One validated entry from ``alchemist_demand.json`` ``monthly_gem_queue``."""
+
+    set_key: str
+    stat_key: str
+    raw_stat: str
+    tier: str = ""
+    demand: int = 0
+    stock: int = 0
+    deficit: int = 0
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class AlchemistDemandPlan:
+    """Validated ``alchemist_demand.json`` schema v1 plan."""
+
+    schema_version: int
+    generated_at: datetime
+    max_age_days: float
+    weekly_charm_order: tuple[str, ...]
+    protected_core_sets: tuple[str, ...]
+    monthly_gem_queue: tuple[AlchemistGemCandidate, ...]
+
+
+def parse_protected_core_sets(raw: str | Sequence[str] | None) -> frozenset[str]:
+    """Parse comma-separated or sequence canonical set names into a validated frozenset."""
+    if raw is None:
+        return frozenset()
+    if isinstance(raw, str):
+        tokens = [part.strip() for part in raw.split(",") if part.strip()]
+    else:
+        tokens = [str(part).strip() for part in raw if str(part).strip()]
+    valid: set[str] = set()
+    for token in tokens:
+        if token in MONTHLY_GEM_SET_OPTIONS:
+            valid.add(token)
+        else:
+            logger.warning(f"AlchemistTower: ignoring unknown protected core set {token!r}")
+    return frozenset(valid)
+
+
+def load_alchemist_demand_plan(
+    path: str | Path | None,
+    *,
+    now: datetime | None = None,
+) -> tuple[AlchemistDemandPlan | None, str]:
+    """Load and strictly validate ``alchemist_demand.json`` (schema v1) fail-closed.
+
+    Returns ``(plan, "ok")`` on success, or ``(None, reason)`` on any validation failure.
+    """
+    if path is None or not str(path).strip():
+        return None, "empty_path"
+    plan_path = Path(str(path).strip())
+    if not plan_path.is_file():
+        return None, "file_not_found"
+
+    try:
+        raw_text = plan_path.read_text(encoding="utf-8")
+        data = json.loads(raw_text)
+    except (OSError, ValueError, TypeError):
+        return None, "invalid_json"
+
+    if not isinstance(data, dict):
+        return None, "invalid_json_root"
+
+    schema_ver = data.get("schema_version")
+    if isinstance(schema_ver, bool) or not isinstance(schema_ver, int) or schema_ver != 1:
+        return None, "invalid_schema_version"
+
+    raw_gen = data.get("generated_at")
+    if not isinstance(raw_gen, str) or not raw_gen.strip():
+        return None, "invalid_generated_at"
+    iso_str = raw_gen.strip()
+    if iso_str.endswith(("Z", "z")):
+        iso_str = iso_str[:-1] + "+00:00"
+    try:
+        gen_dt = datetime.fromisoformat(iso_str)
+    except ValueError:
+        return None, "invalid_generated_at"
+
+    raw_max_age = data.get("max_age_days")
+    if (
+        isinstance(raw_max_age, bool)
+        or not isinstance(raw_max_age, (int, float))
+        or not math.isfinite(float(raw_max_age))
+        or float(raw_max_age) <= 0
+    ):
+        return None, "invalid_max_age_days"
+    max_age_days = float(raw_max_age)
+
+    ref_now = now if now is not None else datetime.now().astimezone()
+    gen_cmp = gen_dt
+    now_cmp = ref_now
+    if gen_cmp.tzinfo is not None and now_cmp.tzinfo is None:
+        now_cmp = now_cmp.astimezone()
+    elif gen_cmp.tzinfo is None and now_cmp.tzinfo is not None:
+        gen_cmp = gen_cmp.replace(tzinfo=now_cmp.tzinfo)
+
+    age = now_cmp - gen_cmp
+    if age < -timedelta(minutes=DEMAND_PLAN_MAX_FUTURE_SKEW_MINUTES):
+        return None, "generated_at_in_future"
+    if age > timedelta(days=max_age_days):
+        return None, "plan_expired"
+
+    raw_order = data.get("weekly_charm_order")
+    if not isinstance(raw_order, list) or not raw_order:
+        return None, "invalid_weekly_charm_order"
+    charm_order: list[str] = []
+    for item in raw_order:
+        if not isinstance(item, str) or item not in WEEKLY_CHARM_KINDS:
+            return None, "invalid_weekly_charm_order"
+        if item not in charm_order:
+            charm_order.append(item)
+    if not charm_order:
+        return None, "invalid_weekly_charm_order"
+
+    raw_protected = data.get("protected_core_sets")
+    if not isinstance(raw_protected, list):
+        return None, "invalid_protected_core_sets"
+    protected_sets: list[str] = []
+    for item in raw_protected:
+        if not isinstance(item, str) or item not in MONTHLY_GEM_SET_OPTIONS:
+            return None, "invalid_protected_core_sets"
+        if item not in protected_sets:
+            protected_sets.append(item)
+
+    raw_queue = data.get("monthly_gem_queue")
+    if not isinstance(raw_queue, list) or not raw_queue:
+        return None, "invalid_monthly_gem_queue"
+    queue: list[AlchemistGemCandidate] = []
+    for entry in raw_queue:
+        if not isinstance(entry, dict):
+            return None, "invalid_monthly_gem_queue"
+        set_val = entry.get("set")
+        stat_val = entry.get("stat")
+        if not isinstance(set_val, str) or set_val not in MONTHLY_GEM_SET_OPTIONS:
+            return None, "invalid_monthly_gem_queue"
+        if not isinstance(stat_val, str) or stat_val.strip().lower() == "random":
+            return None, "invalid_monthly_gem_queue"
+        internal_stat = DEMAND_STAT_TO_INTERNAL.get(stat_val)
+        if internal_stat is None or internal_stat not in MONTHLY_GEM_STAT_OPTIONS:
+            return None, "invalid_monthly_gem_queue"
+        tier_val = entry.get("tier")
+        if tier_val is not None and (
+            not isinstance(tier_val, str) or tier_val not in DEMAND_PLAN_VALID_TIERS
+        ):
+            return None, "invalid_monthly_gem_queue"
+        queue.append(
+            AlchemistGemCandidate(
+                set_key=set_val,
+                stat_key=internal_stat,
+                raw_stat=stat_val,
+                tier=str(tier_val or ""),
+                demand=int(entry.get("demand", 0) or 0)
+                if isinstance(entry.get("demand", 0), int)
+                and not isinstance(entry.get("demand", 0), bool)
+                else 0,
+                stock=int(entry.get("stock", 0) or 0)
+                if isinstance(entry.get("stock", 0), int)
+                and not isinstance(entry.get("stock", 0), bool)
+                else 0,
+                deficit=int(entry.get("deficit", 0) or 0)
+                if isinstance(entry.get("deficit", 0), int)
+                and not isinstance(entry.get("deficit", 0), bool)
+                else 0,
+                reason=str(entry.get("reason", "") or ""),
+            )
+        )
+
+    return (
+        AlchemistDemandPlan(
+            schema_version=1,
+            generated_at=gen_dt,
+            max_age_days=max_age_days,
+            weekly_charm_order=tuple(charm_order),
+            protected_core_sets=tuple(protected_sets),
+            monthly_gem_queue=tuple(queue),
+        ),
+        "ok",
+    )
+
+
+def _load_core_badge_templates(
+    template_dir: Path | None = None,
+) -> dict[str, np.ndarray]:
+    """Load calibrated 28x28 RGB set badge templates from disk (cached)."""
+    target_dir = template_dir or CORE_BADGE_TEMPLATE_DIR
+    cached = _CORE_BADGE_TEMPLATE_CACHE.get(target_dir)
+    if cached is not None:
+        return cached
+    loaded: dict[str, np.ndarray] = {}
+    if target_dir.is_dir():
+        for png_path in sorted(target_dir.glob("*.png")):
+            try:
+                arr = np.array(Image.open(png_path).convert("RGB"))
+            except OSError:
+                continue
+            if arr.ndim == 3 and arr.shape[2] == 3 and arr.shape[0] >= 16 and arr.shape[1] >= 16:
+                loaded[png_path.stem] = arr
+    _CORE_BADGE_TEMPLATE_CACHE[target_dir] = loaded
+    return loaded
+
+
+def identify_core_cell_badge(
+    image: np.ndarray | None,
+    stock_box: tuple[int, int, int, int],
+    *,
+    templates: Mapping[str, np.ndarray] | None = None,
+    min_score: float = CORE_BADGE_MIN_SCORE,
+    min_margin: float = CORE_BADGE_MIN_MARGIN,
+) -> tuple[str, float, float]:
+    """Identify the set badge on a Tab 1 equipment-core cell fail-closed.
+
+    Returns ``(set_name_or_UNKNOWN, best_score, margin_to_second)``.
+    Any missing image, out-of-bounds/blank ROI, unmapped distractor match, low score,
+    or insufficient separation from runner-up returns ``"UNKNOWN"``.
+    """
+    if not isinstance(image, np.ndarray) or image.ndim != 3 or image.shape[2] < 3:
+        return "UNKNOWN", 0.0, 0.0
+    valid_box = _valid_box4(stock_box)
+    if valid_box is None:
+        return "UNKNOWN", 0.0, 0.0
+
+    tpl_map = templates if templates is not None else _load_core_badge_templates()
+    if not tpl_map:
+        return "UNKNOWN", 0.0, 0.0
+
+    scx = (valid_box[0] + valid_box[2]) / 2.0
+    scy = (valid_box[1] + valid_box[3]) / 2.0
+    bx = round(scx + CORE_BADGE_OFFSET_XY[0])
+    by = round(scy + CORE_BADGE_OFFSET_XY[1])
+    h, w = image.shape[:2]
+    x1 = bx - CORE_BADGE_ROI_HALF_SIZE
+    y1 = by - CORE_BADGE_ROI_HALF_SIZE
+    x2 = bx + CORE_BADGE_ROI_HALF_SIZE
+    y2 = by + CORE_BADGE_ROI_HALF_SIZE
+    if x1 < 0 or y1 < 0 or x2 > w or y2 > h:
+        return "UNKNOWN", 0.0, 0.0
+
+    roi = image[y1:y2, x1:x2, :3]
+    if roi.size == 0 or float(np.std(roi)) < CORE_BADGE_MIN_ROI_STD:
+        return "UNKNOWN", 0.0, 0.0
+
+    cv2_any = cast(Any, cv2)
+    scored: list[tuple[float, str]] = []
+    for name, tpl in tpl_map.items():
+        if roi.shape[0] < tpl.shape[0] or roi.shape[1] < tpl.shape[1]:
+            continue
+        res = cv2_any.matchTemplate(roi, tpl, cv2_any.TM_CCOEFF_NORMED)
+        score = float(res.max())
+        if math.isfinite(score):
+            scored.append((score, name))
+
+    if not scored:
+        return "UNKNOWN", 0.0, 0.0
+    scored.sort(key=lambda entry: entry[0], reverse=True)
+    best_score, best_name = scored[0]
+    second_score = scored[1][0] if len(scored) >= 2 else 0.0
+    margin = best_score - second_score
+
+    if (
+        best_name.startswith("_")
+        or best_name not in MONTHLY_GEM_SET_OPTIONS
+        or best_score < min_score
+        or margin < min_margin
+    ):
+        return "UNKNOWN", best_score, margin
+    return best_name, best_score, margin
 
 _OCR_AREA_BUTTONS: dict[tuple[tuple[int, int, int, int], str], ButtonWrapper] = {}
 
@@ -810,15 +1138,24 @@ def select_safe_core_cell(
     floor: int,
     register_max_checked: bool,
     unit_cost: int = TAB1_CORE_COST_PER_CHARM,
+    protected_sets: Collection[str] = (),
+    cell_badges: Mapping[tuple[int, int, int, int], str] | None = None,
 ) -> tuple[str, tuple[int, int, int, int] | None, int]:
     """Select the highest-stock core cell that cannot breach ``EquipmentCoreFloor``.
 
+    When ``protected_sets`` is non-empty, enforces Fail-Closed badge protection:
+    - Any cell matching ``protected_sets`` is skipped.
+    - Any cell with missing/``UNKNOWN`` badge is skipped.
+    - Only high-confidence non-protected canonical set cells are eligible.
+
     Returns ``(status, click_box, stock)`` where ``status`` is one of:
     - ``"ok"``: safe to click ``click_box``
+    - ``"all_protected_or_unknown"``: safe cells exist, but every cell is either
+      protected or ``UNKNOWN`` (Fail-Closed skip)
     - ``"floor_protected_register_max"``: stock satisfies single-craft floor, but
       clicking while ``登记最大数量`` is checked could deduct up to ``needed_max``
       and breach ``floor`` (Fail-Closed skip)
-    - ``"insufficient_stock"``: no cell satisfies ``unit_cost + floor``
+    - ``"insufficient_stock"``: no eligible cell satisfies ``unit_cost + floor``
     - ``"no_cells"``: no valid safe cells outside ``FORBIDDEN_EXTRACT_ZONE``
     """
     if unit_cost <= 0 or needed_max < unit_cost or floor < 0:
@@ -835,6 +1172,20 @@ def select_safe_core_cell(
     )
     if not safe_cells:
         return "no_cells", None, 0
+
+    protected_set_norm = frozenset(s for s in protected_sets if s in MONTHLY_GEM_SET_OPTIONS)
+    if protected_set_norm:
+        raw_max_stock = safe_cells[0][0]
+        if cell_badges is None:
+            return "all_protected_or_unknown", None, raw_max_stock
+        eligible_cells: list[tuple[int, tuple[int, int, int, int]]] = []
+        for stock, box in safe_cells:
+            badge = cell_badges.get(box, "UNKNOWN")
+            if badge in MONTHLY_GEM_SET_OPTIONS and badge not in protected_set_norm:
+                eligible_cells.append((stock, box))
+        if not eligible_cells:
+            return "all_protected_or_unknown", None, raw_max_stock
+        safe_cells = eligible_cells
 
     max_stock = safe_cells[0][0]
     batch_need = max(unit_cost, needed_max)
@@ -1660,6 +2011,19 @@ def _last_monday_reset_time(config, *, now: datetime | None = None) -> datetime:
     return monday_server + diff
 
 
+def _last_daily_reset_time(config, *, now: datetime | None = None) -> datetime:
+    """Compute the latest server daily reset timestamp aligned with ``server_time_offset()``."""
+    hour, minute = _resolve_server_update_hm(config)
+    local_now = now if now is not None else datetime.now()
+    diff = server_time_offset()
+    server_now = local_now - diff
+    server_day = server_now - timedelta(hours=hour, minutes=minute)
+    day_start_server = server_day.replace(
+        hour=hour, minute=minute, second=0, microsecond=0
+    )
+    return day_start_server + diff
+
+
 def _last_month_reset_time(config, *, now: datetime | None = None) -> datetime:
     """Compute the latest server 1st-of-month reset timestamp aligned with ``server_time_offset()``."""
     hour, minute = _resolve_server_update_hm(config)
@@ -1787,14 +2151,57 @@ def mark_monthly_gem_done(config, *, now: datetime | None = None) -> None:
     logger.info("AlchemistTower: persisted MonthlyGemLastDone stamp")
 
 
+def get_monthly_gem_selection_mode(config) -> str:
+    """Return configured Tab 2 selection mode (``"fixed"`` or ``"demand_plan"``)."""
+    mode = _config_str(
+        config,
+        "AlchemistTower_MonthlyGemSelectionMode",
+        "SanctuaryDaily.AlchemistTower.MonthlyGemSelectionMode",
+        default="fixed",
+    )
+    return mode or "fixed"
+
+
+def is_monthly_gem_checked_today(config, *, now: datetime | None = None) -> bool:
+    """Return True if ``demand_plan`` mode already checked Tab 2 since the latest daily reset."""
+    last_checked = _read_runtime_stamp(
+        config,
+        "AlchemistTowerRuntime_MonthlyGemLastChecked",
+        MONTHLY_GEM_LAST_CHECKED_PATH,
+    )
+    if last_checked is None:
+        return False
+    reset = _last_daily_reset_time(config, now=now)
+    if last_checked.tzinfo is None and reset.tzinfo is not None:
+        last_checked = last_checked.replace(tzinfo=reset.tzinfo)
+    elif last_checked.tzinfo is not None and reset.tzinfo is None:
+        reset = reset.replace(tzinfo=last_checked.tzinfo)
+    return last_checked >= reset
+
+
+def mark_monthly_gem_checked(config, *, now: datetime | None = None) -> None:
+    _write_runtime_stamp(
+        config,
+        "AlchemistTowerRuntime_MonthlyGemLastChecked",
+        MONTHLY_GEM_LAST_CHECKED_PATH,
+        now,
+    )
+    logger.info("AlchemistTower: persisted MonthlyGemLastChecked stamp")
+
+
 def should_run_alchemist_tower(config, *, now: datetime | None = None) -> bool:
     """Return True only when at least one Alchemist Tower feature is enabled and due."""
     need_weekly = is_weekly_charm_enabled(config) and not is_weekly_charm_done_this_week(
         config, now=now
     )
-    need_monthly = is_monthly_gem_enabled(config) and not is_monthly_gem_done_this_month(
-        config, now=now
-    )
+    if get_monthly_gem_selection_mode(config) == "demand_plan":
+        need_monthly = is_monthly_gem_enabled(config) and not is_monthly_gem_checked_today(
+            config, now=now
+        )
+    else:
+        need_monthly = is_monthly_gem_enabled(config) and not is_monthly_gem_done_this_month(
+            config, now=now
+        )
     return need_weekly or need_monthly
 
 
@@ -1817,6 +2224,11 @@ class AlchemistTower(UI):
 
     MAX_WEEKLY_CRAFT_STEPS = MAX_WEEKLY_CRAFT_STEPS
     MAX_MONTHLY_CRAFT_STEPS = MAX_MONTHLY_CRAFT_STEPS
+    MAX_DEMAND_CANDIDATES = MAX_DEMAND_CANDIDATES
+    TAB1_CORE_GRID_MAX_SCROLLS = TAB1_CORE_GRID_MAX_SCROLLS
+    TAB2_POST_CRAFT_SETTLE_TIMEOUT_SECONDS = TAB2_POST_CRAFT_SETTLE_TIMEOUT_SECONDS
+    TAB2_POST_CRAFT_SETTLE_MAX_POLLS = TAB2_POST_CRAFT_SETTLE_MAX_POLLS
+    TAB2_POST_CRAFT_SETTLE_INTERVAL_SECONDS = TAB2_POST_CRAFT_SETTLE_INTERVAL_SECONDS
     TAB2_SWITCH_MAX_ATTEMPTS = TAB2_SWITCH_MAX_ATTEMPTS
     TAB2_SWITCH_WAIT_SECONDS = TAB2_SWITCH_WAIT_SECONDS
     POPUP_CANCEL_MAX_CLICKS = POPUP_CANCEL_MAX_CLICKS
@@ -2472,8 +2884,22 @@ class AlchemistTower(UI):
                     return None
         return None
 
-    def _run_weekly_charms(self) -> tuple[bool, bool]:
+    def _scroll_tab1_core_grid_down(self) -> None:
+        x1, y1, x2, y2 = TAB1_CORE_GRID_AREA
+        mid_x = (x1 + x2) // 2
+        self.device.swipe((mid_x, y2 - 40), (mid_x, y1 + 40), duration=(0.3, 0.4))
+        self._sleep_if_supported(0.4)
+        self.device.screenshot()
+
+    def _run_weekly_charms(self, *, now: datetime | None = None) -> tuple[bool, bool]:
         """Run Tab 1 weekly charm crafting via the multi-set equipment-core selection page.
+
+        Supports:
+        - Dynamic ``weekly_charm_order`` from valid ``alchemist_demand.json`` (both cards
+          still craft to ``0/4``).
+        - Fail-Closed protected equipment-core badge filtering (union of config
+          ``ProtectedCoreSets`` and valid demand plan ``protected_core_sets``), with
+          bounded downward scrolling up to ``TAB1_CORE_GRID_MAX_SCROLLS`` (2).
 
         Returns:
             ``(ok, completed_week)`` where ``completed_week=True`` strictly when both
@@ -2485,6 +2911,47 @@ class AlchemistTower(UI):
             "SanctuaryDaily.AlchemistTower.EquipmentCoreFloor",
             default=0,
         )
+        demand_plan_path = _config_str(
+            self.config,
+            "AlchemistTower_DemandPlanPath",
+            "SanctuaryDaily.AlchemistTower.DemandPlanPath",
+            default="",
+        )
+        cfg_protected_raw = _config_str(
+            self.config,
+            "AlchemistTower_ProtectedCoreSets",
+            "SanctuaryDaily.AlchemistTower.ProtectedCoreSets",
+            default="",
+        )
+
+        demand_plan: AlchemistDemandPlan | None = None
+        if demand_plan_path:
+            demand_plan, plan_reason = load_alchemist_demand_plan(demand_plan_path, now=now)
+            if demand_plan is None:
+                logger.info(
+                    f"AlchemistTower: Tab 1 demand plan unavailable "
+                    f"(path={demand_plan_path!r}, reason={plan_reason}); "
+                    "using default weekly charm order and config ProtectedCoreSets"
+                )
+
+        default_order: tuple[str, ...] = ("equipment_charm", "accessory_charm")
+        if demand_plan is not None:
+            ordered = list(demand_plan.weekly_charm_order)
+            for fallback_kind in default_order:
+                if fallback_kind not in ordered:
+                    ordered.append(fallback_kind)
+            charm_order = tuple(ordered)
+        else:
+            charm_order = default_order
+
+        effective_protected_sets: frozenset[str] = parse_protected_core_sets(
+            cfg_protected_raw
+        ) | (
+            frozenset(demand_plan.protected_core_sets)
+            if demand_plan is not None
+            else frozenset()
+        )
+
         # Ensure Tab 1 (强化石) is active.
         if not self._safe_click(TAB_CHARM_BUTTON.area, TAB_CHARM_BUTTON.name):
             return False, False
@@ -2513,8 +2980,17 @@ class AlchemistTower(UI):
                 logger.info("AlchemistTower: both weekly charm cards verified at 0/4")
                 return True, True
 
-            target_card = eq_card if eq_card.status == "craftable" else acc_card
-            if target_card.craft_button_area is None or target_card.remain is None:
+            target_card: WeeklyCharmCard | None = None
+            for kind in charm_order:
+                candidate_card = cards[kind]
+                if candidate_card.status == "craftable":
+                    target_card = candidate_card
+                    break
+            if (
+                target_card is None
+                or target_card.craft_button_area is None
+                or target_card.remain is None
+            ):
                 return False, False
             prev_remain = target_card.remain
 
@@ -2550,24 +3026,93 @@ class AlchemistTower(UI):
                 return False, False
             _, needed_max = needed_counter
 
-            cells = parse_tab1_core_stock_cells(core_page_ocr)
+            sel_status = "no_cells"
+            sel_box: tuple[int, int, int, int] | None = None
+            sel_stock = 0
+            sel_badge = "UNCHECKED"
             register_max_checked = self._is_register_max_checked()
-            sel_status, sel_box, sel_stock = select_safe_core_cell(
-                cells,
-                needed_max=needed_max,
-                floor=floor,
-                register_max_checked=register_max_checked,
-                unit_cost=TAB1_CORE_COST_PER_CHARM,
-            )
+
+            for scroll_idx in range(self.TAB1_CORE_GRID_MAX_SCROLLS + 1):
+                cells = parse_tab1_core_stock_cells(core_page_ocr)
+                cell_badges: dict[tuple[int, int, int, int], str] | None = None
+                if effective_protected_sets:
+                    cell_badges = {}
+                    for stock_val, box in cells:
+                        badge_name, badge_score, badge_margin = identify_core_cell_badge(
+                            self.device.image, box
+                        )
+                        cell_badges[box] = badge_name
+                        if badge_name in effective_protected_sets or badge_name == "UNKNOWN":
+                            logger.info(
+                                f"AlchemistTower: skipping core cell stock={stock_val} "
+                                f"badge={badge_name} (score={badge_score:.3f}, margin={badge_margin:.3f})"
+                            )
+
+                register_max_checked = self._is_register_max_checked()
+                sel_status, sel_box, sel_stock = select_safe_core_cell(
+                    cells,
+                    needed_max=needed_max,
+                    floor=floor,
+                    register_max_checked=register_max_checked,
+                    unit_cost=TAB1_CORE_COST_PER_CHARM,
+                    protected_sets=effective_protected_sets,
+                    cell_badges=cell_badges,
+                )
+                if sel_status == "ok" and sel_box is not None:
+                    if cell_badges is not None:
+                        sel_badge = cell_badges.get(sel_box, "UNKNOWN")
+                    break
+
+                if (
+                    effective_protected_sets
+                    and scroll_idx < self.TAB1_CORE_GRID_MAX_SCROLLS
+                    and sel_status
+                    in (
+                        "all_protected_or_unknown",
+                        "insufficient_stock",
+                        "floor_protected_register_max",
+                    )
+                ):
+                    logger.info(
+                        f"AlchemistTower: no safe unprotected core cell on scroll {scroll_idx} "
+                        f"(reason={sel_status}); scrolling core grid down "
+                        f"({scroll_idx + 1}/{self.TAB1_CORE_GRID_MAX_SCROLLS})"
+                    )
+                    self._scroll_tab1_core_grid_down()
+                    if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
+                        self._cancel_popup_or_raise(
+                            reason="unexpected_popup_scrolling_tab1_core_grid"
+                        )
+                        return False, False
+                    core_page_ocr = self._ocr_area_items(
+                        FULL_SCREEN_OCR_AREA, "AlchemistTab1CorePageScroll"
+                    )
+                    if not is_tab1_core_select_page(core_page_ocr):
+                        logger.warning(
+                            "AlchemistTower: left Tab 1 core selection page after scroll; "
+                            "aborting fail-closed"
+                        )
+                        self._exit_tab1_core_select_page()
+                        return False, False
+                    continue
+                break
+
             if sel_status != "ok" or sel_box is None:
                 logger.info(
                     f"AlchemistTower: equipment core selection stopped safely "
                     f"(reason={sel_status}, max_stock={sel_stock}, needed_max={needed_max}, "
-                    f"floor={floor}, register_max_checked={register_max_checked}); "
+                    f"floor={floor}, register_max_checked={register_max_checked}, "
+                    f"protected_sets={sorted(effective_protected_sets)}); "
                     "returning to Tab 1 without locking week"
                 )
                 self._exit_tab1_core_select_page()
                 return True, False
+
+            if effective_protected_sets:
+                logger.info(
+                    f"AlchemistTower: selected unprotected core cell badge={sel_badge} "
+                    f"stock={sel_stock} box={sel_box}"
+                )
 
             if not self._safe_click(sel_box, f"AlchemistCoreCell_{sel_stock}"):
                 self._exit_tab1_core_select_page()
@@ -2686,6 +3231,55 @@ class AlchemistTower(UI):
         self._sleep_if_supported(0.4)
         self.device.screenshot()
 
+    def _scroll_gem_set_grid_up(self) -> None:
+        x1, y1, x2, y2 = TAB2_SET_GRID_AREA
+        mid_x = (x1 + x2) // 2
+        self.device.swipe((mid_x, y1 + 20), (mid_x, y2 - 20), duration=(0.3, 0.4))
+        self._sleep_if_supported(0.4)
+        self.device.screenshot()
+
+    def _wait_monthly_gem_post_craft_settle(
+        self,
+        *,
+        prev_quota: int,
+        prev_powder: int,
+    ) -> list[tuple[str, tuple[int, int, int, int]]] | None:
+        """Wait for Tab 2 post-craft animation to settle so quota/powder reflect the deduction.
+
+        Prevents clicking ``AlchemistGemCraftButton`` a second time while the previous
+        craft animation is still finishing.
+        """
+        timeout = Timer(self.TAB2_POST_CRAFT_SETTLE_TIMEOUT_SECONDS, count=0).start()
+        last_ocr: list[tuple[str, tuple[int, int, int, int]]] | None = None
+        for poll_idx in range(self.TAB2_POST_CRAFT_SETTLE_MAX_POLLS):
+            if poll_idx > 0:
+                if timeout.reached():
+                    break
+                self._sleep_if_supported(self.TAB2_POST_CRAFT_SETTLE_INTERVAL_SECONDS)
+                self.device.screenshot()
+            elif self.device.image is None:
+                self.device.screenshot()
+
+            if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
+                self._cancel_popup_or_raise(reason="unexpected_popup_during_tab2_settle")
+                return None
+            if self._appear_button(TOUCH_TO_CLOSE):
+                if not self._dismiss_safe_reward_overlay():
+                    return None
+                continue
+
+            screen_ocr = self._ocr_area_items(FULL_SCREEN_OCR_AREA, "AlchemistTab2Settle")
+            last_ocr = screen_ocr
+            quota = self._read_monthly_gem_quota_with_fallback(
+                screen_ocr, "AlchemistTab2SettleQuotaCrop"
+            )
+            mat = parse_monthly_gem_material_counter(screen_ocr)
+            if (quota is not None and quota[0] < prev_quota) or (
+                mat is not None and mat[0] < prev_powder
+            ):
+                return screen_ocr
+        return last_ocr
+
     def _read_monthly_gem_quota_with_fallback(
         self,
         full_ocr: Sequence[tuple[str, tuple[int, int, int, int]]],
@@ -2750,8 +3344,24 @@ class AlchemistTower(UI):
         )
         return None
 
-    def _run_monthly_gems(self) -> tuple[bool, bool]:
+    def _run_monthly_gems(self, *, now: datetime | None = None) -> tuple[bool, bool]:
         """Run Tab 2 monthly conversion gem crafting with strict whitelist & zero extraction.
+
+        Dispatches to ``demand_plan`` queue mode when ``MonthlyGemSelectionMode == "demand_plan"``,
+        or preserves the original ``fixed`` mode behavior.
+        """
+        mode = get_monthly_gem_selection_mode(self.config)
+        if mode == "demand_plan":
+            return self._run_monthly_gems_demand_plan(now=now)
+        if mode != "fixed":
+            logger.warning(
+                f"AlchemistTower: unsupported MonthlyGemSelectionMode={mode!r}; abort fail-closed"
+            )
+            return False, False
+        return self._run_monthly_gems_fixed()
+
+    def _run_monthly_gems_fixed(self) -> tuple[bool, bool]:
+        """Run Tab 2 monthly conversion gem crafting in fixed set+stat mode.
 
         Live flow (06c -> 06e -> 06f):
         1. Click target set icon -> verify no popup/extract entered.
@@ -2975,8 +3585,298 @@ class AlchemistTower(UI):
             ):
                 return False, False
 
+            self._wait_monthly_gem_post_craft_settle(
+                prev_quota=remain_quota,
+                prev_powder=cur_powder,
+            )
+
         logger.warning("AlchemistTower: monthly gem craft loop reached step limit")
         return False, False
+
+    def _run_monthly_gems_demand_plan(
+        self, *, now: datetime | None = None
+    ) -> tuple[bool, bool]:
+        """Run Tab 2 monthly conversion gem crafting driven by ``alchemist_demand.json``.
+
+        Fail-Closed rules:
+        - Missing, corrupted, expired, future-dated, or invalid plan aborts immediately
+          and NEVER falls back to hardcoded ``Speed+Speed``.
+        - Iterates at most ``MAX_DEMAND_CANDIDATES`` (10) queue entries, resetting the
+          Tab 2 set-grid scroll state cleanly whenever switching between top/bottom rows.
+        - Skips candidates at ``0/2`` monthly quota and stops safely whenever powder drops
+          below ``84 + floor``.
+
+        Returns:
+            ``(ok, checked_today)`` where ``checked_today=True`` persists
+            ``MonthlyGemLastChecked`` AFTER verified safe return to ``page_sanctuary``.
+        """
+        demand_plan_path = _config_str(
+            self.config,
+            "AlchemistTower_DemandPlanPath",
+            "SanctuaryDaily.AlchemistTower.DemandPlanPath",
+            default=DEFAULT_DEMAND_PLAN_PATH,
+        )
+        floor = _config_int_nonneg(
+            self.config,
+            "AlchemistTower_GemPowderFloor",
+            "SanctuaryDaily.AlchemistTower.GemPowderFloor",
+            default=0,
+        )
+
+        plan, plan_reason = load_alchemist_demand_plan(demand_plan_path, now=now)
+        if plan is None:
+            logger.warning(
+                f"AlchemistTower: demand_plan mode aborted fail-closed "
+                f"(path={demand_plan_path!r}, reason={plan_reason}); "
+                "refusing fallback to fixed Speed+Speed"
+            )
+            return False, False
+
+        initial_ocr = self._switch_to_tab2()
+        if initial_ocr is None:
+            return False, False
+
+        mat_counter = parse_monthly_gem_material_counter(initial_ocr)
+        if mat_counter is None:
+            logger.warning("AlchemistTower: unable to read gem powder counter; abort fail-closed")
+            return False, False
+        cur_powder, req_powder = mat_counter
+        if not has_enough_material(cur_powder, req_powder, floor):
+            logger.info(
+                f"AlchemistTower: gem powder insufficient in demand_plan mode "
+                f"(stock={cur_powder}, required={req_powder}, floor={floor}); "
+                "stopping cleanly and marking daily check"
+            )
+            return True, True
+
+        grid_scroll_level = 0
+        candidates = plan.monthly_gem_queue[: self.MAX_DEMAND_CANDIDATES]
+
+        for cand_idx, cand in enumerate(candidates, start=1):
+            if not has_enough_material(cur_powder, TAB2_GEM_POWDER_REQUIRED, floor):
+                logger.info(
+                    f"AlchemistTower: gem powder below threshold before candidate #{cand_idx} "
+                    f"(stock={cur_powder}, required={TAB2_GEM_POWDER_REQUIRED}, floor={floor}); "
+                    "stopping cleanly"
+                )
+                return True, True
+
+            target_set = cand.set_key
+            target_stat = cand.stat_key
+            set_spec = get_gem_set_click_spec(target_set)
+            if set_spec is None:
+                logger.warning(
+                    f"AlchemistTower: missing safe set grid spec for demand candidate "
+                    f"{target_set!r}; abort fail-closed"
+                )
+                return False, False
+
+            target_scroll, set_area = set_spec
+            while grid_scroll_level < target_scroll:
+                self._scroll_gem_set_grid_down()
+                grid_scroll_level += 1
+            while grid_scroll_level > target_scroll:
+                self._scroll_gem_set_grid_up()
+                grid_scroll_level -= 1
+
+            logger.info(
+                f"AlchemistTower: demand candidate #{cand_idx}/{len(candidates)} "
+                f"set={target_set} stat={target_stat} (raw={cand.raw_stat}, tier={cand.tier})"
+            )
+            if not self._safe_click(set_area, f"AlchemistGemSet_{target_set}"):
+                return False, False
+            self._sleep_if_supported(0.4)
+            self.device.screenshot()
+
+            cand_steps = 0
+            while cand_steps < self.MAX_MONTHLY_CRAFT_STEPS:
+                if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
+                    self._cancel_popup_or_raise(reason="unexpected_popup_on_monthly_tab")
+                    return False, False
+
+                pre_stat_ocr = self._ocr_area_items(FULL_SCREEN_OCR_AREA, "AlchemistTab2State")
+                pre_mat = parse_monthly_gem_material_counter(pre_stat_ocr)
+                if pre_mat is not None:
+                    cur_powder, req_powder = pre_mat
+                    if not has_enough_material(cur_powder, req_powder, floor):
+                        logger.info(
+                            f"AlchemistTower: gem powder insufficient in demand_plan mode "
+                            f"(stock={cur_powder}, required={req_powder}, floor={floor}); "
+                            "stopping cleanly"
+                        )
+                        return True, True
+
+                pre_quota = self._read_monthly_gem_quota_with_fallback(
+                    pre_stat_ocr, "AlchemistTab2PreQuotaCrop"
+                )
+                if pre_quota is not None and pre_quota[0] == 0:
+                    logger.info(
+                        f"AlchemistTower: demand candidate {target_set!r} at "
+                        f"0/{pre_quota[1]}; advancing to next candidate"
+                    )
+                    break
+
+                if cand_steps > 0 and verify_selected_gem_title(
+                    pre_stat_ocr, target_set, target_stat
+                ):
+                    screen_ocr = pre_stat_ocr
+                else:
+                    if cand_steps > 0:
+                        if not self._safe_click(set_area, f"AlchemistGemSet_{target_set}"):
+                            return False, False
+                        self._sleep_if_supported(0.4)
+                        self.device.screenshot()
+                        if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
+                            self._cancel_popup_or_raise(reason="unexpected_popup_after_set_reselect")
+                            return False, False
+                        pre_stat_ocr = self._ocr_area_items(
+                            FULL_SCREEN_OCR_AREA, "AlchemistTab2State"
+                        )
+                        re_quota = self._read_monthly_gem_quota_with_fallback(
+                            pre_stat_ocr, "AlchemistTab2PreQuotaCrop"
+                        )
+                        if re_quota is not None and re_quota[0] == 0:
+                            logger.info(
+                                f"AlchemistTower: demand candidate {target_set!r} at "
+                                f"0/{re_quota[1]}; advancing to next candidate"
+                            )
+                            break
+
+                    stat_hit = find_monthly_gem_stat_button(pre_stat_ocr, target_stat)
+                    if stat_hit is None:
+                        logger.warning(
+                            f"AlchemistTower: unable to locate stat button {target_stat!r} "
+                            f"for demand candidate {target_set!r}; abort fail-closed"
+                        )
+                        return False, False
+
+                    stat_label, stat_area = stat_hit
+                    if not self._safe_click(
+                        stat_area, f"AlchemistGemStat_{target_stat}", label_text=stat_label
+                    ):
+                        return False, False
+                    self._sleep_if_supported(0.4)
+                    self.device.screenshot()
+
+                    if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
+                        self._cancel_popup_or_raise(reason="unexpected_popup_after_stat_click")
+                        return False, False
+
+                    screen_ocr = self._ocr_area_items(
+                        FULL_SCREEN_OCR_AREA, "AlchemistTab2Selected"
+                    )
+                    if not verify_selected_gem_title(screen_ocr, target_set, target_stat):
+                        logger.warning(
+                            f"AlchemistTower: center title OCR failed dual verification for "
+                            f"demand candidate set={target_set!r}, stat={target_stat!r}; "
+                            "aborting fail-closed without clicking craft"
+                        )
+                        return False, False
+
+                quota = self._read_monthly_gem_quota_with_fallback(
+                    screen_ocr, "AlchemistTab2QuotaCrop"
+                )
+                if quota is None:
+                    logger.warning(
+                        f"AlchemistTower: unable to read monthly quota for set={target_set!r}; "
+                        "abort fail-closed"
+                    )
+                    return False, False
+                remain_quota, total_quota = quota
+                if remain_quota == 0:
+                    logger.info(
+                        f"AlchemistTower: demand candidate {target_set!r} at "
+                        f"0/{total_quota}; advancing to next candidate"
+                    )
+                    break
+
+                mat_counter = parse_monthly_gem_material_counter(screen_ocr)
+                if mat_counter is None:
+                    logger.warning("AlchemistTower: lost gem powder counter; abort fail-closed")
+                    return False, False
+                cur_powder, req_powder = mat_counter
+                if not has_enough_material(cur_powder, req_powder, floor):
+                    logger.info(
+                        f"AlchemistTower: gem powder insufficient for next craft "
+                        f"(stock={cur_powder}, required={req_powder}, floor={floor}); "
+                        "stopping cleanly"
+                    )
+                    return True, True
+
+                logger.info(
+                    f"AlchemistTower: crafting demand gem set={target_set}, stat={target_stat} "
+                    f"(quota={remain_quota}/{total_quota}, powder={cur_powder}/{req_powder})"
+                )
+                if not self._safe_click(
+                    GEM_CRAFT_BUTTON_AREA, "AlchemistGemCraftButton", label_text="炼制"
+                ):
+                    return False, False
+                cand_steps += 1
+                self._sleep_if_supported(0.4)
+                self.device.screenshot()
+
+                required_groups, forbidden_kws = build_monthly_gem_confirm_rules(target_set)
+
+                def _monthly_direct_complete(_prev_quota: int = remain_quota) -> bool:
+                    popup_items = _filter_popup_overlay_items(
+                        _items_in_area(
+                            self._ocr_area_items(POPUP_TEXT_AREA, "AlchemistTab2PostCraftPopup"),
+                            POPUP_TEXT_AREA,
+                        )
+                    )
+                    popup_joined = " ".join(t for t, _ in popup_items)
+                    if (
+                        contains_forbidden_alchemist_spend_text(popup_joined)
+                        or FORBIDDEN_EQUIPMENT_CONSUME_RE.search(popup_joined)
+                    ):
+                        return False
+                    popup_norm = normalize_alchemist_text(popup_joined)
+                    if any(kw in popup_norm for kw in _REWARD_RESULT_KEYWORDS):
+                        return True
+                    quota_items = _items_in_area(
+                        self._ocr_area_items(TAB2_QUOTA_BUTTON_AREA, "AlchemistTab2PostCraftQuota"),
+                        TAB2_QUOTA_BUTTON_AREA,
+                    )
+                    updated_quota = parse_monthly_gem_set_quota(quota_items)
+                    return updated_quota is not None and updated_quota[0] < _prev_quota
+
+                if not self._confirm_or_complete_craft(
+                    required_keyword_groups=required_groups,
+                    forbidden_extra_keywords=forbidden_kws,
+                    direct_complete_check=_monthly_direct_complete,
+                    allow_concise_craft_prompt=True,
+                    expected_craft_times=1,
+                    allow_unsized_concise_prompt=True,
+                ):
+                    return False, False
+
+                settled_ocr = self._wait_monthly_gem_post_craft_settle(
+                    prev_quota=remain_quota,
+                    prev_powder=cur_powder,
+                )
+                if settled_ocr is not None:
+                    settled_mat = parse_monthly_gem_material_counter(settled_ocr)
+                    if settled_mat is not None:
+                        cur_powder, req_powder = settled_mat
+                        if not has_enough_material(cur_powder, req_powder, floor):
+                            logger.info(
+                                f"AlchemistTower: gem powder insufficient after craft "
+                                f"(stock={cur_powder}, required={req_powder}, floor={floor}); "
+                                "stopping cleanly"
+                            )
+                            return True, True
+            else:
+                logger.warning(
+                    f"AlchemistTower: demand candidate {target_set!r} reached step limit; "
+                    "abort fail-closed"
+                )
+                return False, False
+
+        logger.info(
+            f"AlchemistTower: demand_plan queue exhausted ({len(candidates)} candidate(s) checked); "
+            "marking daily check"
+        )
+        return True, True
 
     def run(
         self,
@@ -2994,12 +3894,18 @@ class AlchemistTower(UI):
             RequestHumanTakeover: if an undismissable popup occurs or returning to
             ``page_sanctuary`` fails.
         """
+        monthly_mode = get_monthly_gem_selection_mode(self.config)
         need_weekly = is_weekly_charm_enabled(self.config) and not is_weekly_charm_done_this_week(
             self.config, now=now
         )
-        need_monthly = is_monthly_gem_enabled(self.config) and not is_monthly_gem_done_this_month(
-            self.config, now=now
-        )
+        if monthly_mode == "demand_plan":
+            need_monthly = is_monthly_gem_enabled(self.config) and not is_monthly_gem_checked_today(
+                self.config, now=now
+            )
+        else:
+            need_monthly = is_monthly_gem_enabled(self.config) and not is_monthly_gem_done_this_month(
+                self.config, now=now
+            )
         if not need_weekly and not need_monthly:
             logger.info("AlchemistTower: disabled or already completed for current period, skip")
             return True
@@ -3019,7 +3925,7 @@ class AlchemistTower(UI):
             self._may_have_entered_tower = True
 
             if need_weekly:
-                w_ok, w_done = self._run_weekly_charms()
+                w_ok, w_done = self._run_weekly_charms(now=now)
                 overall_ok = overall_ok and w_ok
                 weekly_completed = w_done
                 if not w_ok:
@@ -3045,7 +3951,7 @@ class AlchemistTower(UI):
                     need_monthly = False
 
             if need_monthly:
-                m_ok, m_done = self._run_monthly_gems()
+                m_ok, m_done = self._run_monthly_gems(now=now)
                 overall_ok = overall_ok and m_ok
                 monthly_completed = m_done
 
@@ -3062,7 +3968,10 @@ class AlchemistTower(UI):
             if weekly_completed:
                 mark_weekly_charm_done(self.config, now=now)
             if monthly_completed:
-                mark_monthly_gem_done(self.config, now=now)
+                if monthly_mode == "demand_plan":
+                    mark_monthly_gem_checked(self.config, now=now)
+                else:
+                    mark_monthly_gem_done(self.config, now=now)
 
             return overall_ok
         except RequestHumanTakeover:
