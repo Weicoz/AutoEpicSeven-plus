@@ -2867,6 +2867,116 @@ class AlchemistTowerStateMachineTests(unittest.TestCase):
                         self.assertEqual(dev.swipes, [])
                         self.assertFalse(is_monthly_gem_done_this_month(cfg))
 
+    def test_tab2_live_06h_confirm_popup_coords_and_same_row_guard(self):
+        """Live 06h calibration: Tab 2 blue '炼制' button hit + cancel_box same-row anti-spoof guard."""
+        # Safe area covers Tab 1 (y~450..490) and Tab 2 (y=524..550, x=803..849) while staying
+        # strictly right of POPUP_CANCEL, below FORBIDDEN_EXTRACT_ZONE, and above GEM_CRAFT_BUTTON_AREA.
+        self.assertEqual(POPUP_CONFIRM_BUTTON_SAFE_AREA, (645, 420, 885, 575))
+        self.assertFalse(is_in_forbidden_extract_zone(POPUP_CONFIRM_BUTTON_SAFE_AREA))
+
+        # 1) Live 06h Tab 2 confirm popup OCR items.
+        cancel_box = (464, 526, 504, 546)
+        tab2_live_items = [
+            ("炼制转换石", (560, 160, 721, 199)),
+            ("要炼制下列转换石吗？", (543, 251, 740, 274)),
+            ("上级速度转换石【速度套装】", (518, 431, 764, 454)),
+            ("取消", (462, 524, 506, 551)),
+            ("120,000", (667, 527, 740, 548)),
+            ("炼制", (803, 524, 849, 550)),
+        ]
+        self.assertEqual(
+            find_alchemist_popup_confirm_button_in_items(
+                tab2_live_items, cancel_box=cancel_box
+            ),
+            ("炼制", (803, 524, 849, 550)),
+        )
+        t2_groups, t2_forb = build_monthly_gem_confirm_rules("Speed")
+        self.assertEqual(
+            verify_alchemist_craft_confirm_popup(
+                tab2_live_items,
+                required_keyword_groups=t2_groups,
+                forbidden_extra_keywords=t2_forb,
+                allow_concise_craft_prompt=True,
+                expected_craft_times=1,
+                allow_unsized_concise_prompt=True,
+            ),
+            (True, "ok"),
+        )
+
+        # 2) Same-row anti-spoof guard rejects body-line '炼制' whose cy differs > 45px from cancel_box.
+        self.assertIsNone(
+            find_alchemist_popup_confirm_button_in_items(
+                [
+                    ("上级速度转换石【速度套装】", (518, 431, 764, 454)),
+                    ("炼制", (700, 435, 745, 458)),
+                ],
+                cancel_box=cancel_box,
+            )
+        )
+
+        # 3) Backward compatibility: Tab 1 coords (y~455..485) still pass with cancel_box=None and Tab 1 cancel_box.
+        tab1_btn = ("炼制", (725, 455, 773, 485))
+        self.assertEqual(
+            find_alchemist_popup_confirm_button_in_items([tab1_btn]),
+            tab1_btn,
+        )
+        self.assertEqual(
+            find_alchemist_popup_confirm_button_in_items(
+                [tab1_btn], cancel_box=(510, 446, 557, 476)
+            ),
+            tab1_btn,
+        )
+
+        # 4) _find_alchemist_popup_confirm_button forwards POPUP_CANCEL.button and tolerates invalid stub .button.
+        worker, _cfg, _dev = self._make_worker()
+
+        class _CancelStub:
+            def __init__(self, button=None, has_button=True):
+                if has_button:
+                    self.button = button
+
+            def match_template_color(self, _img):
+                return True
+
+        with (
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+            patch(
+                "tasks.sanctuary.alchemist_tower.POPUP_CANCEL",
+                _CancelStub(button=cancel_box),
+            ),
+            patch.object(worker, "_ocr_area_items", return_value=tab2_live_items),
+        ):
+            wrapper, ocr_btn = worker._find_alchemist_popup_confirm_button()
+            self.assertIsNone(wrapper)
+            self.assertEqual(ocr_btn, ("炼制", (803, 524, 849, 550)))
+
+        with (
+            patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+            patch(
+                "tasks.sanctuary.alchemist_tower.POPUP_CANCEL",
+                _CancelStub(button=cancel_box),
+            ),
+            patch.object(
+                worker,
+                "_ocr_area_items",
+                return_value=[("炼制", (700, 435, 745, 458))],
+            ),
+        ):
+            wrapper, ocr_btn = worker._find_alchemist_popup_confirm_button()
+            self.assertIsNone(wrapper)
+            self.assertIsNone(ocr_btn)
+
+        # Stub POPUP_CANCEL without .button or with invalid .button falls back to cancel_box=None safely.
+        for bad_stub in (_CancelStub(has_button=False), _CancelStub(button="invalid")):
+            with (
+                patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+                patch("tasks.sanctuary.alchemist_tower.POPUP_CANCEL", bad_stub),
+                patch.object(worker, "_ocr_area_items", return_value=[tab1_btn]),
+            ):
+                wrapper, ocr_btn = worker._find_alchemist_popup_confirm_button()
+                self.assertIsNone(wrapper)
+                self.assertEqual(ocr_btn, tab1_btn)
+
 
 if __name__ == "__main__":
     unittest.main()

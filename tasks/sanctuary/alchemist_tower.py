@@ -59,9 +59,11 @@ FORBIDDEN_EXTRACT_ZONE: tuple[int, int, int, int] = (600, 75, 885, 205)
 GEM_CRAFT_BUTTON_AREA: tuple[int, int, int, int] = (942, 646, 1222, 694)
 TOP_BANNER_MAX_Y = 155
 POPUP_TEXT_AREA: tuple[int, int, int, int] = (220, 160, 1060, 620)
-# Right-side confirmation button safe zone on Alchemist confirmation popups
-# (strictly right of POPUP_CANCEL ~x=433..630 and strictly outside FORBIDDEN_EXTRACT_ZONE y<=205).
-POPUP_CONFIRM_BUTTON_SAFE_AREA: tuple[int, int, int, int] = (645, 420, 855, 505)
+# Right-side confirmation button safe zone on Alchemist confirmation popups:
+# covers both Tab 1 (y~450..490) and Tab 2 (06h live '炼制' at (803, 524, 849, 550)),
+# strictly right of POPUP_CANCEL (x2<=506/557), below FORBIDDEN_EXTRACT_ZONE (y2=205),
+# and above GEM_CRAFT_BUTTON_AREA (y1=646).
+POPUP_CONFIRM_BUTTON_SAFE_AREA: tuple[int, int, int, int] = (645, 420, 885, 575)
 FULL_SCREEN_OCR_AREA: tuple[int, int, int, int] = (0, 0, 1280, 720)
 HEADER_OCR_AREA: tuple[int, int, int, int] = (50, 10, 320, 62)
 TAB1_CARDS_AREA: tuple[int, int, int, int] = (140, 220, 880, 560)
@@ -1352,8 +1354,21 @@ def verify_selected_gem_title(
     return any(_matches_stat_in_gem_title(t, stat_key) for t in center_texts)
 
 
+def _valid_box4(box: Any) -> tuple[int, int, int, int] | None:
+    """Return a normalized 4-int bounding box tuple, or ``None`` if invalid."""
+    if (
+        isinstance(box, tuple)
+        and len(box) == 4
+        and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in box)
+    ):
+        return (int(box[0]), int(box[1]), int(box[2]), int(box[3]))
+    return None
+
+
 def find_alchemist_popup_confirm_button_in_items(
     ocr_results: Sequence[Any],
+    *,
+    cancel_box: tuple[int, int, int, int] | None = None,
 ) -> tuple[str, tuple[int, int, int, int]] | None:
     """Locate a safe right-side craft confirmation button (e.g. blue ``炼制``) via OCR.
 
@@ -1362,6 +1377,10 @@ def find_alchemist_popup_confirm_button_in_items(
       (right of ``POPUP_CANCEL`` and outside ``FORBIDDEN_EXTRACT_ZONE``).
     - Rejects immediately if any text in that zone contains forbidden spend/extract
       keywords or cancel labels.
+    - When ``cancel_box`` is provided, additionally requires the candidate button to lie
+      strictly right of ``cancel_box`` (``box[0] >= cancel_box[2] + 40``) and vertically
+      aligned on the same row (``abs(cy(box) - cy(cancel_box)) <= 45``) so popup body
+      lines can never masquerade as the confirmation button.
     - Accepts only explicit safe confirmation labels in ``POPUP_CONFIRM_SAFE_LABELS``.
     """
     parsed_items: list[tuple[str, tuple[int, int, int, int]]] = []
@@ -1383,11 +1402,25 @@ def find_alchemist_popup_confirm_button_in_items(
         if normalize_alchemist_text(text) in POPUP_CANCEL_LABELS:
             return None
 
+    valid_cancel = _valid_box4(cancel_box)
+    cancel_cy = (
+        (valid_cancel[1] + valid_cancel[3]) / 2.0
+        if valid_cancel is not None
+        else None
+    )
+
     for text, box in zone_items:
         if is_in_forbidden_extract_zone(box):
             continue
-        if normalize_alchemist_text(text) in POPUP_CONFIRM_SAFE_LABELS:
-            return text, box
+        if normalize_alchemist_text(text) not in POPUP_CONFIRM_SAFE_LABELS:
+            continue
+        if valid_cancel is not None and cancel_cy is not None:
+            if box[0] < valid_cancel[2] + 40:
+                continue
+            box_cy = (box[1] + box[3]) / 2.0
+            if abs(box_cy - cancel_cy) > 45.0:
+                continue
+        return text, box
     return None
 
 
@@ -1998,10 +2031,15 @@ class AlchemistTower(UI):
         """
         if self._appear_button(POPUP_CONFIRM):
             return POPUP_CONFIRM, None
+        cancel_box: tuple[int, int, int, int] | None = None
+        if self._appear_button(POPUP_CANCEL):
+            cancel_box = _valid_box4(getattr(POPUP_CANCEL, "button", None))
         items = self._ocr_area_items(
             POPUP_CONFIRM_BUTTON_SAFE_AREA, "AlchemistPopupConfirmButton"
         )
-        matched = find_alchemist_popup_confirm_button_in_items(items)
+        matched = find_alchemist_popup_confirm_button_in_items(
+            items, cancel_box=cancel_box
+        )
         if matched is None:
             return None, None
         return None, matched
