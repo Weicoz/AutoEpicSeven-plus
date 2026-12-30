@@ -48,7 +48,7 @@ from tasks.sanctuary.assets.assets_sanctuary import (
 
 # Verified Origin 8.8 global_cn 1280x720 coordinates (06b_alchemist / 06c_alchemist_tab2).
 TAB_CHARM_BUTTON = ClickButton((18, 86, 86, 138), name="AlchemistTabCharm")
-TAB_GEM_BUTTON = ClickButton((18, 162, 86, 214), name="AlchemistTabGem")
+TAB_GEM_BUTTON = ClickButton((24, 158, 86, 200), name="AlchemistTabGem")
 BACK_FALLBACK_BUTTON = ClickButton((23, 19, 66, 54), name="AlchemistBackFallback")
 
 # Permanently forbidden zone covering the top-center-right ``萃取转换石`` button
@@ -80,6 +80,9 @@ MONTHLY_GEM_LAST_DONE_PATH = "SanctuaryDaily.AlchemistTowerRuntime.MonthlyGemLas
 
 MAX_WEEKLY_CRAFT_STEPS = 12
 MAX_MONTHLY_CRAFT_STEPS = 4
+TAB2_SWITCH_MAX_ATTEMPTS = 3
+TAB2_SWITCH_WAIT_SECONDS = 0.8
+TAB2_GEM_POWDER_REQUIRED = 84
 POPUP_CANCEL_MAX_CLICKS = 3
 REWARD_OVERLAY_MAX_CLICKS = 4
 REWARD_OVERLAY_CLICK_INTERVAL_SECONDS = 0.6
@@ -229,6 +232,22 @@ MONTHLY_GEM_PRODUCT_KEYWORDS: tuple[str, ...] = (
     "转换石",
     "轉換石",
     "conversion gem",
+)
+
+TAB2_PAGE_KEYWORDS: tuple[str, ...] = (
+    "转换石",
+    "轉換石",
+    "炼制转换石",
+    "煉製轉換石",
+    "选择套装",
+    "選擇套裝",
+    "选择能力值",
+    "選擇能力值",
+)
+
+TAB1_EXCLUSIVE_KEYWORDS: tuple[str, ...] = (
+    "请选择要炼制的强化石",
+    "請選擇要煉製的強化石",
 )
 
 MONTHLY_GEM_FORBIDDEN_KEYWORDS: tuple[str, ...] = (
@@ -627,6 +646,35 @@ def parse_monthly_gem_material_counter(
         fallback_area=TAB2_MATERIAL_AREA,
         min_required=1,
     )
+
+
+def is_tab2_gem_page(ocr_results: Sequence[Any]) -> bool:
+    """Return True when OCR confirms the screen is on Tab 2 (炼制转换石), not Tab 1."""
+    norm_parts: list[str] = []
+    for row in ocr_results:
+        item = _extract_ocr_item(row)
+        if item is None:
+            continue
+        text, box = item
+        cy = (box[1] + box[3]) / 2.0
+        if cy < 70:
+            continue
+        norm = normalize_alchemist_text(text)
+        if norm:
+            norm_parts.append(norm)
+
+    if not norm_parts:
+        return False
+
+    joined_norm = "".join(norm_parts)
+    if any(normalize_alchemist_text(kw) in joined_norm for kw in TAB1_EXCLUSIVE_KEYWORDS):
+        return False
+
+    if any(normalize_alchemist_text(kw) in joined_norm for kw in TAB2_PAGE_KEYWORDS):
+        return True
+
+    mat_counter = parse_monthly_gem_material_counter(ocr_results)
+    return mat_counter is not None and mat_counter[1] == TAB2_GEM_POWDER_REQUIRED
 
 
 def parse_equipment_core_counter(
@@ -1394,7 +1442,11 @@ def _match_concise_craft_prompt(
             return False, "craft_times_mismatch"
         return True, "ok"
 
-    if parsed_count is not None or allow_unsized_concise_prompt:
+    if parsed_count is not None:
+        if parsed_count >= 1:
+            return True, "ok"
+        return False, "craft_times_mismatch"
+    if allow_unsized_concise_prompt:
         return True, "ok"
     return False, "craft_times_mismatch"
 
@@ -1719,6 +1771,8 @@ class AlchemistTower(UI):
 
     MAX_WEEKLY_CRAFT_STEPS = MAX_WEEKLY_CRAFT_STEPS
     MAX_MONTHLY_CRAFT_STEPS = MAX_MONTHLY_CRAFT_STEPS
+    TAB2_SWITCH_MAX_ATTEMPTS = TAB2_SWITCH_MAX_ATTEMPTS
+    TAB2_SWITCH_WAIT_SECONDS = TAB2_SWITCH_WAIT_SECONDS
     POPUP_CANCEL_MAX_CLICKS = POPUP_CANCEL_MAX_CLICKS
     REWARD_OVERLAY_MAX_CLICKS = REWARD_OVERLAY_MAX_CLICKS
     REWARD_OVERLAY_CLICK_INTERVAL_SECONDS = REWARD_OVERLAY_CLICK_INTERVAL_SECONDS
@@ -2596,6 +2650,45 @@ class AlchemistTower(UI):
         )
         return parse_monthly_gem_set_quota(crop_items)
 
+    def _switch_to_tab2(self) -> list[tuple[str, tuple[int, int, int, int]]] | None:
+        """Click Tab 2 (炼制转换石) and verify via OCR with up to 3 attempts."""
+        max_attempts = max(1, int(self.TAB2_SWITCH_MAX_ATTEMPTS))
+        wait_seconds = max(0.8, float(self.TAB2_SWITCH_WAIT_SECONDS))
+        last_texts: list[str] = []
+
+        for attempt in range(1, max_attempts + 1):
+            if not self._safe_click(TAB_GEM_BUTTON.area, TAB_GEM_BUTTON.name):
+                return None
+            self._sleep_if_supported(wait_seconds)
+            self.device.screenshot()
+
+            ocr_items = self._ocr_area_items(FULL_SCREEN_OCR_AREA, "AlchemistTab2Init")
+            if is_tab2_gem_page(ocr_items):
+                if attempt > 1:
+                    logger.info(
+                        f"AlchemistTower: confirmed Tab 2 switch on attempt "
+                        f"{attempt}/{max_attempts}"
+                    )
+                return ocr_items
+
+            last_texts = [text for text, _ in ocr_items[:6]]
+            still_tab1 = any(
+                normalize_alchemist_text(kw)
+                in normalize_alchemist_text("".join(text for text, _ in ocr_items))
+                for kw in TAB1_EXCLUSIVE_KEYWORDS
+            )
+            logger.warning(
+                f"AlchemistTower: Tab 2 switch not confirmed "
+                f"(attempt {attempt}/{max_attempts}, still_tab1={still_tab1}, "
+                f"sample={last_texts!r})"
+            )
+
+        logger.warning(
+            f"AlchemistTower: failed to switch to Tab 2 after {max_attempts} attempts "
+            f"(last_sample={last_texts!r}); abort fail-closed"
+        )
+        return None
+
     def _run_monthly_gems(self) -> tuple[bool, bool]:
         """Run Tab 2 monthly conversion gem crafting with strict whitelist & zero extraction.
 
@@ -2644,14 +2737,12 @@ class AlchemistTower(UI):
             logger.warning(f"AlchemistTower: missing safe set grid spec for {target_set!r}")
             return False, False
 
-        # Switch to Tab 2 (炼制转换石).
-        if not self._safe_click(TAB_GEM_BUTTON.area, TAB_GEM_BUTTON.name):
+        # Switch to Tab 2 (炼制转换石) with OCR confirmation & retry.
+        initial_ocr = self._switch_to_tab2()
+        if initial_ocr is None:
             return False, False
-        self._sleep_if_supported(0.4)
-        self.device.screenshot()
 
         # Pre-check gem powder stock before touching set/stat controls.
-        initial_ocr = self._ocr_area_items(FULL_SCREEN_OCR_AREA, "AlchemistTab2Init")
         mat_counter = parse_monthly_gem_material_counter(initial_ocr)
         if mat_counter is None:
             logger.warning("AlchemistTower: unable to read gem powder counter; abort fail-closed")

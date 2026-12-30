@@ -32,6 +32,7 @@ from tasks.sanctuary.alchemist_tower import (
     RETURN_SANCTUARY_BACK_INTERVAL_SECONDS,
     TAB1_CARDS_AREA,
     TAB2_QUOTA_BUTTON_AREA,
+    TAB_GEM_BUTTON,
     AlchemistTower,
     _filter_popup_overlay_items,
     build_monthly_gem_confirm_rules,
@@ -44,6 +45,7 @@ from tasks.sanctuary.alchemist_tower import (
     is_in_forbidden_extract_zone,
     is_monthly_gem_done_this_month,
     is_tab1_core_select_page,
+    is_tab2_gem_page,
     is_weekly_charm_done_this_week,
     mark_monthly_gem_done,
     mark_weekly_charm_done,
@@ -2601,6 +2603,130 @@ class AlchemistTowerStateMachineTests(unittest.TestCase):
             )
         click_names = [n for n, _ in dev.clicks]
         self.assertEqual(click_names, ["AlchemistPopupConfirmButton"])
+
+    def test_tab2_button_coords_switch_retry_fail_closed_and_concise_zero_count(self):
+        # 1) TAB_GEM_BUTTON calibrated to live Tab 2 icon center ~(55, 179), outside forbidden zone.
+        x1, y1, x2, y2 = TAB_GEM_BUTTON.area
+        self.assertEqual((x1, y1, x2, y2), (24, 158, 86, 200))
+        self.assertEqual(((x1 + x2) // 2, (y1 + y2) // 2), (55, 179))
+        self.assertFalse(is_in_forbidden_extract_zone(TAB_GEM_BUTTON.area))
+
+        # 2) Pure Tab 2 detector distinguishes Tab 1 vs Tab 2 features.
+        self.assertFalse(is_tab2_gem_page(FIXTURE_06B_ALCHEMIST_OCR))
+        self.assertFalse(is_tab2_gem_page([]))
+        self.assertTrue(is_tab2_gem_page([("炼制转换石", (900, 82, 1040, 120))]))
+        self.assertTrue(is_tab2_gem_page([("选择套装", (900, 138, 980, 165))]))
+        self.assertTrue(is_tab2_gem_page([("选择能力值", (900, 328, 1000, 355))]))
+        self.assertTrue(
+            is_tab2_gem_page(
+                [
+                    ("所需材料", (295, 485, 390, 515)),
+                    ("181/84", (590, 485, 660, 515)),
+                ]
+            )
+        )
+        # Tab 1 exclusive prompt overrides any coincidental Tab 2 keyword.
+        self.assertFalse(
+            is_tab2_gem_page(
+                [
+                    ("请选择要炼制的强化石。", (396, 597, 588, 627)),
+                    ("转换石", (900, 82, 980, 120)),
+                ]
+            )
+        )
+
+        # 3) First click stays on Tab 1 -> retries after >=0.8s and succeeds on attempt 2.
+        worker, cfg, dev = self._make_worker(
+            monthly_enable=True,
+            gem_set="Speed",
+            gem_stat="Speed",
+            powder_floor=200,
+        )
+        sleeps: list[float] = []
+        dev.sleep = sleeps.append  # type: ignore[method-assign]
+        tab_clicks = {"n": 0}
+
+        def on_click_retry(name, area):
+            self.assertFalse(is_in_forbidden_extract_zone(area))
+            if name == "AlchemistTabGem":
+                tab_clicks["n"] += 1
+
+        dev.on_click = on_click_retry
+
+        tab1_rows: list[tuple[str, tuple[int, int, int, int]]] = [
+            (
+                str(row["text"]),
+                cast(tuple[int, int, int, int], tuple(cast(list[int], row["bbox"]))),
+            )
+            for row in FIXTURE_06B_ALCHEMIST_OCR
+        ]
+
+        def ocr_retry(_area, _name):
+            if tab_clicks["n"] <= 1:
+                return list(tab1_rows)
+            return [
+                ("炼制转换石", (900, 82, 1040, 120)),
+                ("所需材料", (295, 485, 390, 515)),
+                ("181/84", (590, 485, 660, 515)),
+            ]
+
+        with patch.object(worker, "_ocr_area_items", side_effect=ocr_retry):
+            ok, completed = worker._run_monthly_gems()
+
+        self.assertEqual((ok, completed), (True, False))
+        self.assertEqual(tab_clicks["n"], 2)
+        self.assertEqual([n for n, _ in dev.clicks], ["AlchemistTabGem", "AlchemistTabGem"])
+        self.assertGreaterEqual(len(sleeps), 2)
+        self.assertTrue(all(s >= 0.8 for s in sleeps[:2]))
+        self.assertFalse(is_monthly_gem_done_this_month(cfg))
+
+        # 4) Still on Tab 1 after 3 attempts -> Fail-Closed abort with zero set/stat/craft clicks.
+        worker_fail, cfg_fail, dev_fail = self._make_worker(
+            monthly_enable=True,
+            gem_set="Speed",
+            gem_stat="Speed",
+            powder_floor=0,
+        )
+        fail_sleeps: list[float] = []
+        dev_fail.sleep = fail_sleeps.append  # type: ignore[method-assign]
+
+        with patch.object(worker_fail, "_ocr_area_items", return_value=tab1_rows):
+            ok_fail, completed_fail = worker_fail._run_monthly_gems()
+
+        self.assertEqual((ok_fail, completed_fail), (False, False))
+        self.assertEqual(
+            [n for n, _ in dev_fail.clicks],
+            ["AlchemistTabGem", "AlchemistTabGem", "AlchemistTabGem"],
+        )
+        self.assertEqual(len(fail_sleeps), 3)
+        self.assertTrue(all(s >= 0.8 for s in fail_sleeps))
+        self.assertFalse(is_monthly_gem_done_this_month(cfg_fail))
+
+        # 5) P2-2: expected_craft_times=None rejects 0-count concise prompt even when unsized allowed.
+        t2_groups, t2_forb = build_monthly_gem_confirm_rules("Speed")
+        for unsized_flag in (False, True):
+            self.assertEqual(
+                verify_alchemist_craft_confirm_popup(
+                    [("是否进行0次炼制？", (557, 312, 725, 335))],
+                    required_keyword_groups=t2_groups,
+                    forbidden_extra_keywords=t2_forb,
+                    allow_concise_craft_prompt=True,
+                    expected_craft_times=None,
+                    allow_unsized_concise_prompt=unsized_flag,
+                ),
+                (False, "craft_times_mismatch"),
+            )
+        self.assertEqual(
+            verify_alchemist_craft_confirm_popup(
+                [("是否进行1次炼制？", (557, 312, 725, 335))],
+                required_keyword_groups=t2_groups,
+                forbidden_extra_keywords=t2_forb,
+                allow_concise_craft_prompt=True,
+                expected_craft_times=None,
+                allow_unsized_concise_prompt=False,
+            ),
+            (True, "ok"),
+        )
 
 
 if __name__ == "__main__":
