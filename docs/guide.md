@@ -27,6 +27,7 @@ Set-Location <repo-root>
 - 体力预留与赛季倒计时类型约定：`evaluate_stamina_spend()` 严格拒绝 `float`/`bool`/负数/`inf`/`nan`（`cost=20.9` 不截断放行，`cap=inf` 回退默认上限），`next_stamina_spendable_time()` 对 naive 输入（含 `now=None` 且 `observed_at` 为 naive）返回 naive `datetime` 以匹配调度器时钟；`parse_season_remaining()` 拒绝负号数值与日期文案，非法/缺失 `server_update` 回退 `02:00` 且不抛异常；`AES_LOCAL_API_PORT` 非法或超出 `1..65535` 告警并回退默认端口。
 - 脱敏与故障台账 r2 约定：`Authorization` 值支持 JSON 转义引号并整值脱敏、嵌套对象值保持合法 JSON 且不丢同行字段；已脱敏标记仅在行尾/引号/JSON 分隔符前幂等跳过（后随残余凭据仍整值脱敏）；`Authorization` 键后与 `Bearer`/`Basic`/`Digest` 分隔兼容 Unicode 空白（如 `\u00a0`）。故障台账键脱敏仅保留无歧义复合/长词根，正常英文键（`direction`/`swipe_direction`/`redirect_count`/`direct_click`/`profile`/`telemetry_ms`/`guide_step`/`fluid_mode`）保持原值，`accessToken`/`playerUid`/`cookies`/`filePath`/`phoneNumber`/`homeDir` 继续全量脱敏；`status` 为空或缺失时自动补 `open`。
 - 登录与赛季倒计时 r2 约定：仅命中 `NETWORK_ERROR_ABNORMAL` 时登录重试节流键选 `NETWORK_ERROR_ABNORMAL`（断连 `NETWORK_ERROR_DISCONNECT`，版本服务器错误 `TOUCH_TO_CLOSE`）；`server_update` 每段以 `[0-9]{1,2}:[0-9]{2}` 严格校验后解析，拒绝 `02_0:00`/`-0:00`/`2:5`/`+2:+0`/阿拉伯数字并回退 `02:00`。
+- **炼金术师之塔动态需求计划（`SanctuaryDaily.AlchemistTower.MonthlyGemSelectionMode`）**：默认值 `fixed` 保持既有固定套装+能力值炼制行为不变；设为 `demand_plan` 时须先生成有效 `alchemist_demand.json`（Schema v1，路径由 `DemandPlanPath` 指定），由本仓消费其 `weekly_charm_order`、`protected_core_sets` 与 `monthly_gem_queue`（计划缺失/过期/非法即 Fail-Closed 中止不盲炼）。`monthly_gem_queue` 仅消费前 10 项候选，超过 10 项的后续条目不会被本仓消费。Tab 1 受保护装备根源套装并与 `ProtectedCoreSets` 取并集（默认 `Speed,Penetration,Immunity,Counter`），徽章模板位于 `assets/global_cn/sanctuary/alchemist_core_badges/`。
 
 ## 2. CLI（`aesctl.py`）常用命令
 
