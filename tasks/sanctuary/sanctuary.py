@@ -410,12 +410,25 @@ class Sanctuary(SanctuaryMonthlyMixin, UI):
             self.run_alchemist_tower()
         return True
 
-    def run_alchemist_tower(self, *, now: datetime.datetime | None = None) -> bool:
-        """Run enabled & due Alchemist's Steeple weekly charm / monthly gem routines."""
+    def run_alchemist_tower(
+        self,
+        *,
+        now: datetime.datetime | None = None,
+        ensure_sanctuary: bool = False,
+    ) -> bool:
+        """Run enabled & due Alchemist's Steeple weekly charm / monthly gem routines.
+
+        Accepts clean settlement on either ``page_sanctuary`` or ``page_main``; when
+        subsequent sanctuary steps require staying in ``page_sanctuary``, pass
+        ``ensure_sanctuary=True`` to explicitly navigate back via ``ui_goto(page_sanctuary)``.
+        """
         if not should_run_alchemist_tower(self.config, now=now):
             return True
         tower = AlchemistTower(self.config, device=self.device, task="SanctuaryDaily")
-        return tower.run(already_in_sanctuary=True, now=now)
+        ok = tower.run(already_in_sanctuary=True, now=now)
+        if ensure_sanctuary and getattr(tower, "_last_return_page", None) == "page_main":
+            self.ui_goto(page_sanctuary)
+        return ok
 
     # =========================
     # Weekly

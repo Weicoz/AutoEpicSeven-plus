@@ -19,10 +19,12 @@ Strictly zero-extract, zero-skystone, zero-equipment-spend, and fail-closed:
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
+
+import numpy as np
 
 from module.base.button import Button, ButtonWrapper, ClickButton
 from module.base.timer import Timer
@@ -31,6 +33,7 @@ from module.exception import RequestHumanTakeover
 from module.logger import logger
 from module.ocr.language import resolve_ocr_lang
 from module.ocr.ocr import OcrWhiteLetterOnComplexBackground
+from tasks.base.assets.assets_base_main_page import POPUP_OVERLAY, WHITE_STAR
 from tasks.base.assets.assets_base_page import BACK, SANCTUARY_CHECK
 from tasks.base.assets.assets_base_popup import (
     POPUP_CANCEL,
@@ -58,10 +61,15 @@ POPUP_TEXT_AREA: tuple[int, int, int, int] = (220, 160, 1060, 620)
 FULL_SCREEN_OCR_AREA: tuple[int, int, int, int] = (0, 0, 1280, 720)
 HEADER_OCR_AREA: tuple[int, int, int, int] = (50, 10, 320, 62)
 TAB1_CARDS_AREA: tuple[int, int, int, int] = (140, 220, 880, 560)
+TAB1_CORE_GRID_AREA: tuple[int, int, int, int] = (886, 170, 1272, 625)
+TAB1_REGISTER_MAX_CHECKBOX_AREA: tuple[int, int, int, int] = (1110, 82, 1136, 106)
+TAB1_CORE_CRAFT_BUTTON_AREA: tuple[int, int, int, int] = (928, 642, 1230, 696)
+TAB1_CORE_COST_PER_CHARM = 100
 TAB2_SET_GRID_AREA: tuple[int, int, int, int] = (895, 175, 1260, 325)
 TAB2_CENTER_INFO_AREA: tuple[int, int, int, int] = (160, 145, 860, 560)
 TAB2_MATERIAL_AREA: tuple[int, int, int, int] = (220, 440, 720, 560)
 TAB2_STAT_LIST_AREA: tuple[int, int, int, int] = (885, 355, 1265, 635)
+TAB2_QUOTA_BUTTON_AREA: tuple[int, int, int, int] = (920, 635, 1065, 705)
 
 WEEKLY_CHARM_LAST_DONE_PATH = "SanctuaryDaily.AlchemistTowerRuntime.WeeklyCharmLastDone"
 MONTHLY_GEM_LAST_DONE_PATH = "SanctuaryDaily.AlchemistTowerRuntime.MonthlyGemLastDone"
@@ -76,18 +84,24 @@ REWARD_OVERLAY_MAX_POLLS = 12
 CORE_STOCK_WAIT_TIMEOUT_SECONDS = 4.0
 CORE_STOCK_WAIT_MAX_POLLS = 8
 CORE_STOCK_WAIT_POLL_INTERVAL_SECONDS = 0.3
+TAB1_CORE_PAGE_WAIT_TIMEOUT_SECONDS = 5.0
+TAB1_CORE_PAGE_WAIT_MAX_POLLS = 16
 ENTER_TOWER_TIMEOUT_SECONDS = 12.0
 MAX_ENTER_TOWER_POLLS = 40
 CONFIRM_WAIT_TIMEOUT_SECONDS = 5.0
 CONFIRM_WAIT_MAX_POLLS = 20
 RETURN_SANCTUARY_TIMEOUT_SECONDS = 15.0
-RETURN_SANCTUARY_BACK_INTERVAL_SECONDS = 1.2
+RETURN_SANCTUARY_BACK_INTERVAL_SECONDS = 2.2
 MAX_RETURN_SANCTUARY_STEPS = 8
 MAX_RETURN_SANCTUARY_POLLS = 60
 
 _PUNCT_RE = re.compile(r"[\s!！?？.。:：;；,，·•\-—_()（）\[\]【】<>《》'\"“”‘’]+")
 _TOKEN_SPLIT_RE = re.compile(r"[\s!！?？.。:：;；,，·•\-—_()（）\[\]【】<>《》'\"“”‘’/／]+")
 _COUNTER_RE = re.compile(r"([\d,]+)\s*[/／]\s*([\d,]+)")
+_CRAFT_TIMES_RE = re.compile(r"(?:炼制|煉製)\s*(\d+)\s*次|craft\s*(\d+)", re.IGNORECASE)
+_STOCK_NUMBER_RE = re.compile(r"^\s*[\d,]+\s*$")
+_SET_BRACKET_RE = re.compile(r"[【\[]\s*[^】\]]{1,16}(?:套装|套裝|set)\s*[】\]]", re.IGNORECASE)
+_REWARD_RESULT_KEYWORDS: tuple[str, ...] = ("获得", "獲得", "acquired", "obtained")
 _GOLD_COST_RE = re.compile(
     r"(?:(?:金币|金幣|gold)\s*[:：]?\s*([\d,]+)|([\d,]+)\s*(?:金币|金幣|gold))",
     re.IGNORECASE,
@@ -588,6 +602,165 @@ def parse_equipment_core_counter(
     )
 
 
+def is_tab1_core_select_page(ocr_results: Sequence[Any]) -> bool:
+    """Return True when OCR confirms the Tab 1 equipment-core selection page."""
+    has_needed = False
+    has_held = False
+    has_per_unit = False
+    has_craft_times = False
+    for row in ocr_results:
+        item = _extract_ocr_item(row)
+        if item is None:
+            continue
+        text, box = item
+        cx = (box[0] + box[2]) / 2.0
+        cy = (box[1] + box[3]) / 2.0
+        if cy < 70:
+            continue
+        norm = normalize_alchemist_text(text)
+        if not norm:
+            continue
+        if "所需材料" in norm or "requiredmaterial" in norm:
+            has_needed = True
+        if "持有材料" in norm or "ownedmaterial" in norm or "heldmaterial" in norm:
+            has_held = True
+        if (
+            "每次需要" in norm
+            or "根源材料" in norm
+            or "登记最大数量" in norm
+            or "登記最大數量" in norm
+        ):
+            has_per_unit = True
+        if cx >= 886 and cy >= 625 and _CRAFT_TIMES_RE.search(text):
+            has_craft_times = True
+    return (has_needed and (has_held or has_per_unit or has_craft_times)) or (
+        has_held and (has_per_unit or has_craft_times)
+    )
+
+
+def parse_tab1_core_needed_counter(
+    ocr_results: Sequence[Any],
+) -> tuple[int, int] | None:
+    """Parse Tab 1 core-selection center counter ``needed_cur/needed_max`` (e.g. ``0/400``)."""
+    return _parse_material_counter_by_labels(
+        ocr_results,
+        label_keywords=("所需材料", "材料", "required", "material"),
+        fallback_area=(280, 470, 700, 535),
+        min_required=TAB1_CORE_COST_PER_CHARM,
+    )
+
+
+def parse_tab1_craft_times_button(
+    ocr_results: Sequence[Any],
+) -> tuple[int, tuple[int, int, int, int]] | None:
+    """Parse the bottom-right ``炼制N次`` button on the Tab 1 core-selection page."""
+    for row in ocr_results:
+        item = _extract_ocr_item(row)
+        if item is None:
+            continue
+        text, box = item
+        cx = (box[0] + box[2]) / 2.0
+        cy = (box[1] + box[3]) / 2.0
+        if cx < 886 or cy < 625:
+            continue
+        if is_in_forbidden_extract_zone(box) or contains_forbidden_alchemist_spend_text(text):
+            continue
+        match = _CRAFT_TIMES_RE.search(text)
+        if not match:
+            continue
+        token = match.group(1) or match.group(2)
+        times = _parse_int_token(token)
+        if times is not None and times >= 0:
+            return times, box
+    return None
+
+
+def parse_tab1_core_stock_cells(
+    ocr_results: Sequence[Any],
+) -> list[tuple[int, tuple[int, int, int, int]]]:
+    """Parse right-panel equipment core stock cells sorted descending by stock.
+
+    Strictly filters out anything overlapping ``FORBIDDEN_EXTRACT_ZONE``.
+    """
+    gx1, gy1, gx2, gy2 = TAB1_CORE_GRID_AREA
+    cells: list[tuple[int, tuple[int, int, int, int]]] = []
+    for row in ocr_results:
+        item = _extract_ocr_item(row)
+        if item is None:
+            continue
+        text, box = item
+        cx = (box[0] + box[2]) / 2.0
+        cy = (box[1] + box[3]) / 2.0
+        if not (gx1 <= cx <= gx2 and gy1 <= cy <= gy2):
+            continue
+        if is_in_forbidden_extract_zone(box):
+            continue
+        if not _STOCK_NUMBER_RE.match(text):
+            continue
+        stock = _parse_int_token(text)
+        if stock is None or stock < 0:
+            continue
+        cells.append((stock, box))
+    cells.sort(key=lambda entry: entry[0], reverse=True)
+    return cells
+
+
+def select_safe_core_cell(
+    cells: Sequence[tuple[int, tuple[int, int, int, int]]],
+    *,
+    needed_max: int,
+    floor: int,
+    register_max_checked: bool,
+    unit_cost: int = TAB1_CORE_COST_PER_CHARM,
+) -> tuple[str, tuple[int, int, int, int] | None, int]:
+    """Select the highest-stock core cell that cannot breach ``EquipmentCoreFloor``.
+
+    Returns ``(status, click_box, stock)`` where ``status`` is one of:
+    - ``"ok"``: safe to click ``click_box``
+    - ``"floor_protected_register_max"``: stock satisfies single-craft floor, but
+      clicking while ``登记最大数量`` is checked could deduct up to ``needed_max``
+      and breach ``floor`` (Fail-Closed skip)
+    - ``"insufficient_stock"``: no cell satisfies ``unit_cost + floor``
+    - ``"no_cells"``: no valid safe cells outside ``FORBIDDEN_EXTRACT_ZONE``
+    """
+    if unit_cost <= 0 or needed_max < unit_cost or floor < 0:
+        return "insufficient_stock", None, 0
+
+    safe_cells = sorted(
+        (
+            (stock, box)
+            for stock, box in cells
+            if stock >= 0 and not is_in_forbidden_extract_zone(box)
+        ),
+        key=lambda entry: entry[0],
+        reverse=True,
+    )
+    if not safe_cells:
+        return "no_cells", None, 0
+
+    max_stock = safe_cells[0][0]
+    batch_need = max(unit_cost, needed_max)
+
+    if floor == 0:
+        for stock, box in safe_cells:
+            if stock >= unit_cost:
+                return "ok", box, stock
+        return "insufficient_stock", None, max_stock
+
+    if register_max_checked:
+        for stock, box in safe_cells:
+            if stock >= batch_need + floor:
+                return "ok", box, stock
+        if max_stock >= unit_cost + floor:
+            return "floor_protected_register_max", None, max_stock
+        return "insufficient_stock", None, max_stock
+
+    for stock, box in safe_cells:
+        if stock >= unit_cost + floor:
+            return "ok", box, stock
+    return "insufficient_stock", None, max_stock
+
+
 def has_enough_material(
     current: int | None,
     required: int | None,
@@ -692,6 +865,18 @@ def parse_monthly_gem_set_quota(
         if not (160 <= cx <= 860 and 145 <= cy <= 560):
             continue
         if any(abs(cy - my) <= 35 for my in material_ys):
+            continue
+        m = _COUNTER_RE.search(text)
+        if m:
+            rem = _parse_int_token(m.group(1))
+            tot = _parse_int_token(m.group(2))
+            if rem is not None and tot == 2 and 0 <= rem <= 2:
+                return rem, tot
+
+    # 5) Standalone N/2 capsule on the bottom-right craft button (live 06e/06f layout).
+    qx1, qy1, qx2, qy2 = TAB2_QUOTA_BUTTON_AREA
+    for text, _, _, cx, cy in parsed_items:
+        if not (qx1 <= cx <= qx2 and qy1 <= cy <= qy2):
             continue
         m = _COUNTER_RE.search(text)
         if m:
@@ -933,6 +1118,122 @@ def verify_selected_gem_set_name(
         ):
             return False
     return True
+
+
+def _matches_stat_in_gem_title(raw_text: str, stat_key: str) -> bool:
+    """Match a stat inside a full Tab 2 center gem title after stripping set brackets.
+
+    Example: ``上级速度转换石【速度套装】`` -> strips ``【速度套装】`` -> ``上级速度转换石`` -> matches ``Speed``.
+    Generic unselected title ``上级装备转换石`` never matches any stat.
+    """
+    if stat_key not in MONTHLY_GEM_STAT_OPTIONS:
+        return False
+    stripped = _SET_BRACKET_RE.sub(" ", str(raw_text or ""))
+    # Also strip trailing bare set suffix like "速度套装" when not bracketed.
+    stripped = re.sub(r"[\u4e00-\u9fff]{1,4}(?:套装|套裝)", " ", stripped)
+    stripped = re.sub(r"\b[a-z]+\s+set\b", " ", stripped, flags=re.IGNORECASE)
+    norm = normalize_alchemist_text(stripped)
+    if not norm:
+        return False
+    if "随机" in norm or "隨機" in norm or "random" in norm:
+        return False
+
+    has_percent = (
+        ("%" in stripped)
+        or ("％" in stripped)
+        or ("percent" in norm)
+        or ("百分比" in norm)
+    )
+
+    if stat_key == "Speed":
+        return "速度" in norm or bool(re.search(r"(?<![a-z])speed(?![a-z])", stripped, re.IGNORECASE))
+    if stat_key == "AttackFlat":
+        return (not has_percent) and any(
+            k in norm for k in ("攻击力", "攻擊力", "攻击转换石", "攻擊轉換石", "attack")
+        )
+    if stat_key == "AttackPercent":
+        return has_percent and any(k in norm for k in ("攻击力", "攻擊力", "攻击", "攻擊", "attack"))
+    if stat_key == "DefenseFlat":
+        return (not has_percent) and any(
+            k in norm for k in ("防御力", "防禦力", "防御转换石", "防禦轉換石", "defense")
+        )
+    if stat_key == "DefensePercent":
+        return has_percent and any(k in norm for k in ("防御力", "防禦力", "防御", "防禦", "defense"))
+    if stat_key == "HealthFlat":
+        return (not has_percent) and any(
+            k in norm for k in ("生命值", "生命转换石", "生命轉換石", "health")
+        )
+    if stat_key == "HealthPercent":
+        return has_percent and any(k in norm for k in ("生命值", "生命", "health"))
+    if stat_key == "CritRate":
+        if any(bad in norm for bad in ("伤害", "傷害", "damage")):
+            return False
+        return any(
+            k in norm
+            for k in (
+                "暴击率",
+                "暴擊率",
+                "暴击几率",
+                "暴擊機率",
+                "criticalhitchance",
+                "critchance",
+                "critrate",
+            )
+        )
+    if stat_key == "CritDamage":
+        return any(
+            k in norm
+            for k in ("暴击伤害", "暴擊傷害", "criticalhitdamage", "critdamage")
+        )
+    if stat_key == "Effectiveness":
+        return any(k in norm for k in ("效果命中", "effectiveness"))
+    if stat_key == "EffectResistance":
+        return any(k in norm for k in ("效果抗性", "effectresistance"))
+    return False
+
+
+def verify_selected_gem_title(
+    ocr_results: Sequence[Any],
+    set_key: str,
+    stat_key: str,
+) -> bool:
+    """Verify via center-panel full title that BOTH ``set_key`` and ``stat_key`` are selected.
+
+    On live UI (06e -> 06f), clicking the set icon alone leaves the center title as
+    generic ``上级装备转换石``. Only after clicking both the set icon AND stat row does
+    the title become e.g. ``上级速度转换石【速度套装】``. Both set and stat MUST match.
+    """
+    if set_key not in MONTHLY_GEM_SET_KEYWORDS or stat_key not in MONTHLY_GEM_STAT_OPTIONS:
+        return False
+
+    center_texts: list[str] = []
+    for row in ocr_results:
+        item = _extract_ocr_item(row)
+        if item is None:
+            continue
+        text, box = item
+        cx = (box[0] + box[2]) / 2.0
+        cy = (box[1] + box[3]) / 2.0
+        if cy < 70 or cx >= 880:
+            continue
+        norm = normalize_alchemist_text(text)
+        if "可萃取" in norm or "各套装" in norm or "各套裝" in norm:
+            continue
+        if "随机" in norm or "隨機" in norm or "random" in norm:
+            return False
+        center_texts.append(text)
+
+    if not center_texts:
+        return False
+
+    joined_norm = normalize_alchemist_text(" ".join(center_texts))
+    if not any(normalize_alchemist_text(kw) in joined_norm for kw in MONTHLY_GEM_PRODUCT_KEYWORDS):
+        return False
+
+    if not verify_selected_gem_set_name(ocr_results, set_key):
+        return False
+
+    return any(_matches_stat_in_gem_title(t, stat_key) for t in center_texts)
 
 
 def verify_alchemist_craft_confirm_popup(
@@ -1245,6 +1546,8 @@ class AlchemistTower(UI):
     CORE_STOCK_WAIT_TIMEOUT_SECONDS = CORE_STOCK_WAIT_TIMEOUT_SECONDS
     CORE_STOCK_WAIT_MAX_POLLS = CORE_STOCK_WAIT_MAX_POLLS
     CORE_STOCK_WAIT_POLL_INTERVAL_SECONDS = CORE_STOCK_WAIT_POLL_INTERVAL_SECONDS
+    TAB1_CORE_PAGE_WAIT_TIMEOUT_SECONDS = TAB1_CORE_PAGE_WAIT_TIMEOUT_SECONDS
+    TAB1_CORE_PAGE_WAIT_MAX_POLLS = TAB1_CORE_PAGE_WAIT_MAX_POLLS
     ENTER_TOWER_TIMEOUT_SECONDS = ENTER_TOWER_TIMEOUT_SECONDS
     MAX_ENTER_TOWER_POLLS = MAX_ENTER_TOWER_POLLS
     CONFIRM_WAIT_TIMEOUT_SECONDS = CONFIRM_WAIT_TIMEOUT_SECONDS
@@ -1257,6 +1560,7 @@ class AlchemistTower(UI):
     def __init__(self, config, device=None, task="SanctuaryDaily"):
         super().__init__(config, device=device, task=task)
         self._may_have_entered_tower = False
+        self._last_return_page: str | None = None
 
     def _ocr_lang(self) -> str:
         lang = resolve_ocr_lang(self.config)
@@ -1507,6 +1811,50 @@ class AlchemistTower(UI):
         self.device.screenshot()
         return self._dismiss_safe_reward_overlay()
 
+    def _confirm_or_complete_craft(
+        self,
+        expected_product_keywords: Sequence[str] = (),
+        *,
+        required_keyword_groups: Sequence[Sequence[str]] | None = None,
+        forbidden_extra_keywords: Sequence[str] = (),
+        max_gold_cost: int | None = None,
+        direct_complete_check: Callable[[], bool] | None = None,
+    ) -> bool:
+        """Handle both live post-craft outcomes fail-closed without ``handle_popup_confirm()``.
+
+        1. Confirmation popup appears (``POPUP_CONFIRM`` / ``POPUP_CANCEL``): delegates to
+           ``_confirm_craft_popup_two_frames()`` (strict two-frame AND validation).
+        2. Direct craft animation / reward overlay (no confirmation popup): closes
+           ``TOUCH_TO_CLOSE`` via ``_dismiss_safe_reward_overlay()``, or succeeds when
+           ``direct_complete_check()`` verifies craft completion with zero forbidden text.
+        """
+        wait_timer = Timer(self.CONFIRM_WAIT_TIMEOUT_SECONDS, count=0).start()
+        for poll_idx in range(self.CONFIRM_WAIT_MAX_POLLS):
+            if poll_idx > 0:
+                if wait_timer.reached():
+                    break
+                self._sleep_if_supported(0.25)
+                self.device.screenshot()
+            elif self.device.image is None:
+                self.device.screenshot()
+
+            if self._appear_button(POPUP_CONFIRM) or self._appear_button(POPUP_CANCEL):
+                return self._confirm_craft_popup_two_frames(
+                    expected_product_keywords,
+                    required_keyword_groups=required_keyword_groups,
+                    forbidden_extra_keywords=forbidden_extra_keywords,
+                    max_gold_cost=max_gold_cost,
+                )
+
+            if self._appear_button(TOUCH_TO_CLOSE):
+                return self._dismiss_safe_reward_overlay()
+
+            if direct_complete_check is not None and direct_complete_check():
+                return True
+
+        logger.warning("AlchemistTower: neither craft confirmation popup nor direct completion appeared")
+        return False
+
     def _is_in_alchemist_tower(self) -> bool:
         if self._appear_button(ALCHEMISTS_TOWER_CHECK):
             return True
@@ -1518,6 +1866,36 @@ class AlchemistTower(UI):
 
     def _is_in_sanctuary(self) -> bool:
         return self._appear_button(SANCTUARY_CHECK)
+
+    def _is_in_main(self) -> bool:
+        if self.device.image is None:
+            return False
+        return bool(
+            WHITE_STAR.match_template_luma(self.device.image)
+            and POPUP_OVERLAY.match_color(self.device.image, threshold=30)
+        )
+
+    def _is_register_max_checked(self) -> bool:
+        """Detect whether Tab 1 ``登记最大数量`` checkbox has a green checkmark.
+
+        Fail-closed default: returns ``True`` when the frame is unavailable or blank so
+        the floor guard never underestimates the batch consumption.
+        """
+        image = getattr(self.device, "image", None)
+        if not isinstance(image, np.ndarray) or image.ndim != 3:
+            return True
+        x1, y1, x2, y2 = TAB1_REGISTER_MAX_CHECKBOX_AREA
+        h, w = image.shape[:2]
+        if x2 > w or y2 > h or x1 < 0 or y1 < 0:
+            return True
+        patch = image[y1:y2, x1:x2]
+        if patch.size == 0 or int(patch.max()) == 0:
+            return True
+        r = patch[:, :, 0].astype(np.int16)
+        g = patch[:, :, 1].astype(np.int16)
+        b = patch[:, :, 2].astype(np.int16)
+        green_mask = (g >= 120) & ((g - r) >= 30) & ((g - b) >= 20)
+        return float(np.mean(green_mask)) >= 0.04
 
     def _enter_alchemist_tower(self) -> bool:
         """Enter Alchemist's Steeple from ``page_sanctuary`` without calling ``ui_goto()``."""
@@ -1555,7 +1933,12 @@ class AlchemistTower(UI):
         return False
 
     def _return_to_sanctuary(self) -> bool:
-        """Bounded fail-closed BACK loop back to ``page_sanctuary``. Never calls ``ui_goto()``."""
+        """Bounded fail-closed BACK loop back to ``page_sanctuary``.
+
+        Checks both ``_is_in_sanctuary()`` and ``_is_in_main()`` on every frame and
+        uses a >=2.0s BACK interval so a double BACK never overshoots into ``page_main``
+        and clicks the player avatar at ``(46, 35)``. Never calls ``ui_goto()``.
+        """
         timeout = Timer(self.RETURN_SANCTUARY_TIMEOUT_SECONDS, count=0).start()
         back_throttle = Timer(self.RETURN_SANCTUARY_BACK_INTERVAL_SECONDS, count=0).clear()
         back_clicks = 0
@@ -1574,10 +1957,21 @@ class AlchemistTower(UI):
                     break
                 continue
             if self._is_in_sanctuary():
+                self._last_return_page = "page_sanctuary"
+                return True
+            if self._is_in_main():
+                self._last_return_page = "page_main"
+                logger.info(
+                    "AlchemistTower: already on page_main during return; "
+                    "stopping BACK clicks immediately to avoid clicking player avatar"
+                )
                 return True
             if timeout.reached() or back_clicks >= self.MAX_RETURN_SANCTUARY_STEPS:
                 break
             if back_throttle.reached():
+                if self._is_in_main():
+                    self._last_return_page = "page_main"
+                    return True
                 if self._appear_button(BACK):
                     self.device.click(BACK)
                 else:
@@ -1587,10 +1981,72 @@ class AlchemistTower(UI):
             self._sleep_if_supported(0.3)
             self.device.screenshot()
 
-        if self.device.image is not None and self._is_in_sanctuary():
-            return True
+        if self.device.image is not None:
+            if self._is_in_sanctuary():
+                self._last_return_page = "page_sanctuary"
+                return True
+            if self._is_in_main():
+                self._last_return_page = "page_main"
+                logger.info(
+                    "AlchemistTower: settled on page_main after BACK; stopping safely"
+                )
+                return True
         logger.warning("AlchemistTower: timed out returning to page_sanctuary")
         return False
+
+    def _poll_tab1_core_select_page(
+        self,
+    ) -> list[tuple[str, tuple[int, int, int, int]]] | None:
+        """Bounded short poll waiting for the Tab 1 equipment-core selection page."""
+        timeout = Timer(self.TAB1_CORE_PAGE_WAIT_TIMEOUT_SECONDS, count=0).start()
+        for poll_idx in range(self.TAB1_CORE_PAGE_WAIT_MAX_POLLS):
+            if poll_idx > 0:
+                if timeout.reached():
+                    break
+                self._sleep_if_supported(self.CORE_STOCK_WAIT_POLL_INTERVAL_SECONDS)
+            self.device.screenshot()
+            if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
+                return None
+            page_ocr = self._ocr_area_items(FULL_SCREEN_OCR_AREA, "AlchemistTab1CorePage")
+            if is_tab1_core_select_page(page_ocr):
+                return page_ocr
+        return None
+
+    def _exit_tab1_core_select_page(self) -> bool:
+        """Return from the Tab 1 core-selection page back to the Tab 1 dual-card screen."""
+        for attempt in range(3):
+            if self.device.image is None:
+                self.device.screenshot()
+            if self._is_in_sanctuary() or self._is_in_main():
+                return False
+            if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
+                self._cancel_popup_or_raise(reason="popup_exiting_tab1_core_page")
+            if self._appear_button(TOUCH_TO_CLOSE) and not self._dismiss_safe_reward_overlay():
+                return False
+            cards = parse_weekly_charm_cards(
+                self._ocr_area_items(TAB1_CARDS_AREA, "AlchemistTab1Cards")
+            )
+            if (
+                cards["equipment_charm"].status != "unknown"
+                and cards["accessory_charm"].status != "unknown"
+            ):
+                return True
+            if attempt > 0:
+                self._sleep_if_supported(0.4)
+            if self._appear_button(BACK):
+                self.device.click(BACK)
+            else:
+                self.device.click(BACK_FALLBACK_BUTTON)
+            self._sleep_if_supported(0.6)
+            self.device.screenshot()
+
+        cards = parse_weekly_charm_cards(
+            self._ocr_area_items(TAB1_CARDS_AREA, "AlchemistTab1Cards")
+        )
+        return (
+            cards["equipment_charm"].status != "unknown"
+            and cards["accessory_charm"].status != "unknown"
+        )
 
     def _poll_equipment_core_counter(self) -> tuple[int, int] | None:
         """Bounded short poll waiting for Tab 1 craft popup / equipment core stock OCR."""
@@ -1615,11 +2071,11 @@ class AlchemistTower(UI):
         return None
 
     def _run_weekly_charms(self) -> tuple[bool, bool]:
-        """Run Tab 1 weekly charm crafting using equipment cores only.
+        """Run Tab 1 weekly charm crafting via the multi-set equipment-core selection page.
 
         Returns:
             ``(ok, completed_week)`` where ``completed_week=True`` strictly when both
-            charm cards are verified at ``0/4`` on live OCR.
+            charm cards are verified at ``0/4`` on live OCR after returning to Tab 1.
         """
         floor = _config_int_nonneg(
             self.config,
@@ -1656,11 +2112,12 @@ class AlchemistTower(UI):
                 return True, True
 
             target_card = eq_card if eq_card.status == "craftable" else acc_card
-            if target_card.craft_button_area is None:
+            if target_card.craft_button_area is None or target_card.remain is None:
                 return False, False
+            prev_remain = target_card.remain
 
             logger.info(
-                f"AlchemistTower: crafting {target_card.kind} "
+                f"AlchemistTower: opening core selection for {target_card.kind} "
                 f"({target_card.remain}/{target_card.total})"
             )
             if not self._safe_click(
@@ -1670,32 +2127,137 @@ class AlchemistTower(UI):
             ):
                 return False, False
             steps += 1
-            # Bounded short poll waiting for craft popup / equipment core stock to render.
-            core_counter = self._poll_equipment_core_counter()
-            if core_counter is None:
+
+            core_page_ocr = self._poll_tab1_core_select_page()
+            if core_page_ocr is None:
                 logger.warning(
-                    "AlchemistTower: failed to read live equipment core stock; "
-                    "aborting fail-closed without confirming craft"
+                    "AlchemistTower: failed to confirm Tab 1 equipment-core selection page; "
+                    "aborting fail-closed without clicking craft"
                 )
                 if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
-                    self._cancel_popup_or_raise(reason="unreadable_equipment_core_stock")
+                    self._cancel_popup_or_raise(reason="unexpected_popup_instead_of_core_page")
                 return False, False
 
-            cur_core, req_core = core_counter
-            if not has_enough_material(cur_core, req_core, floor):
-                logger.info(
-                    f"AlchemistTower: equipment core below floor "
-                    f"(stock={cur_core}, required={req_core}, floor={floor}); stopping cleanly"
+            needed_counter = parse_tab1_core_needed_counter(core_page_ocr)
+            if needed_counter is None:
+                logger.warning(
+                    "AlchemistTower: unable to read Tab 1 所需材料 counter on core selection page; "
+                    "exiting fail-closed"
                 )
-                if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
-                    self._cancel_popup_or_raise(reason="equipment_core_below_floor")
+                self._exit_tab1_core_select_page()
+                return False, False
+            _, needed_max = needed_counter
+
+            cells = parse_tab1_core_stock_cells(core_page_ocr)
+            register_max_checked = self._is_register_max_checked()
+            sel_status, sel_box, sel_stock = select_safe_core_cell(
+                cells,
+                needed_max=needed_max,
+                floor=floor,
+                register_max_checked=register_max_checked,
+                unit_cost=TAB1_CORE_COST_PER_CHARM,
+            )
+            if sel_status != "ok" or sel_box is None:
+                logger.info(
+                    f"AlchemistTower: equipment core selection stopped safely "
+                    f"(reason={sel_status}, max_stock={sel_stock}, needed_max={needed_max}, "
+                    f"floor={floor}, register_max_checked={register_max_checked}); "
+                    "returning to Tab 1 without locking week"
+                )
+                self._exit_tab1_core_select_page()
                 return True, False
 
+            if not self._safe_click(sel_box, f"AlchemistCoreCell_{sel_stock}"):
+                self._exit_tab1_core_select_page()
+                return False, False
+            self._sleep_if_supported(0.4)
+            self.device.screenshot()
+
+            if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
+                self._cancel_popup_or_raise(reason="unexpected_popup_after_core_cell_click")
+                return False, False
+
+            after_select_ocr = self._ocr_area_items(
+                FULL_SCREEN_OCR_AREA, "AlchemistTab1CoreSelected"
+            )
+            needed_after = parse_tab1_core_needed_counter(after_select_ocr)
+            craft_btn = parse_tab1_craft_times_button(after_select_ocr)
+            if (
+                needed_after is None
+                or needed_after[0] < TAB1_CORE_COST_PER_CHARM
+                or craft_btn is None
+                or craft_btn[0] < 1
+            ):
+                logger.warning(
+                    f"AlchemistTower: post-selection verification failed "
+                    f"(needed={needed_after}, craft_btn={craft_btn}); aborting fail-closed"
+                )
+                self._exit_tab1_core_select_page()
+                return False, False
+
+            committed_cores = needed_after[0]
+            if sel_stock - committed_cores < floor:
+                logger.warning(
+                    f"AlchemistTower: committed core count would breach floor "
+                    f"(stock={sel_stock}, committed={committed_cores}, floor={floor}); "
+                    "aborting without clicking craft"
+                )
+                self._exit_tab1_core_select_page()
+                return True, False
+
+            craft_times, craft_btn_area = craft_btn
+            logger.info(
+                f"AlchemistTower: crafting {target_card.kind} x{craft_times} "
+                f"(cores={committed_cores}/{needed_after[1]}, stock={sel_stock}, floor={floor})"
+            )
+            if not self._safe_click(
+                craft_btn_area,
+                f"AlchemistTab1CoreCraft_{target_card.kind}",
+                label_text=f"炼制{craft_times}次",
+            ):
+                self._exit_tab1_core_select_page()
+                return False, False
+            self._sleep_if_supported(0.4)
+            self.device.screenshot()
+
             required_groups, forbidden_kws = build_weekly_charm_confirm_rules(target_card.kind)
-            if not self._confirm_craft_popup_two_frames(
+
+            def _weekly_direct_complete(
+                _kind: str = target_card.kind, _prev_remain: int = prev_remain
+            ) -> bool:
+                check_items = self._ocr_area_items(
+                    FULL_SCREEN_OCR_AREA, "AlchemistTab1PostCraftCheck"
+                )
+                joined = " ".join(t for t, _ in _filter_popup_overlay_items(check_items))
+                if (
+                    contains_forbidden_alchemist_spend_text(joined)
+                    or FORBIDDEN_EQUIPMENT_CONSUME_RE.search(joined)
+                ):
+                    return False
+                joined_norm = normalize_alchemist_text(joined)
+                if any(kw in joined_norm for kw in _REWARD_RESULT_KEYWORDS):
+                    return True
+                updated_cards = parse_weekly_charm_cards(check_items)
+                updated = updated_cards[_kind]
+                return (
+                    updated.remain is not None
+                    and updated.total is not None
+                    and updated.remain < _prev_remain
+                )
+
+            if not self._confirm_or_complete_craft(
                 required_keyword_groups=required_groups,
                 forbidden_extra_keywords=forbidden_kws,
+                direct_complete_check=_weekly_direct_complete,
             ):
+                self._exit_tab1_core_select_page()
+                return False, False
+
+            # Ensure we are back on Tab 1 dual-card screen before re-verifying quotas.
+            if not self._exit_tab1_core_select_page():
+                logger.warning(
+                    "AlchemistTower: unable to confirm return to Tab 1 card screen after craft"
+                )
                 return False, False
 
         logger.warning("AlchemistTower: weekly charm craft loop reached step limit")
@@ -1710,6 +2272,13 @@ class AlchemistTower(UI):
 
     def _run_monthly_gems(self) -> tuple[bool, bool]:
         """Run Tab 2 monthly conversion gem crafting with strict whitelist & zero extraction.
+
+        Live flow (06c -> 06e -> 06f):
+        1. Click target set icon -> verify no popup/extract entered.
+        2. Click target stat row -> verify no popup/extract entered.
+        3. Verify center full title matches BOTH set AND stat (e.g. ``上级速度转换石【速度套装】``),
+           verify remaining monthly quota ``N/2`` (``N >= 1``) and powder ``>= required + floor``.
+        4. Click craft button and complete via strict confirm/direct-result handling.
 
         Returns:
             ``(ok, completed_month)`` where ``completed_month=True`` strictly when the
@@ -1774,7 +2343,7 @@ class AlchemistTower(UI):
         for _ in range(scroll_steps):
             self._scroll_gem_set_grid_down()
 
-        # Select target set and verify via center-panel OCR before any craft click.
+        # Step 1: Click target set icon and verify no unexpected popup/extract opened.
         if not self._safe_click(set_area, f"AlchemistGemSet_{target_set}"):
             return False, False
         self._sleep_if_supported(0.4)
@@ -1786,11 +2355,41 @@ class AlchemistTower(UI):
                 self._cancel_popup_or_raise(reason="unexpected_popup_on_monthly_tab")
                 return False, False
 
-            screen_ocr = self._ocr_area_items(FULL_SCREEN_OCR_AREA, "AlchemistTab2State")
-            if not verify_selected_gem_set_name(screen_ocr, target_set):
+            pre_stat_ocr = self._ocr_area_items(FULL_SCREEN_OCR_AREA, "AlchemistTab2State")
+            pre_quota = parse_monthly_gem_set_quota(pre_stat_ocr)
+            if pre_quota is not None and pre_quota[0] == 0:
+                logger.info(
+                    f"AlchemistTower: target set {target_set!r} verified at 0/{pre_quota[1]}"
+                )
+                return True, True
+
+            # Step 2: Locate and click target stat row before reading full center title.
+            stat_hit = find_monthly_gem_stat_button(pre_stat_ocr, target_stat)
+            if stat_hit is None:
                 logger.warning(
-                    f"AlchemistTower: OCR failed to verify selected set={target_set!r}; "
-                    "aborting fail-closed without clicking craft"
+                    f"AlchemistTower: unable to locate stat button {target_stat!r}; "
+                    "abort fail-closed"
+                )
+                return False, False
+
+            stat_label, stat_area = stat_hit
+            if not self._safe_click(
+                stat_area, f"AlchemistGemStat_{target_stat}", label_text=stat_label
+            ):
+                return False, False
+            self._sleep_if_supported(0.4)
+            self.device.screenshot()
+
+            if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
+                self._cancel_popup_or_raise(reason="unexpected_popup_after_stat_click")
+                return False, False
+
+            # Step 3: Verify center full title matches BOTH set AND stat, plus quota & powder.
+            screen_ocr = self._ocr_area_items(FULL_SCREEN_OCR_AREA, "AlchemistTab2Selected")
+            if not verify_selected_gem_title(screen_ocr, target_set, target_stat):
+                logger.warning(
+                    f"AlchemistTower: center title OCR failed dual verification for "
+                    f"set={target_set!r}, stat={target_stat!r}; aborting fail-closed without clicking craft"
                 )
                 return False, False
 
@@ -1821,21 +2420,6 @@ class AlchemistTower(UI):
                 )
                 return True, False
 
-            stat_hit = find_monthly_gem_stat_button(screen_ocr, target_stat)
-            if stat_hit is None:
-                logger.warning(
-                    f"AlchemistTower: unable to locate stat button {target_stat!r}; "
-                    "abort fail-closed"
-                )
-                return False, False
-
-            stat_label, stat_area = stat_hit
-            if not self._safe_click(
-                stat_area, f"AlchemistGemStat_{target_stat}", label_text=stat_label
-            ):
-                return False, False
-            self._sleep_if_supported(0.3)
-
             logger.info(
                 f"AlchemistTower: crafting monthly gem set={target_set}, stat={target_stat} "
                 f"(quota={remain_quota}/{total_quota}, powder={cur_powder}/{req_powder})"
@@ -1849,9 +2433,27 @@ class AlchemistTower(UI):
             self.device.screenshot()
 
             required_groups, forbidden_kws = build_monthly_gem_confirm_rules(target_set)
-            if not self._confirm_craft_popup_two_frames(
+
+            def _monthly_direct_complete(_prev_quota: int = remain_quota) -> bool:
+                check_items = self._ocr_area_items(
+                    FULL_SCREEN_OCR_AREA, "AlchemistTab2PostCraftCheck"
+                )
+                joined = " ".join(t for t, _ in _filter_popup_overlay_items(check_items))
+                if (
+                    contains_forbidden_alchemist_spend_text(joined)
+                    or FORBIDDEN_EQUIPMENT_CONSUME_RE.search(joined)
+                ):
+                    return False
+                joined_norm = normalize_alchemist_text(joined)
+                if any(kw in joined_norm for kw in _REWARD_RESULT_KEYWORDS):
+                    return True
+                updated_quota = parse_monthly_gem_set_quota(check_items)
+                return updated_quota is not None and updated_quota[0] < _prev_quota
+
+            if not self._confirm_or_complete_craft(
                 required_keyword_groups=required_groups,
                 forbidden_extra_keywords=forbidden_kws,
+                direct_complete_check=_monthly_direct_complete,
             ):
                 return False, False
 
