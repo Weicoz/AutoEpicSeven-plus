@@ -1,7 +1,7 @@
-# ruff: noqa: E402
 """Portrait, same-card selection, default configuration and Ogre regressions."""
 
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -17,9 +17,14 @@ from tasks.dungeon.assets.assets_dungeon_configs_combat_element_hunt import (
 from tasks.dungeon.assets.assets_dungeon_configs_combat_hunt_boss import (
     HUNT_CARD_SEARCH,
     HUNT_CARD_SELECTED,
+    OGRE_DIMENSIONAL,
 )
 from tasks.dungeon.dungeon import Combat
-from tasks.dungeon.hunt import HUNT_BOSSES, HUNT_BOSS_ELEMENTS
+from tasks.dungeon.entry import (
+    OGRE_DIMENSIONAL_SAFE_CLICK,
+    matches_ogre_dimensional_card_text,
+)
+from tasks.dungeon.hunt import HUNT_BOSS_ELEMENTS, HUNT_BOSSES
 from tasks.dungeon.plan import HUNT_PLAN
 from tests.support.hunt import DARK_HUNTS, ELEMENT_HUNTS, HuntReplay, hunt_image
 from tests.support.offline import ControlledClock
@@ -238,3 +243,67 @@ class HuntBossTests(unittest.TestCase):
         self.assertIn("Combat.Combat.HuntBoss", hidden)
         self.assertNotIn("Combat.Combat.Element", hidden)
         self.assertNotIn("Combat.Combat.AltarGrade", hidden)
+
+    def test_ogre_dimensional_banner_occlusion_uses_ocr_fallback_to_enter_prepare_page(self):
+        """B2 regression: top maintenance/marquee banner occludes OGRE_DIMENSIONAL (865,149..957,168);
+        when OGRE stays selected and lower card OCR confirms 讨伐异界, click safe lower card area.
+        """
+        occluded = hunt_image(DARK_HUNTS).copy()
+        occluded[115:175, 355:930] = 240
+        self.assertFalse(OGRE_DIMENSIONAL.match_template_color(occluded))
+
+        self.assertTrue(matches_ogre_dimensional_card_text("讨伐异界 完成"))
+        self.assertTrue(matches_ogre_dimensional_card_text("Dimensional Hunt"))
+        self.assertFalse(matches_ogre_dimensional_card_text("讨伐中级 完成"))
+        self.assertFalse(matches_ogre_dimensional_card_text(""))
+
+        replay = self.replay([occluded] * 25, "Ogre")
+        replay.task._is_prepare_page = lambda: len(replay.actions) >= 1
+        with (
+            patch.object(replay.task, "_is_stage_page", return_value=True),
+            patch.object(
+                replay.task,
+                "_ocr_ogre_dimensional_card_text",
+                return_value="讨伐异界 完成 可在讨伐异界中获得异界传说级别装备。",
+            ),
+        ):
+            self.assertTrue(replay.task._enter_prepare_page(HUNT_PLAN))
+        self.assertEqual(len(replay.actions), 1)
+        self.assertEqual(replay.actions[0][1], OGRE_DIMENSIONAL_SAFE_CLICK.name)
+        self.assertEqual(replay.actions[0][2], OGRE_DIMENSIONAL_SAFE_CLICK.button)
+
+    def test_ogre_dimensional_ocr_fallback_fail_closed_when_not_selected_or_text_mismatch(self):
+        occluded = hunt_image(DARK_HUNTS).copy()
+        occluded[115:175, 355:930] = 240
+
+        # 1) Wrong card text -> never clicks
+        replay1 = self.replay([occluded] * 100, "Ogre")
+        replay1.task.COMBAT_PREPARE_TIMEOUT_SECONDS = 5
+        replay1.task._is_prepare_page = lambda: False
+        with (
+            patch.object(replay1.task, "_is_stage_page", return_value=True),
+            patch.object(
+                replay1.task,
+                "_ocr_ogre_dimensional_card_text",
+                return_value="讨伐中级 完成",
+            ),
+        ):
+            self.assertFalse(replay1.task._enter_prepare_page(HUNT_PLAN))
+        self.assertEqual(replay1.actions, [])
+
+        # 2) OGRE not selected -> never clicks even if OCR would match
+        replay2 = self.replay([occluded] * 100, "Ogre")
+        replay2.task.COMBAT_PREPARE_TIMEOUT_SECONDS = 5
+        replay2.task._is_prepare_page = lambda: False
+        with (
+            patch.object(replay2.task, "_is_stage_page", return_value=True),
+            patch.object(replay2.task, "_is_selected_hunt_boss", return_value=False),
+            patch.object(
+                replay2.task,
+                "_ocr_ogre_dimensional_card_text",
+                return_value="讨伐异界",
+            ) as ocr_mock,
+        ):
+            self.assertFalse(replay2.task._enter_prepare_page(HUNT_PLAN))
+        self.assertEqual(replay2.actions, [])
+        ocr_mock.assert_not_called()

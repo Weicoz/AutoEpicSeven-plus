@@ -1076,6 +1076,70 @@ class OtherworldCoreBurnTests(unittest.TestCase):
                 msg=f"Missing ShadowCommissionWarnThreshold in {lang}",
             )
 
+    def test_b1_normal_session_settled_still_runs_otherworld_core_burn_before_delay(self):
+        """B1 regression: settling a regular background repeat session must not bypass
+        _run_otherworld_core_burn_if_ready() before _combat_delay_after_settled().
+        """
+        task = _make_stub_combat()
+        task.config.Emulator_PackageName = "com.stove.epic7.google"
+        task.config.Combat_HuntBoss = "Wyvern"
+        task.config.Combat_OtherworldCoreBurnEnable = True
+
+        active_session = {
+            "domain": "Hunt",
+            "element": "Fire",
+            "grade": "Hell",
+            "source": "background",
+            "state": "running",
+        }
+        runtime_state = {"active": True}
+
+        call_order: list[str] = []
+
+        def _burn_side_effect():
+            call_order.append("otherworld_burn")
+            return 2
+
+        def _delay_side_effect():
+            call_order.append("delay_after_settled")
+
+        task._rune_balance_enabled = MagicMock(return_value=False)
+        task._new_daily_combat_budget = MagicMock(return_value=SimpleNamespace(active=False))
+        task._prepare_background_repeat_check_context = MagicMock()
+        task._adopt_existing_background_repeat_combat = MagicMock()
+        task._combat_runtime_active = MagicMock(side_effect=lambda: runtime_state["active"])
+        task._combat_runtime_session = MagicMock(return_value=active_session)
+        task._is_repeat_result_window = MagicMock(return_value=False)
+        task.is_in_main = MagicMock(return_value=True)
+        task._watch_repeat_combat = MagicMock(return_value="finished")
+        task._settle_daily_repeat_budget = MagicMock()
+        task._combat_runtime_clear = MagicMock(
+            side_effect=lambda: runtime_state.__setitem__("active", False)
+        )
+        task._urgent_tasks_enabled = MagicMock(return_value=False)
+        task._run_otherworld_core_burn_if_ready = MagicMock(side_effect=_burn_side_effect)
+        task._rune_balance_after_settled = MagicMock()
+        task._schedule_rewards_if_needed = MagicMock()
+        task._combat_delay_after_settled = MagicMock(side_effect=_delay_side_effect)
+
+        with patch("tasks.dungeon.dungeon.server.lang", "global_cn"):
+            self.assertTrue(task.run(resume_only=False))
+
+        task._run_otherworld_core_burn_if_ready.assert_called_once()
+        task._combat_delay_after_settled.assert_called_once()
+        self.assertEqual(call_order, ["otherworld_burn", "delay_after_settled"])
+        # completed_sessions = 1 (settled normal) + 2 (otherworld burn) = 3
+        task._schedule_rewards_if_needed.assert_called_once_with(3, runtime_active=False)
+        # Persistent HuntBoss must remain untouched
+        self.assertEqual(task.config.Combat_HuntBoss, "Wyvern")
+
+        # When resume_only=True, only settle the background session without starting new core burn.
+        runtime_state["active"] = True
+        task._run_otherworld_core_burn_if_ready.reset_mock()
+        with patch("tasks.dungeon.dungeon.server.lang", "global_cn"):
+            self.assertTrue(task.run(resume_only=True))
+        task._run_otherworld_core_burn_if_ready.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

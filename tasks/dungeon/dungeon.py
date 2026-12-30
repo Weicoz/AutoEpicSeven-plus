@@ -787,6 +787,9 @@ class Combat(
                 f"global-server Chinese only, skip language={server.lang}"
             )
 
+        if not resume_only:
+            completed_sessions += self._run_otherworld_core_burn_if_ready()
+
         if normal_session_settled:
             self._rune_balance_after_settled(settled_session)
             self._schedule_rewards_if_needed(
@@ -795,8 +798,6 @@ class Combat(
             )
             self._combat_delay_after_settled()
             return True
-
-        completed_sessions += self._run_otherworld_core_burn_if_ready()
 
         domain = self._dungeon_domain()
 

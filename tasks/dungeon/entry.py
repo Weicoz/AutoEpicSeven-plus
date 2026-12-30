@@ -1,9 +1,9 @@
-from module.base.button import ButtonWrapper
+from module.base.button import Button, ButtonWrapper, ClickButton
 from module.base.timer import Timer
 from module.exception import RequestHumanTakeover
 from module.game_info.context import level_cap
 from module.logger import logger
-from module.ocr.ocr import Digit
+from module.ocr.ocr import Digit, OcrWhiteLetterOnComplexBackground
 from tasks.base.assets.assets_base_page import BACK, MAIN_GOTO_COMBAT
 from tasks.base.assets.assets_base_popup import (
     NETWORK_ERROR_ABNORMAL,
@@ -35,6 +35,44 @@ class CombatDigit(Digit):
         result = result.replace("I", "1").replace("l", "1").replace("|", "1")
         result = result.replace(" ", "")
         return super().after_process(result)
+
+
+# Ogre's sole Dimensional card spans (768, 148, 994, 338). System maintenance /
+# marquee banners occupy (355..930, 115..175) and occlude the narrow top-border
+# OGRE_DIMENSIONAL template at (865, 149, 957, 168). OCR below the banner and
+# click the unobstructed lower half when OGRE is still verified selected.
+OGRE_DIMENSIONAL_OCR_AREA: tuple[int, int, int, int] = (768, 170, 994, 338)
+OGRE_DIMENSIONAL_OCR_BUTTON = ButtonWrapper(
+    name="OGRE_DIMENSIONAL_OCR_AREA",
+    share=Button(
+        file="",
+        area=OGRE_DIMENSIONAL_OCR_AREA,
+        search=OGRE_DIMENSIONAL_OCR_AREA,
+        color=(0, 0, 0),
+        button=OGRE_DIMENSIONAL_OCR_AREA,
+    ),
+)
+OGRE_DIMENSIONAL_SAFE_CLICK = ClickButton(
+    (785, 225, 975, 315), name="OGRE_DIMENSIONAL_OCR_FALLBACK"
+)
+OGRE_DIMENSIONAL_OCR_KEYWORDS: tuple[str, ...] = (
+    "讨伐异界",
+    "討伐異界",
+    "异界",
+    "異界",
+    "dimensional",
+    "otherworld",
+)
+OGRE_DIMENSIONAL_OCR_FALLBACK_DELAY_SECONDS = 2.0
+
+
+def matches_ogre_dimensional_card_text(text: str | None) -> bool:
+    """Return True when OCR text from Ogre's top card confirms Dimensional Hunt."""
+    raw = str(text or "").strip()
+    if not raw:
+        return False
+    compact = "".join(raw.split()).lower()
+    return any(kw in compact for kw in OGRE_DIMENSIONAL_OCR_KEYWORDS)
 
 
 class CombatEntryMixin:
@@ -297,6 +335,36 @@ class CombatEntryMixin:
                 selected_confirm.clear()
                 continue
 
+    def _ocr_ogre_dimensional_card_text(self) -> str:
+        ocr = OcrWhiteLetterOnComplexBackground(
+            OGRE_DIMENSIONAL_OCR_BUTTON,
+            lang=self._ocr_lang(),
+            name="OgreDimensionalCard",
+        )
+        results = ocr.detect_and_ocr(self.device.image)
+        texts = [
+            str(getattr(row, "ocr_text", "") or "").strip()
+            for row in results
+            if str(getattr(row, "ocr_text", "") or "").strip()
+        ]
+        return " ".join(texts)
+
+    def _try_click_ogre_dimensional_ocr_fallback(self, plan: CombatPlan) -> bool:
+        """Fail-closed OCR fallback when top marquee/maintenance banner occludes OGRE_DIMENSIONAL."""
+        if not self._is_stage_page(plan):
+            return False
+        if not self._is_selected_hunt_boss(self._hunt_boss_button()):
+            return False
+        card_text = self._ocr_ogre_dimensional_card_text()
+        if not matches_ogre_dimensional_card_text(card_text):
+            return False
+        logger.info(
+            "Combat: OGRE_DIMENSIONAL template missed (e.g. top banner occlusion); "
+            f"OCR fallback matched {card_text!r}, clicking safe lower card area"
+        )
+        self.device.click(OGRE_DIMENSIONAL_SAFE_CLICK)
+        return True
+
     def _enter_prepare_page(self, plan: CombatPlan, skip_first_screenshot=True) -> bool:
         """
         Enter the prepare page for the selected grade.
@@ -306,15 +374,20 @@ class CombatEntryMixin:
             out: prepare page
         """
         grade_name = self._combat_grade()
+        is_ogre_dimensional = plan.name == "Hunt" and self._hunt_boss() == "Ogre"
         grade_button = (
             OGRE_DIMENSIONAL
-            if plan.name == "Hunt" and self._hunt_boss() == "Ogre"
+            if is_ogre_dimensional
             else plan.grades[grade_name]
         )
         logger.info(f"Combat: select grade {grade_name}")
 
         timeout = Timer(self.COMBAT_PREPARE_TIMEOUT_SECONDS, count=90).start()
         grade_pending = Timer(self.COMBAT_GRADE_PENDING_SECONDS, count=0).clear()
+        ogre_ocr_fallback_arm = Timer(
+            OGRE_DIMENSIONAL_OCR_FALLBACK_DELAY_SECONDS, count=0
+        ).start()
+        ogre_ocr_click_interval = Timer(1.5, count=0).clear()
 
         while 1:
             if skip_first_screenshot:
@@ -338,5 +411,17 @@ class CombatEntryMixin:
 
             if self.appear_then_click(grade_button, interval=1):
                 grade_pending.reset()
+                ogre_ocr_fallback_arm.reset()
+                timeout.reset()
+                continue
+
+            if (
+                is_ogre_dimensional
+                and ogre_ocr_fallback_arm.reached()
+                and ogre_ocr_click_interval.reached()
+                and self._try_click_ogre_dimensional_ocr_fallback(plan)
+            ):
+                grade_pending.reset()
+                ogre_ocr_click_interval.reset()
                 timeout.reset()
                 continue
