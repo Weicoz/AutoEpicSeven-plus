@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import numpy as np
 
+from module.base.utils.utils import area_offset
 from module.config.config_updater import ConfigUpdater
 from module.exception import RequestHumanTakeover
 from tasks.base.assets.assets_base_main_page import POPUP_OVERLAY, WHITE_STAR
@@ -35,6 +36,7 @@ from tasks.sanctuary.alchemist_tower import (
     TAB_GEM_BUTTON,
     AlchemistTower,
     _filter_popup_overlay_items,
+    _valid_box4,
     build_monthly_gem_confirm_rules,
     build_weekly_charm_confirm_rules,
     contains_forbidden_alchemist_spend_text,
@@ -2976,6 +2978,158 @@ class AlchemistTowerStateMachineTests(unittest.TestCase):
                 wrapper, ocr_btn = worker._find_alchemist_popup_confirm_button()
                 self.assertIsNone(wrapper)
                 self.assertEqual(ocr_btn, tab1_btn)
+
+    def test_valid_box4_and_popup_confirm_numpy_and_boundary_guards(self):
+        """R1 regression: numpy scalar boxes, _valid_box4 abnormal inputs, exact gap/row bounds, cross-row poison."""
+        # 1) _valid_box4 accepts Python int/float and numpy integer/floating scalars (incl. area_offset).
+        np32_box = area_offset((450, 510, 490, 530), np.array([14, 16], dtype=np.int32))
+        np64_box = area_offset((450, 510, 490, 530), np.array([14, 16], dtype=np.int64))
+        self.assertTrue(all(isinstance(v, np.int32) for v in np32_box))
+        self.assertTrue(all(isinstance(v, np.int64) for v in np64_box))
+        self.assertEqual(_valid_box4(np32_box), (464, 526, 504, 546))
+        self.assertEqual(_valid_box4(np64_box), (464, 526, 504, 546))
+        self.assertEqual(
+            _valid_box4((np.float32(464.0), np.float64(526.0), 504.0, 546)),
+            (464, 526, 504, 546),
+        )
+
+        # 2) _valid_box4 rejects bool/np.bool_, inverted boxes, zero-area boxes, NaN/Inf without raising.
+        invalid_boxes: list[Any] = [
+            (True, 10, 50, 60),
+            (0, False, 50, 60),
+            (np.bool_(True), 10, 50, 60),
+            (0, np.bool_(False), 50, 60),
+            (504, 526, 464, 546),  # inverted x2 < x1
+            (464, 546, 504, 526),  # inverted y2 < y1
+            (504, 546, 464, 526),  # inverted both
+            (464, 526, 464, 546),  # zero width (x2 == x1)
+            (464, 526, 504, 526),  # zero height (y2 == y1)
+            (500, 500, 500, 500),  # zero area point
+            (float("nan"), 526, 504, 546),
+            (464, float("inf"), 504, 546),
+            (464, 526, float("-inf"), 546),
+            (np.float64("nan"), 526, 504, 546),
+            (464, 526, np.float64("inf"), 546),
+            None,
+            [464, 526, 504, 546],
+            (464, 526, 504),
+            ("464", 526, 504, 546),
+        ]
+        for bad_box in invalid_boxes:
+            self.assertIsNone(
+                _valid_box4(bad_box),
+                msg=f"_valid_box4 should return None for {bad_box!r}",
+            )
+
+        # 3) _find_alchemist_popup_confirm_button with real numpy POPUP_CANCEL.button (np.int32 & np.int64).
+        worker, _cfg, _dev = self._make_worker()
+
+        class _NumpyCancelStub:
+            def __init__(self, button):
+                self.button = button
+
+            def match_template_color(self, _img):
+                return True
+
+        off_row_fake = ("炼制", (700, 435, 745, 458))
+        live_06h_real = ("炼制", (803, 524, 849, 550))
+        for np_cancel in (
+            np32_box,
+            np64_box,
+            (np.int32(464), np.int32(526), np.int32(504), np.int32(546)),
+            (np.int64(464), np.int64(526), np.int64(504), np.int64(546)),
+        ):
+            # Off-row fake alone MUST be blocked.
+            with (
+                patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+                patch(
+                    "tasks.sanctuary.alchemist_tower.POPUP_CANCEL",
+                    _NumpyCancelStub(np_cancel),
+                ),
+                patch.object(worker, "_ocr_area_items", return_value=[off_row_fake]),
+            ):
+                wrapper, ocr_btn = worker._find_alchemist_popup_confirm_button()
+                self.assertIsNone(wrapper)
+                self.assertIsNone(ocr_btn)
+
+            # Off-row fake placed BEFORE real 06h '炼制' MUST be skipped; same-row 06h real hits.
+            with (
+                patch.object(POPUP_CONFIRM, "match_template_color", return_value=False),
+                patch(
+                    "tasks.sanctuary.alchemist_tower.POPUP_CANCEL",
+                    _NumpyCancelStub(np_cancel),
+                ),
+                patch.object(
+                    worker,
+                    "_ocr_area_items",
+                    return_value=[off_row_fake, live_06h_real],
+                ),
+            ):
+                wrapper, ocr_btn = worker._find_alchemist_popup_confirm_button()
+                self.assertIsNone(wrapper)
+                self.assertEqual(ocr_btn, live_06h_real)
+
+        # 4) Exact horizontal gap (cancel_box[2] + 39 vs + 40) and vertical center delta (45.0 vs 45.5).
+        # cancel_box right edge = 620, cancel_cy = 500.0; all candidate boxes lie within safe area.
+        boundary_cancel = (560, 490, 620, 510)
+        self.assertIsNone(
+            find_alchemist_popup_confirm_button_in_items(
+                [("炼制", (659, 490, 705, 510))],
+                cancel_box=boundary_cancel,
+            )
+        )
+        self.assertEqual(
+            find_alchemist_popup_confirm_button_in_items(
+                [("炼制", (660, 490, 706, 510))],
+                cancel_box=boundary_cancel,
+            ),
+            ("炼制", (660, 490, 706, 510)),
+        )
+        # Vertical center delta == 45.0 accepted (both above cy=455.0 and below cy=545.0).
+        self.assertEqual(
+            find_alchemist_popup_confirm_button_in_items(
+                [("炼制", (700, 445, 746, 465))],
+                cancel_box=boundary_cancel,
+            ),
+            ("炼制", (700, 445, 746, 465)),
+        )
+        self.assertEqual(
+            find_alchemist_popup_confirm_button_in_items(
+                [("炼制", (700, 535, 746, 555))],
+                cancel_box=boundary_cancel,
+            ),
+            ("炼制", (700, 535, 746, 555)),
+        )
+        # Vertical center delta == 45.5 rejected (both above cy=454.5 and below cy=545.5).
+        self.assertIsNone(
+            find_alchemist_popup_confirm_button_in_items(
+                [("炼制", (700, 444, 746, 465))],
+                cancel_box=boundary_cancel,
+            )
+        )
+        self.assertIsNone(
+            find_alchemist_popup_confirm_button_in_items(
+                [("炼制", (700, 535, 746, 556))],
+                cancel_box=boundary_cancel,
+            )
+        )
+
+        # 5) Cross-row forbidden or cancel text inside POPUP_CONFIRM_BUTTON_SAFE_AREA rejects whole zone
+        # even when a valid same-row '炼制' button is present.
+        for poison_item in (
+            ("确认萃取", (680, 435, 780, 458)),
+            ("消耗100天空石", (680, 435, 820, 458)),
+            ("消耗已选装备", (680, 435, 820, 458)),
+            ("取消", (680, 435, 740, 458)),
+            ("返回", (680, 435, 740, 458)),
+        ):
+            self.assertIsNone(
+                find_alchemist_popup_confirm_button_in_items(
+                    [live_06h_real, poison_item],
+                    cancel_box=(464, 526, 504, 546),
+                ),
+                msg=f"Cross-row poison {poison_item!r} must reject entire safe zone",
+            )
 
 
 if __name__ == "__main__":

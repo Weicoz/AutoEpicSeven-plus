@@ -18,6 +18,7 @@ Strictly zero-extract, zero-skystone, zero-equipment-spend, and fail-closed:
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -1355,14 +1356,26 @@ def verify_selected_gem_title(
 
 
 def _valid_box4(box: Any) -> tuple[int, int, int, int] | None:
-    """Return a normalized 4-int bounding box tuple, or ``None`` if invalid."""
-    if (
-        isinstance(box, tuple)
-        and len(box) == 4
-        and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in box)
-    ):
-        return (int(box[0]), int(box[1]), int(box[2]), int(box[3]))
-    return None
+    """Return a normalized non-degenerate 4-int bounding box tuple, or ``None`` if invalid."""
+    if not isinstance(box, tuple) or len(box) != 4:
+        return None
+    coords: list[int] = []
+    for v in box:
+        if isinstance(v, (bool, np.bool_)) or not isinstance(
+            v, (int, float, np.integer, np.floating)
+        ):
+            return None
+        try:
+            fv = float(v)
+        except OverflowError:
+            return None
+        if not math.isfinite(fv):
+            return None
+        coords.append(int(fv))
+    x1, y1, x2, y2 = coords
+    if x2 <= x1 or y2 <= y1:
+        return None
+    return (x1, y1, x2, y2)
 
 
 def find_alchemist_popup_confirm_button_in_items(
