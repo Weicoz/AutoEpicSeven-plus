@@ -2728,6 +2728,145 @@ class AlchemistTowerStateMachineTests(unittest.TestCase):
             (True, "ok"),
         )
 
+    def test_switch_to_tab2_aborts_on_unexpected_popup_before_and_after_click(self):
+        tab2_overlay_ocr = [
+            ("炼制转换石", (900, 82, 1040, 120)),
+            ("选择套装", (900, 138, 980, 165)),
+            ("选择能力值", (900, 328, 1000, 355)),
+            ("所需材料", (295, 485, 390, 515)),
+            ("181/84", (590, 485, 660, 515)),
+        ]
+
+        # 1) Popup already present before clicking TAB_GEM_BUTTON:
+        #    immediately cancel and return None with 0 clicks on TAB_GEM_BUTTON / set_area and 0 swipes.
+        for popup_kind in ("cancel", "confirm"):
+            for call_via_monthly in (False, True):
+                worker, cfg, dev = self._make_worker(
+                    monthly_enable=True,
+                    gem_set="Penetration",  # scroll_steps=1
+                    gem_stat="Speed",
+                    powder_floor=0,
+                )
+                state = {"popup_open": True}
+
+                def on_click_pre(name, _area, s=state):
+                    if name in (POPUP_CANCEL.name, "AlchemistPopupCancelOcr"):
+                        s["popup_open"] = False
+
+                dev.on_click = on_click_pre
+
+                def ocr_pre(area, _name, s=state):
+                    if area == POPUP_TEXT_AREA:
+                        return [("取消", (510, 446, 557, 476))] if s["popup_open"] else []
+                    return list(tab2_overlay_ocr)
+
+                with (
+                    patch.object(
+                        POPUP_CANCEL,
+                        "match_template_color",
+                        side_effect=lambda _img, k=popup_kind, s=state: k == "cancel"
+                        and s["popup_open"],
+                    ),
+                    patch.object(
+                        POPUP_CONFIRM,
+                        "match_template_color",
+                        side_effect=lambda _img, k=popup_kind, s=state: k == "confirm"
+                        and s["popup_open"],
+                    ),
+                    patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+                    patch.object(worker, "_ocr_area_items", side_effect=ocr_pre),
+                    patch.object(
+                        worker,
+                        "_cancel_popup_or_raise",
+                        wraps=worker._cancel_popup_or_raise,
+                    ) as cancel_spy,
+                ):
+                    if call_via_monthly:
+                        res = worker._run_monthly_gems()
+                        self.assertEqual(res, (False, False))
+                    else:
+                        self.assertIsNone(worker._switch_to_tab2())
+
+                cancel_spy.assert_called_once_with(reason="unexpected_popup_switching_tab2")
+                click_names = [n for n, _ in dev.clicks]
+                self.assertEqual(click_names.count(TAB_GEM_BUTTON.name), 0)
+                self.assertEqual(click_names.count("AlchemistGemSet_Penetration"), 0)
+                self.assertEqual(click_names.count(POPUP_CONFIRM.name), 0)
+                self.assertEqual(dev.swipes, [])
+                self.assertFalse(is_monthly_gem_done_this_month(cfg))
+
+        # 2) Popup appears right after clicking TAB_GEM_BUTTON + screenshot:
+        #    covers both semi-transparent overlay (background OCR still has Tab 2 keywords)
+        #    and occluded overlay (background OCR has no Tab 2 keywords).
+        for popup_kind in ("cancel", "confirm"):
+            for bg_mode, bg_ocr in (
+                ("semi_transparent_tab2_ocr", tab2_overlay_ocr),
+                ("occluded_non_tab2_ocr", []),
+            ):
+                for call_via_monthly in (False, True):
+                    worker, cfg, dev = self._make_worker(
+                        monthly_enable=True,
+                        gem_set="Penetration",  # scroll_steps=1
+                        gem_stat="Speed",
+                        powder_floor=0,
+                    )
+                    state = {"popup_open": False}
+
+                    def on_click_post(name, _area, s=state):
+                        if name == TAB_GEM_BUTTON.name:
+                            s["popup_open"] = True
+                        elif name in (POPUP_CANCEL.name, "AlchemistPopupCancelOcr"):
+                            s["popup_open"] = False
+
+                    dev.on_click = on_click_post
+
+                    def ocr_post(area, _name, s=state, rows=bg_ocr):
+                        if area == POPUP_TEXT_AREA:
+                            return [("取消", (510, 446, 557, 476))] if s["popup_open"] else []
+                        return list(rows)
+
+                    with (
+                        self.subTest(
+                            popup_kind=popup_kind,
+                            bg_mode=bg_mode,
+                            call_via_monthly=call_via_monthly,
+                        ),
+                        patch.object(
+                            POPUP_CANCEL,
+                            "match_template_color",
+                            side_effect=lambda _img, k=popup_kind, s=state: k == "cancel"
+                            and s["popup_open"],
+                        ),
+                        patch.object(
+                            POPUP_CONFIRM,
+                            "match_template_color",
+                            side_effect=lambda _img, k=popup_kind, s=state: k == "confirm"
+                            and s["popup_open"],
+                        ),
+                        patch.object(TOUCH_TO_CLOSE, "match_template_color", return_value=False),
+                        patch.object(worker, "_ocr_area_items", side_effect=ocr_post),
+                        patch.object(
+                            worker,
+                            "_cancel_popup_or_raise",
+                            wraps=worker._cancel_popup_or_raise,
+                        ) as cancel_spy,
+                    ):
+                        if call_via_monthly:
+                            res = worker._run_monthly_gems()
+                            self.assertEqual(res, (False, False))
+                        else:
+                            self.assertIsNone(worker._switch_to_tab2())
+
+                        cancel_spy.assert_called_once_with(
+                            reason="unexpected_popup_switching_tab2"
+                        )
+                        click_names = [n for n, _ in dev.clicks]
+                        self.assertEqual(click_names.count(TAB_GEM_BUTTON.name), 1)
+                        self.assertEqual(click_names.count("AlchemistGemSet_Penetration"), 0)
+                        self.assertEqual(click_names.count(POPUP_CONFIRM.name), 0)
+                        self.assertEqual(dev.swipes, [])
+                        self.assertFalse(is_monthly_gem_done_this_month(cfg))
+
 
 if __name__ == "__main__":
     unittest.main()

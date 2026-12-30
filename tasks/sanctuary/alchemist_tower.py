@@ -2657,10 +2657,20 @@ class AlchemistTower(UI):
         last_texts: list[str] = []
 
         for attempt in range(1, max_attempts + 1):
+            if self.device.image is not None and (
+                self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM)
+            ):
+                self._cancel_popup_or_raise(reason="unexpected_popup_switching_tab2")
+                return None
+
             if not self._safe_click(TAB_GEM_BUTTON.area, TAB_GEM_BUTTON.name):
                 return None
             self._sleep_if_supported(wait_seconds)
             self.device.screenshot()
+
+            if self._appear_button(POPUP_CANCEL) or self._appear_button(POPUP_CONFIRM):
+                self._cancel_popup_or_raise(reason="unexpected_popup_switching_tab2")
+                return None
 
             ocr_items = self._ocr_area_items(FULL_SCREEN_OCR_AREA, "AlchemistTab2Init")
             if is_tab2_gem_page(ocr_items):
