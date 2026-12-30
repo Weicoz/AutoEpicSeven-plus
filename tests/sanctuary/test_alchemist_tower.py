@@ -19,6 +19,7 @@ from PIL import Image
 from module.base.utils.utils import area_offset
 from module.config.config_updater import ConfigUpdater
 from module.exception import RequestHumanTakeover
+from module.logger import logger
 from tasks.base.assets.assets_base_main_page import POPUP_OVERLAY, WHITE_STAR
 from tasks.base.assets.assets_base_page import BACK, SANCTUARY_CHECK
 from tasks.base.assets.assets_base_popup import (
@@ -41,6 +42,8 @@ from tasks.sanctuary.alchemist_tower import (
     TAB2_QUOTA_BUTTON_AREA,
     TAB_GEM_BUTTON,
     AlchemistTower,
+    DEFAULT_DEMAND_PLAN_PATH,
+    DEFAULT_PROTECTED_CORE_SETS,
     _filter_popup_overlay_items,
     _valid_box4,
     build_monthly_gem_confirm_rules,
@@ -3399,8 +3402,72 @@ class AlchemistTowerDynamicDemandTests(unittest.TestCase):
                 self.assertIsNone(loaded, msg=label)
                 self.assertEqual(err, expected_reason, msg=label)
 
+    def test_p1_1_invalid_protected_core_tokens_fail_closed_zero_clicks(self):
+        now = datetime(2026, 12, 30, 23, 55, 0, tzinfo=timezone(timedelta(hours=8)))
+        self.assertEqual(parse_protected_core_sets(""), (frozenset(), ()))
+        self.assertEqual(parse_protected_core_sets(None), (frozenset(), ()))
+        self.assertEqual(
+            parse_protected_core_sets("Speed, Penetration"),
+            (frozenset({"Speed", "Penetration"}), ()),
+        )
+        for bad_raw, bad_tokens in (
+            ("speed", ("speed",)),
+            ("速度", ("速度",)),
+            ("Sped", ("Sped",)),
+            ("Speed,FakeSet", ("FakeSet",)),
+            ("Speed,Penetration,速度", ("速度",)),
+        ):
+            valid_sets, invalid_tokens = parse_protected_core_sets(bad_raw)
+            self.assertEqual(invalid_tokens, bad_tokens, msg=bad_raw)
+            self.assertNotIn(bad_tokens[0], MONTHLY_GEM_SET_OPTIONS, msg=bad_raw)
+            self.assertTrue(set(invalid_tokens).isdisjoint(valid_sets), msg=bad_raw)
+            cfg = _FakeConfig(
+                weekly_enable=True,
+                demand_plan_path="",
+                protected_core_sets=bad_raw,
+            )
+            dev = _FakeDevice()
+            tower = AlchemistTower(cfg, device=dev)
+            ok, done = tower._run_weekly_charms(now=now)
+            self.assertFalse(ok, msg=bad_raw)
+            self.assertFalse(done, msg=bad_raw)
+            self.assertEqual(dev.clicks, [], msg=bad_raw)
+            self.assertEqual(dev.swipes, [], msg=bad_raw)
+            self.assertNotIn(
+                "SanctuaryDaily.AlchemistTowerRuntime.WeeklyCharmLastDone",
+                cfg._store,
+                msg=bad_raw,
+            )
+
+    def test_p2_4_weekly_missing_config_keys_use_global_defaults(self):
+        now = datetime(2026, 12, 30, 23, 55, 0, tzinfo=timezone(timedelta(hours=8)))
+        self.assertEqual(DEFAULT_DEMAND_PLAN_PATH, "./log/alchemist_demand.json")
+        self.assertEqual(DEFAULT_PROTECTED_CORE_SETS, "")
+        cfg = _FakeConfig(weekly_enable=True)
+        delattr(cfg, "AlchemistTower_DemandPlanPath")
+        delattr(cfg, "AlchemistTower_ProtectedCoreSets")
+        cfg._store.pop("SanctuaryDaily.AlchemistTower.DemandPlanPath")
+        cfg._store.pop("SanctuaryDaily.AlchemistTower.ProtectedCoreSets")
+        dev = _FakeDevice()
+        tower = AlchemistTower(cfg, device=dev)
+        with (
+            patch.object(tower, "_safe_click", return_value=False),
+            self.assertLogs(logger, level="INFO") as logs,
+        ):
+            ok, done = tower._run_weekly_charms(now=now)
+        self.assertFalse(ok)
+        self.assertFalse(done)
+        self.assertEqual(dev.clicks, [])
+        joined = "\n".join(logs.output)
+        self.assertIn(DEFAULT_DEMAND_PLAN_PATH, joined)
+        self.assertIn("file_not_found", joined)
+
     def test_06d_core_badges_skip_protected_and_unknown_and_hit_critical_or_hit(self):
-        protected = parse_protected_core_sets("Speed,Penetration,Immunity,Counter")
+        protected, invalid_tokens = parse_protected_core_sets(
+            "Speed,Penetration,Immunity,Counter"
+        )
+        self.assertEqual(invalid_tokens, ())
+        self.assertEqual(protected, frozenset({"Speed", "Penetration", "Immunity", "Counter"}))
         img, cells, expected = self._build_synthetic_06d_image_and_cells()
 
         badges: dict[tuple[int, int, int, int], str] = {}

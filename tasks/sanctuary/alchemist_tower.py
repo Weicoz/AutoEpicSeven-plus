@@ -87,7 +87,7 @@ MONTHLY_GEM_LAST_DONE_PATH = "SanctuaryDaily.AlchemistTowerRuntime.MonthlyGemLas
 MONTHLY_GEM_LAST_CHECKED_PATH = "SanctuaryDaily.AlchemistTowerRuntime.MonthlyGemLastChecked"
 
 DEFAULT_DEMAND_PLAN_PATH = "./log/alchemist_demand.json"
-DEFAULT_PROTECTED_CORE_SETS = "Speed,Penetration,Immunity,Counter"
+DEFAULT_PROTECTED_CORE_SETS = ""
 MONTHLY_GEM_SELECTION_MODES: tuple[str, ...] = ("fixed", "demand_plan")
 DEMAND_PLAN_MAX_FUTURE_SKEW_MINUTES = 10
 DEMAND_PLAN_MAX_AGE_DAYS_LIMIT = 3650
@@ -469,21 +469,24 @@ class AlchemistDemandPlan:
     monthly_gem_queue: tuple[AlchemistGemCandidate, ...]
 
 
-def parse_protected_core_sets(raw: str | Sequence[str] | None) -> frozenset[str]:
-    """Parse comma-separated or sequence canonical set names into a validated frozenset."""
+def parse_protected_core_sets(
+    raw: str | Sequence[str] | None,
+) -> tuple[frozenset[str], tuple[str, ...]]:
+    """Parse canonical set names into ``(valid_sets, invalid_tokens)`` fail-closed."""
     if raw is None:
-        return frozenset()
+        return frozenset(), ()
     if isinstance(raw, str):
         tokens = [part.strip() for part in raw.split(",") if part.strip()]
     else:
         tokens = [str(part).strip() for part in raw if str(part).strip()]
     valid: set[str] = set()
+    invalid: list[str] = []
     for token in tokens:
         if token in MONTHLY_GEM_SET_OPTIONS:
             valid.add(token)
         else:
-            logger.warning(f"AlchemistTower: ignoring unknown protected core set {token!r}")
-    return frozenset(valid)
+            invalid.append(token)
+    return frozenset(valid), tuple(invalid)
 
 
 def load_alchemist_demand_plan(
@@ -2921,14 +2924,24 @@ class AlchemistTower(UI):
             self.config,
             "AlchemistTower_DemandPlanPath",
             "SanctuaryDaily.AlchemistTower.DemandPlanPath",
-            default="",
+            default=DEFAULT_DEMAND_PLAN_PATH,
         )
         cfg_protected_raw = _config_str(
             self.config,
             "AlchemistTower_ProtectedCoreSets",
             "SanctuaryDaily.AlchemistTower.ProtectedCoreSets",
-            default="",
+            default=DEFAULT_PROTECTED_CORE_SETS,
         )
+        cfg_protected_sets, invalid_protected_tokens = parse_protected_core_sets(
+            cfg_protected_raw
+        )
+        if invalid_protected_tokens:
+            logger.warning(
+                "AlchemistTower: invalid ProtectedCoreSets token(s) "
+                f"({sorted(invalid_protected_tokens)!r}); aborting weekly charms fail-closed "
+                "with zero clicks"
+            )
+            return False, False
 
         demand_plan: AlchemistDemandPlan | None = None
         if demand_plan_path:
@@ -2950,9 +2963,7 @@ class AlchemistTower(UI):
         else:
             charm_order = default_order
 
-        effective_protected_sets: frozenset[str] = parse_protected_core_sets(
-            cfg_protected_raw
-        ) | (
+        effective_protected_sets: frozenset[str] = cfg_protected_sets | (
             frozenset(demand_plan.protected_core_sets)
             if demand_plan is not None
             else frozenset()
