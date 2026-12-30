@@ -13,7 +13,6 @@ from module.config.config_manual import ManualConfig
 from module.device.screenshot import Screenshot
 from module.exception import RequestHumanTakeover
 from tasks.dimensional_exploration.heroes.recruitment import HeroCosts
-from tasks.dimensional_exploration.assets.assets_dimensional_exploration import REWARD_CLOSE
 from tasks.dimensional_exploration.recognition.vision import ExplorationVision, Hero
 from tasks.dimensional_exploration.events.event import EventMemory, decide_event, event_branch
 from tasks.dimensional_exploration.policy import EventChoice, RunProgress, choose_offer
@@ -161,8 +160,8 @@ class BatchResumeRegressions(unittest.TestCase):
         suffixes = ['20260923-233818-836'] * 3 + ['20260922-081153-551',
                     '20260922-081207-157', '20260923-233811-030',
                     '20260923-233818-836', '20260923-233818-836', '20260924-091808-594']
-        expected = ['SETTLEMENT_CLOSE'] * 2 + ['LOBBY_START', 'SUPPLY_BAGGAGE', 'FAILED_CHECK'] + [
-            'SETTLEMENT_CLOSE'] * 2
+        expected = ['AD_BUFF_X_CLOSE'] * 2 + ['LOBBY_START', 'SUPPLY_BAGGAGE', 'FAILED_CHECK'] + [
+            'AD_BUFF_X_CLOSE'] * 2
         with ControlledClock() as clock:
             task, device = self.replay(self.saved(), suffixes, expected, clock, target=1)
             task.config.DimensionalExploration_StartStrategy = '沉重包袱'
@@ -715,7 +714,7 @@ class StartingAndStarlightRegressions(unittest.TestCase):
         self.assertTrue(task.handle_settlement(vision))
         saved = task.config.DimensionalExplorationRuntime_Session
         self.assertEqual((saved['completed'], saved['starlight_total'], saved['last_starlight']), (1, 443, 443))
-        self.assertEqual(clicks, ['SETTLEMENT_CLOSE', 'SETTLEMENT_CLOSE'])
+        self.assertEqual(clicks, ['AD_BUFF_X_CLOSE', 'AD_BUFF_X_CLOSE'])
         task.progress = RunProgress(saved['completed'], saved['settlement_seen'],
                                     saved['starlight_total'], saved['last_starlight'])
         task.handle_settlement(vision)
@@ -742,7 +741,7 @@ class StartingAndStarlightRegressions(unittest.TestCase):
         vision.number = Mock(return_value=0)
         self.assertTrue(task.handle_settlement(vision))
         self.assertEqual((task.progress.completed, task.progress.starlight_total, task.progress.last_starlight), (1, 0, 0))
-        self.assertEqual(clicks, ['SETTLEMENT_CLOSE'])
+        self.assertEqual(clicks, ['AD_BUFF_X_CLOSE'])
 
     def test_empty_settlement_does_not_record_starlight(self):
         task, vision, clicks = task_for('20260924-091819-235')
@@ -841,7 +840,7 @@ class RecruitmentBudgetRegressions(unittest.TestCase):
         # event frames explicitly show the same exact two-point increase.
         task.observe_recruitment('reward', completed)
         self.assertEqual(task._recruited_heroes, [])
-        self.assertTrue(task.click_action(REWARD_CLOSE))
+        self.assertTrue(task.click_action(completed.reward_close))
         narration = ExplorationVision(frame('20261004-120454-897'))
         self.assertEqual(narration.state(), 'event')
         task.observe_recruitment('event', narration)
@@ -850,7 +849,16 @@ class RecruitmentBudgetRegressions(unittest.TestCase):
         task.observe_recruitment('event', narration)
         self.assertEqual(task._recruited_heroes, ['尤贝乌斯'])
         self.assertIsNone(task._recruit_pending)
-        self.assertEqual(clicks[-1], 'REWARD_CLOSE')
+        self.assertEqual(clicks[-1], 'AD_BUFF_X_CLOSE')
+
+    def test_level_up_dismissal_takes_priority_over_background_cross(self):
+        image = frame('20260922-081507-280').copy()
+        result = frame('20261004-120450-584')
+        image[680:710, 580:620] = result[680:710, 580:620]
+        vision = ExplorationVision(image)
+        self.assertEqual(vision.state(), 'reward')
+        self.assertEqual(vision.reward_close.name, 'TOUCH_TO_CLOSE')
+        self.assertEqual(vision.reward_close.button, (628, 664, 651, 679))
 
     def test_newly_read_unaffordable_prices_keep_current_affordable_candidate(self):
         task, vision, clicks = self.ranger()

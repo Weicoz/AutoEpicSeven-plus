@@ -12,6 +12,7 @@ from tasks.knights.assets.assets_knights_gvg import (
     KNIGHTS_CREST,
     OCR_KNIGHTS_CREST,
     KNIGHTS_NOT_ENOUGH_PEOPLE,
+    TEAM_BATTLE_DEFENSE_NOTICE,
     TEAM_BATTLE_RESULT_CONFIRM,
 )
 from tasks.knights.assets.assets_knights_main_page import (
@@ -149,6 +150,12 @@ class KnightsTeamBattleMixin(KnightsTeamBattleStatusMixin):
                 skip_first_screenshot = False
             else:
                 self.device.screenshot()
+
+            if self.appear(TEAM_BATTLE_DEFENSE_NOTICE):
+                self._set_team_battle_dashboard_value("待配置防御队")
+                message = "Guild War defense team is not configured. Set it up manually or disable Guild War."
+                logger.critical(message)
+                raise RequestHumanTakeover(message)
 
             if self.appear(POPUP_CONFIRM):
                 raise RequestHumanTakeover(

@@ -1,0 +1,34 @@
+event_id: seasonal_battle_content_2026_12_10
+tier: forbidden
+chapter: 2
+source: Sliver丶Time / BV1kvCpzfExe / 禁忌档案第2章（指定支援与自有英雄）
+turn_limit: null
+lineup:
+  allies: [yufine, ludwig, choux, esther]
+  enemies: [kayron, hwayoung, ridget, arunka]
+names:
+  yufine: 兔女郎黑手党优芬妮
+  ludwig: 黎明序曲鲁特比
+  choux: 都市暗影小泡芙
+  esther: 艾丝黛
+  kayron: 扭曲亡灵凯隆
+  hwayoung: 旁观者和英
+  ridget: 黎洁特
+  arunka: 组长亚露嘉
+steps:
+  white_night: {actor: ludwig, skill: 3, target: null, soulburn: false, caption: 白夜, intent: 开局群攻后等待黎洁特行动, turn: 1, at_ms: 1393000}
+  cream: {actor: choux, skill: 3, target: arunka, soulburn: false, caption: 奶油面包大作战, intent: 先打前排组长亚露嘉, turn: 3, at_ms: 1410000}
+  dividend: {actor: yufine, skill: 3, target: null, soulburn: false, caption: 特别分红, intent: 资源满时施放强化技, turn: 5, at_ms: 1423500}
+  shield: {actor: esther, skill: 1, target: arunka, soulburn: false, caption: 盾牌打击, intent: 普攻前排后等待守护之风触发, turn: 6, at_ms: 1430000}
+  moonlight: {actor: ludwig, skill: 1, target: arunka, soulburn: false, caption: 月光, intent: 普攻前排，等待断罪之光和敌方行动, turn: 8, at_ms: 1438500}
+  welcome: {actor: yufine, skill: 1, target: arunka, soulburn: false, caption: 欢迎仪式, intent: 攻击亚露嘉，等待决算和净化结束, turn: 11, at_ms: 1456000}
+  finish: {actor: choux, skill: 3, target: ridget, soulburn: false, caption: 奶油面包大作战, intent: 资源满5时攻击黎洁特而非水晶, turn: 13, at_ms: 1471000}
+orders:
+  sliver: [white_night, cream, dividend, shield, moonlight, welcome, finish]
+video:
+  id: BV1kvCpzfExe
+  size: [1920, 960]
+  preview_ms: 1386000
+  result_ms: 1482500
+  result_turn: 13
+  notes: 关卡无任务，未见另选禁忌条件。后排资源提升60%，属性有利时伤害提升30%。上位小泡芙为指定支援；自有前排优芬妮生命27544、速度193、抗性132%，后排艾丝黛生命31984、速度124，二人均反击及免疫套；下位鲁特比速度269、效果命中198%（追击及弱化套）。仅为录像配置，最低门槛未核。第1、5回合点选对象未核。第13回合小泡芙技能冷却减少3回合，敌场三枚水晶，击倒黎洁特后获胜。未使用小琴同章跳剪至第38回合的另一阵容。

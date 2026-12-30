@@ -120,6 +120,19 @@ test('requires both the configured WebUI origin and the current iframe window', 
   );
 });
 
+for (const type of ['page-ready', 'login-required']) {
+  test(`${type} can reveal only the current local WebUI frame`, () => {
+    const frame = {};
+    const origin = 'http://127.0.0.1:22267';
+    const data = {source: 'aes-runtime', type};
+    const event = {source: frame, origin, data};
+    assert.deepEqual(parseRuntimeFrameMessage(event, frame, origin), data);
+    assert.equal(parseRuntimeFrameMessage(event, {}, origin), null);
+    assert.equal(parseRuntimeFrameMessage(event, frame, 'http://127.0.0.1:22268'), null);
+    assert.equal(parseRuntimeFrameMessage({...event, data: {source: 'other', type}}, frame, origin), null);
+  });
+}
+
 test('IPC accepts only the main window, its top frame, and the original renderer document', () => {
   const rendererUrl = 'file:///D:/App/packages/renderer/dist/index.html';
   const frame = {url: rendererUrl + '#/Alas'};

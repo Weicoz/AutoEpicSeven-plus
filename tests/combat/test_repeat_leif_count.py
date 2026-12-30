@@ -91,7 +91,11 @@ class RepeatLeifTests(unittest.TestCase):
         self.assertEqual(task._repeat_combat_leif_count(), 50)
         task.config.Combat_Domain = "SpiritAltar"
         self.assertEqual(task._repeat_combat_leif_count(), 50)
-        self.assertEqual(calculate_server_repeat_leif_count(8000), 50)
+        # The owned-stamina budget helper is uncapped by default; the selected
+        # pet's counter maximum clamps the batch later. An explicit maximum is
+        # still supported for callers that pass a known cap.
+        self.assertEqual(calculate_server_repeat_leif_count(8000), 100)
+        self.assertEqual(calculate_server_repeat_leif_count(8000, maximum=50), 50)
 
     def test_two_leif_step_applies_to_all_dimensional_hunts_only(self):
         task = self.replay().task
@@ -146,6 +150,7 @@ class RepeatLeifTests(unittest.TestCase):
             (52, 50),
             (76, 74),
             (2, 1),
+            (2, 0),
             (2, 201),
             (2, 500),
             (2, 999),
@@ -238,6 +243,25 @@ class RepeatLeifTests(unittest.TestCase):
             [(a[1], a[3]) for a in replay.actions],
             [("REPEAT_COMBAT_TIMES_PLUS", 9)],
         )
+
+    def test_pet_limit_comes_from_the_counter_on_each_frame(self):
+        replay = self.replay([hunt_image(MINIMUM)], Combat_HuntBoss='Wyvern', Combat_HuntGrade='Hell')
+        with patch.object(replay.task, '_ocr_repeat_leif_counter', side_effect=[(1, 100), (4, 100)]):
+            self.assertFalse(replay.task._ensure_repeat_leif_count(4))
+            self.assertEqual([(a[1], a[3]) for a in replay.actions], [('REPEAT_COMBAT_TIMES_PLUS', 3)])
+            self.assertTrue(replay.task._ensure_repeat_leif_count(4))
+            self.assertEqual(replay.task._repeat_combat_prepared_leif_count, 4)
+
+    def test_budget_over_fifty_clamps_only_to_the_selected_pet(self):
+        task = self.replay(Combat_HuntBoss='Wyvern', Combat_HuntGrade='Hell',
+                           Combat_BurnoutMode='Burnout').task
+        request = task._server_repeat_target_leif_count(6400)
+        self.assertEqual(request, 80)
+        for maximum in (25, 50, 75, 100):
+            expected = min(maximum, request)
+            with patch.object(task, '_ocr_repeat_leif_counter', return_value=(expected, maximum)):
+                self.assertTrue(task._ensure_repeat_leif_count(request))
+                self.assertEqual(task._repeat_combat_prepared_leif_count, expected)
 
     def test_game_cap_rounds_down_before_confirming_target(self):
         replay = self.replay()
@@ -522,7 +546,9 @@ class RepeatPreparationTests(unittest.TestCase):
                     self.assertEqual(replay.clicks("TAB_AUTO_GEAR_SORT_SETTINGS"), [6])
                     self.assertEqual(replay.clicks("PRIORITIZE_OWNED_STAMINA_OFF"), [2])
                     self.assertEqual(replay.clicks("REPEAT_COMBAT_TIMES_PLUS"), [4])
-                    self.assertEqual(replay.clicks("EXCLUDE_OTHERWORLD_LEGENDARY_OFF"), [16])
+                    clicks = replay.clicks("EXCLUDE_OTHERWORLD_LEGENDARY_OFF")
+                    self.assertEqual(len(clicks), 1)
+                    self.assertLess(clicks[0], replay.clicks("REPEAT_START")[0])
 
     def test_duration_retries_on_battle_tab_then_switches_immediately_when_read(self):
         durations = [self.battle(duration=0)] * 3 + [self.battle(duration=120)]

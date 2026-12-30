@@ -49,7 +49,10 @@ from tasks.store.purchase import (
     ocr_remaining_buy_times,
     plan_purchase_selection,
     resolve_period_purchase_quantity,
+    read_conquest_balance,
+    read_transmit_balance,
     verify_store_card_title,
+    verify_store_item,
 )
 from tasks.store.assets.assets_store_actions import (
     BUY_CONFIRM_MULTI,
@@ -92,9 +95,24 @@ from tasks.store.assets.assets_store_entries import (
 PurchasePopupLayout = Literal['unknown', 'single', 'multi']
 
 
+_CONQUEST_PRICES = {MOROGORA: 150, MOBILITY_40: 30}
+
+# Prices are per purchase, including both charms in each accessory bundle.
+_TRANSMIT_PRICES = {
+    POTENTIAL_FRAGMENTS: 12,
+    EQUIPMENT_REFORGING_STONE_SELECTION_CHEST: 15,
+    MOROGORA: 15,
+    LESSER_ARTIFACT_CHARM: 3,
+    GREATER_ARTIFACT_CHARM: 9,
+    LESSER_ACCESSORY_CHARM: 5,
+    GREATER_ACCESSORY_CHARM: 15,
+}
+
+
 class _PurchaseReceipt(NamedTuple):
     store_check: ButtonWrapper
     deadline: Timer
+    affordable: int | None = None
 
 
 class CurrentStore(FriendshipGiftMixin, UI):
@@ -763,22 +781,25 @@ class CurrentStore(FriendshipGiftMixin, UI):
             and POPUP_OVERLAY.match_color(self.device.image, threshold=30)
         )
 
-    def _cleanup_purchase_popup_for_exit(self, reason: str) -> bool:
+    def _cleanup_purchase_popup_for_exit(self, reason: str, *, check_other_page: bool = True) -> bool:
         """Cancel a verified purchase dialog once before leaving the store task."""
         if getattr(self, '_purchase_exit_cleanup_done', False):
             return getattr(self, '_purchase_exit_cleanup_ok', False)
         self._purchase_exit_cleanup_done = True
         self._purchase_exit_cleanup_ok = False
         image = getattr(self.device, 'image', None)
-        if image is None or not hasattr(image, 'any'):
+        if image is None or (check_other_page and not hasattr(image, 'any')):
             logger.warning(f'Store: cannot verify purchase popup cleanup ({reason})')
             return False
         logger.info(f'Store: verify purchase popup cleanup ({reason})')
         try:
-            ok = dismiss_store_purchase(
-                self.device,
-                other_page=self._is_on_main_page_without_overlay,
-            )
+            if check_other_page:
+                ok = dismiss_store_purchase(
+                    self.device,
+                    other_page=self._is_on_main_page_without_overlay,
+                )
+            else:
+                ok = dismiss_store_purchase(self.device)
         except Exception as error:  # noqa: BLE001 - cleanup must not mask the original failure
             logger.error(f'Store: purchase popup cleanup error ({reason}): {error!r}')
             return False
@@ -835,7 +856,13 @@ class CurrentStore(FriendshipGiftMixin, UI):
             if timeout.reached():
                 logger.warning(f'Purchase {item.name} timeout')
                 self._log_purchase_debug(item.name, item.asset, 'timeout')
-                self._cleanup_purchase_popup_for_exit(f'{item.name} timeout')
+                # A submitted tap is never replayed. Clear only a verified,
+                # still-open dialog before the next task takes over the UI.
+                if clicked_confirm and self._detect_purchase_popup_layout() != 'unknown':
+                    if not self._cleanup_purchase_popup_for_exit(
+                        f'{item.name} timeout', check_other_page=False
+                    ):
+                        logger.warning(f'{item.name}: unable to verify the shelf after timeout')
                 return PurchaseResult(success=False)
 
             if clicked_target and item.requires_reward_popup and reward_timeout.reached():
@@ -992,6 +1019,8 @@ class CurrentStore(FriendshipGiftMixin, UI):
                     purchase_limit=item.purchase_limit,
                     remaining_times=remaining_times,
                 )
+                if receipt is not None and receipt.affordable is not None:
+                    effective_desired_quantity = min(effective_desired_quantity, receipt.affordable)
                 logger.info(
                     f'{item.name}: desired_total={item.desired_quantity}, '
                     f'purchase_limit={item.purchase_limit}, remaining_times={remaining_times}, '
@@ -1068,6 +1097,14 @@ class CurrentStore(FriendshipGiftMixin, UI):
                 else:
                     continue
 
+            if quantity_resolved and receipt is not None and receipt.affordable is not None:
+                if purchase_quantity > receipt.affordable or not verify_store_item(
+                    self.device, single=current_layout == 'single', expected=item.asset,
+                ):
+                    purchase_counter = (0, 0, 0)
+                    pending_quantity_adjustment = current_layout == 'multi'
+                    quantity_resolved = not pending_quantity_adjustment
+                    continue
             if quantity_resolved and self._click_purchase_confirm(current_layout, interval=1):
                 # Submission and settlement share one non-renewable deadline.
                 if receipt is not None:
@@ -1197,6 +1234,9 @@ class CurrentStore(FriendshipGiftMixin, UI):
         """
         logger.info(f'Store: enter {name}')
         timeout = Timer(15, count=30).start()
+        exchange = check_button is CONQUEST_POINTS_STORE_CHECK
+        scrolls = 0
+        scroll_retry = Timer(2)
 
         while 1:
             if skip_first_screenshot:
@@ -1204,7 +1244,13 @@ class CurrentStore(FriendshipGiftMixin, UI):
             else:
                 self.device.screenshot()
 
-            if self._match_sub_store_check(check_button):
+            if exchange:
+                # A purchase overlay preserves the sidebar silhouettes. Require
+                # the active title and selected row before accepting either page.
+                store_active = self.match_template_color(STORE_CHECK)
+                if store_active and self._match_sub_store_check(check_button):
+                    return True
+            elif self._match_sub_store_check(check_button):
                 return True
 
             if timeout.reached():
@@ -1212,7 +1258,21 @@ class CurrentStore(FriendshipGiftMixin, UI):
                 self._save_debug_image(f'enter_{name}_timeout')
                 raise RequestHumanTakeover
 
+            if exchange:
+                if not store_active or not self._match_sub_store_check(COMMON_STORE_CHECK):
+                    self.ui_additional()
+                    continue
+                # A click in cooldown is not evidence of a missing row.
+                if not self.interval_is_reached(entry_button, interval=2):
+                    continue
             if self._click_sub_store_entry(entry_button, interval=2):
+                continue
+            if exchange and scrolls < 2 and scroll_retry.reached():
+                # Exchange follows the common store. Swipe only the category
+                # column, leaving the item shelf and its payment flow alone.
+                self.device.swipe((155, 575), (155, 340), duration=(0.3, 0.35))
+                scrolls += 1
+                scroll_retry.reset()
                 continue
             if parent_entry_button is not None and self._click_sub_store_entry(
                 parent_entry_button,
@@ -1352,16 +1412,18 @@ class CurrentStore(FriendshipGiftMixin, UI):
                 scroll_retry.reset()
                 previous = None
 
-    def _pay_and_settle(self, item: ItemPurchasePlan, store_check: ButtonWrapper) -> bool:
-        receipt = _PurchaseReceipt(store_check, Timer(12))
+    def _pay_and_settle(self, item: ItemPurchasePlan, store_check: ButtonWrapper, *,
+                        affordable: int | None = None) -> int | None:
+        """Return settled units, zero for an already met target, or None on failure."""
+        receipt = _PurchaseReceipt(store_check, Timer(12), affordable)
         result = self._purchase_item(item, receipt=receipt)
         if not result.success:
-            return result.quantity_source == 'target_reached'
+            return 0 if result.quantity_source == 'target_reached' else None
         self._record_purchase_time()
         if not self._wait_store_ready_after_purchase(receipt=receipt):
-            return False
+            return None
         self._record_purchase_result(item, result)
-        return True
+        return result.quantity
 
     def _run_store_page_items(
         self, name: str, enter, items: list[ItemPurchasePlan], *, store_check: ButtonWrapper = FREE_STORE_CHECK,
@@ -1374,13 +1436,44 @@ class CurrentStore(FriendshipGiftMixin, UI):
         self._wait_purchase_cooldown_before_switch()
         enter(skip_first_screenshot=True)
 
+        conquest = store_check is CONQUEST_POINTS_STORE_CHECK
+        if conquest:
+            for _ in range(3):
+                self.device.screenshot()
+                if self.match_template_color(store_check, threshold=30):
+                    balance = read_conquest_balance(self.device)
+                    if balance is not None:
+                        break
+            else:
+                logger.warning('Store: unable to read conquest points on entry')
+                return False
+
+        first = True
         for item in items:
+            if conquest:
+                price = _CONQUEST_PRICES[item.asset]
+                affordable = balance // price
+                if not affordable:
+                    logger.info(f'{item.name}: skip, conquest points={balance}, price={price}')
+                    continue
+                if not first:
+                    self.device.screenshot()
+                first = False
+                if not self._item_ready_for_purchase(item):
+                    continue
+                quantity = self._pay_and_settle(item, store_check, affordable=affordable)
+                if quantity is None:
+                    if self.match_template_color(store_check, threshold=30):
+                        logger.info(f'Store: unsettled purchase, observed points={read_conquest_balance(self.device)}')
+                    return False
+                balance -= quantity * price
+                continue
             self.device.screenshot()
             if not item.single_purchase and not self._item_ready_for_purchase(item):
                 logger.info(f'{item.name}: not available in current viewport')
                 continue
             if not item.single_purchase and not item.requires_reward_popup:
-                if not self._pay_and_settle(item, store_check):
+                if self._pay_and_settle(item, store_check) is None:
                     return False
                 continue
 
@@ -1409,26 +1502,39 @@ class CurrentStore(FriendshipGiftMixin, UI):
         # Recheck after every purchase, since cards may be reordered. A clock
         # seen only after _locate_inheritance_item swipes must never enable
         # this shortcut: that would overlook items left of the viewport.
+        self._wait_purchase_cooldown_before_switch()
+        self._goto_inheritance_stone_store(skip_first_screenshot=True)
+        for _ in range(3):
+            self.device.screenshot()
+            if INHERITANCE_STONE_STORE_CHECK.match_template_color(self.device.image, threshold=30):
+                balance = read_transmit_balance(self.device)
+                if balance is not None:
+                    break
+        else:
+            logger.warning('Store: unable to read silver transmit stones on entry')
+            return False
+
+        first = True
         view_complete = False
         self._inheritance_last_locate_scrolled = False
-        for index, item in enumerate(items):
-            need_reset = index == 0 or (
-                not view_complete
-                and (
+        for item in items:
+            price = _TRANSMIT_PRICES[item.asset]
+            affordable = balance // price
+            if not affordable:
+                logger.info(f'{item.name}: skip, silver balance={balance}, price={price}')
+                continue
+            if not first:
+                need_reset = not view_complete and (
                     self._inheritance_last_locate_scrolled
                     or not INHERITANCE_STONE_STORE_CHECK.match_template_color(
                         self.device.image, threshold=30
                     )
                 )
-            )
-            if need_reset:
-                self._wait_purchase_cooldown_before_switch()
-                if index == 0:
-                    self._goto_inheritance_stone_store(skip_first_screenshot=True)
-                else:
+                if need_reset:
+                    self._wait_purchase_cooldown_before_switch()
                     self._reset_inheritance_store_view()
-
-            self.device.screenshot()
+                self.device.screenshot()
+            first = False
             view_complete = self._inheritance_store_view_complete()
             if view_complete:
                 self._inheritance_last_locate_scrolled = False
@@ -1443,8 +1549,13 @@ class CurrentStore(FriendshipGiftMixin, UI):
                 if not self._locate_inheritance_item(item):
                     continue
 
-            if not self._pay_and_settle(item, INHERITANCE_STONE_STORE_CHECK):
+            quantity = self._pay_and_settle(item, INHERITANCE_STONE_STORE_CHECK, affordable=affordable)
+            if quantity is None:
+                # A balance change cannot identify an unsettled order. Never retry it.
+                if self.match_template_color(INHERITANCE_STONE_STORE_CHECK, threshold=30):
+                    logger.info(f'Store: unsettled purchase, observed silver={read_transmit_balance(self.device)}')
                 return False
+            balance -= quantity * price
         return True
 
     def run(self):

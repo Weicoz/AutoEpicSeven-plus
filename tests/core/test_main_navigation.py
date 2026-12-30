@@ -30,15 +30,15 @@ WORKTREE = Path(__file__).resolve().parents[2]
 
 class RankTests(unittest.TestCase):
     def test_rank_boundary_and_super_rank_are_distinct(self):
-        for text, kind, value, unlocked in (
-            ('Rank.1', 'rank', 1, False), ('Rank.69', 'rank', 69, False),
-            ('Rank.70', 'rank', 70, True), ('S.Rank.1', 'srank', 1, True),
-            ('S.Rank.20', 'srank', 20, True), (' s. Rank 。 20 ', 'srank', 20, True),
-            ('SRank20', 'srank', 20, True),
+        for text, kind, value in (
+            ('Rank.1', 'rank', 1), ('Rank.69', 'rank', 69),
+            ('Rank.70', 'rank', 70), ('S.Rank.1', 'srank', 1),
+            ('S.Rank.20', 'srank', 20), (' s. Rank 。 20 ', 'srank', 20),
+            ('SRank20', 'srank', 20),
         ):
             with self.subTest(text=text):
                 result = parse_account_level(text)
-                self.assertEqual((result.kind, result.value, result.milestone_unlocked), (kind, value, unlocked))
+                self.assertEqual((result.kind, result.value), (kind, value))
 
     def test_invalid_or_prefixless_ocr_is_unknown(self):
         for text in ('', '20', '69', 'Rank.0', 'Rank.71', 'Rank.100', 'S.Rank.0', 'S.Rank.21', 'xRank.70', 'Rank.69junk'):
@@ -79,27 +79,30 @@ class MatchingTests(unittest.TestCase):
         server.set_lang('cn')
         Page.clear_connection()
 
-    def test_priority_is_geometry_based_for_each_server_and_rank(self):
+    def test_shop_and_activity_rows_are_independent_at_the_same_rank(self):
         for lang in ('cn', 'global_cn'):
             server.set_lang(lang)
+            for shop in MAIN_GOTO_SECRET_SHOP.buttons:
+                for activity in MAIN_GOTO_COMMON_ACTIVITY.buttons:
+                    image = image_from_asset(shop) | image_from_asset(activity)
+                    for target, expected in ((page_secret_shop, shop), (page_common_activity, activity)):
+                        nav = Route([frame(0, image, rank='S.Rank.3'), frame(.2, pages=[target])])
+                        nav.run_route(target)
+                        self.assertEqual([box for _, _, box in nav.clicks], [expected._button])
             for wrapper in (MAIN_GOTO_COMMON_ACTIVITY, MAIN_GOTO_SECRET_SHOP):
-                for lower in (False, True):
-                    with self.subTest(lang=lang, entry=wrapper.name, lower=lower):
-                        expected = sorted(wrapper.buttons, key=lambda asset: asset.area[1], reverse=lower)[0]
-                        with patch.object(expected, 'match_template_luma', return_value=True) as detect:
-                            click = match_route_entry(wrapper, np.zeros((720, 1280, 3), dtype=np.uint8), lower)
-                        detect.assert_called_once()
-                        self.assertEqual(click.button, expected.button)
+                first, second = wrapper.buttons
+                ambiguous = image_from_asset(first) | image_from_asset(second)
+                self.assertIsNone(match_route_entry(wrapper, ambiguous))
 
     def test_click_snapshot_ignores_wrapper_cache_and_later_offsets(self):
         wrapper = MAIN_GOTO_COMMON_ACTIVITY
         upper, lower = sorted(wrapper.buttons, key=lambda asset: asset.area[1])
         self.assertTrue(wrapper.match_template_luma(image_from_asset(lower)))
-        click = match_route_entry(wrapper, image_from_asset(upper, (3, 2)), True)
+        click = match_route_entry(wrapper, image_from_asset(upper, (3, 2)))
         self.assertIsInstance(click, ClickButton)
         expected = tuple(value + (3 if index % 2 == 0 else 2) for index, value in enumerate(upper._button))
         self.assertEqual(click.button, expected)
-        self.assertIsNone(match_route_entry(wrapper, np.zeros((720, 1280, 3), dtype=np.uint8), False))
+        self.assertIsNone(match_route_entry(wrapper, np.zeros((720, 1280, 3), dtype=np.uint8)))
         self.assertEqual(click.button, expected)
 
 
@@ -248,7 +251,7 @@ class NavigationTests(unittest.TestCase):
         ])
         nav.run_route(page_common_activity)
         self.assertEqual([(at, box) for at, _, box in nav.clicks], [(0, lower._button), (2.1, upper._button)])
-        self.assertEqual(nav.reader.ocr_single_line.call_count, 2)
+        nav.reader.ocr_single_line.assert_not_called()
 
     def test_destination_exit_does_not_wait_for_click_interval(self):
         asset = MAIN_GOTO_COMMON_ACTIVITY.buttons[0]
@@ -273,7 +276,7 @@ class NavigationTests(unittest.TestCase):
         ])
         nav.run_route(page_common_activity)
         self.assertEqual([at for at, _, _ in nav.clicks], [.4])
-        self.assertEqual(nav.reader.ocr_single_line.call_count, 1)
+        nav.reader.ocr_single_line.assert_not_called()
 
     def test_fixed_route_needs_neither_rank_nor_entry_matching(self):
         nav = Route([frame(0), frame(.2, pages=[page_sanctuary])])

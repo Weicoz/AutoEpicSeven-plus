@@ -40,5 +40,4 @@ def run():
 
     installer.install()
 
-    logger.info('Finish')
-    Progress.Finish()
+    logger.info('Installation and update checks complete')

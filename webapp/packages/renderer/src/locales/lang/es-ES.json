@@ -1,4 +1,10 @@
 {
+  "launch": {
+    "update": "Buscando y aplicando actualizaciones",
+    "service": "Iniciando el servicio local",
+    "page": "Cargando la página de inicio",
+    "failed": "No se pudo cargar la página de inicio. Revisa los registros y reinicia AES."
+  },
   "common": {
     "theme": "Plantilla",
     "light": "Clara",

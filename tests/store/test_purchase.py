@@ -29,8 +29,8 @@ from tests.support.store_purchase import (
 
 server.set_lang('global_cn')
 
-from tasks.base.assets.assets_base_popup import TOUCH_TO_CLOSE
-from tasks.store.assets.assets_store_items import DAILY_FREE_ITEM
+from tasks.base.assets.assets_base_popup import POPUP_CANCEL, TOUCH_TO_CLOSE
+from tasks.store.assets.assets_store_items import DAILY_FREE_ITEM, LESSER_ARTIFACT_CHARM, MOBILITY_40, MOROGORA
 from tasks.store.purchase import ItemPurchasePlan
 
 
@@ -138,8 +138,29 @@ class PurchaseReplayTests(unittest.TestCase):
         config.task_delay = Mock(wraps=config.task_delay)
         return config
 
+    def test_store_item_matches_shifted_single_and_multi_dialogs(self):
+        from tasks.store.assets.assets_store_items import GREATER_ARTIFACT_CHARM
+        from tasks.store.purchase import verify_store_item
+
+        manifest = Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json'
+        device = SimpleNamespace(config=self.store_config('cn'))
+        for key, single, item, wrong in (
+            ('20261228-123112-107', True, MOROGORA, MOBILITY_40),
+            ('20261228-120027-259', False, LESSER_ARTIFACT_CHARM, GREATER_ARTIFACT_CHARM),
+        ):
+            source = fixture_image(manifest, key)
+            for dx, dy in ((0, 0), (13, 14), (-13, -14)):
+                with self.subTest(key=key, dx=dx, dy=dy):
+                    device.image = source
+                    if dx or dy:
+                        record_frame(f'synthetic:{key}-dialog-{dx}-{dy}')
+                        device.image = source.copy()
+                        device.image[80+dy:650+dy, 300+dx:970+dx] = source[80:650, 300:970]
+                    self.assertTrue(verify_store_item(device, single=single, expected=item))
+                    self.assertFalse(verify_store_item(device, single=single, expected=wrong))
+                    self.assertFalse(verify_store_item(device, single=not single, expected=item))
+
     def test_dashboard_after_store_timeout_cancels_only_the_visible_dialog(self):
-        from tasks.base.assets.assets_base_popup import POPUP_CANCEL
         from tasks.base.resource_scheduling import ResourceCoordinator
         from tasks.item.data_update import DataUpdate
         from tasks.store.assets.assets_store_entries import STORE_CHECK
@@ -157,7 +178,7 @@ class PurchaseReplayTests(unittest.TestCase):
                 end = fixture_image(manifest, '20261214-' + last)
                 for frame in (start, end):
                     self.assertTrue(STORE_CHECK.match_template(frame))
-                    self.assertFalse(POPUP_CANCEL.match_template(frame))
+                    self.assertTrue(POPUP_CANCEL.match_template(frame))
                 config.task.command = 'DataUpdate'
                 if full:
                     config.cross_set('DataUpdate.Scheduler.NextRun', datetime(2020, 1, 1))
@@ -625,14 +646,6 @@ class PurchaseReplayTests(unittest.TestCase):
             self.assertEqual(clicks, [])
             updater.sync_pending_resources.assert_called_once_with()
 
-    @staticmethod
-    def _store_cancel():
-        from tasks.base.assets.assets_base_popup import POPUP_CANCEL
-
-        cancel = copy(POPUP_CANCEL.buttons[0])
-        cancel.load_search((364, 550, 574, 630))
-        return cancel
-
     def test_dashboard_never_navigates_from_an_obscured_store_frame(self):
         from tasks.store.assets.assets_store_actions import (
             BUY_CONFIRM_MULTI,
@@ -655,7 +668,7 @@ class PurchaseReplayTests(unittest.TestCase):
                     image[top:, :] = 0
                     self.assertEqual(STORE_CHECK.match_template(image), top != 0)
                     self.assertEqual(bool(image[102:149, 565:715].any()), top == 390)
-                    self.assertFalse(self._store_cancel().match_template(image))
+                    self.assertFalse(POPUP_CANCEL.match_template(image))
                     for button in (BUY_CONFIRM_MULTI, BUY_MIN, BUY_MAX):
                         self.assertFalse(button.match_template(image))
                     self._check_dashboard_route(config, full, [image])
@@ -688,7 +701,7 @@ class PurchaseReplayTests(unittest.TestCase):
                     self.assertFalse(button.match_template(image), button.name)
                 self.assertTrue(STORE_CHECK.match_template(image))
                 self.assertTrue((image[550:630, 364:574] == source[550:630, 364:574]).all())
-                self.assertTrue(self._store_cancel().match_template_color(image))
+                self.assertTrue(POPUP_CANCEL.match_template_color(image))
                 self.assertEqual(_store_dialog_item(SimpleNamespace(config=config, image=image)), item)
                 self._check_dashboard_route(config, full, [image])
 
@@ -731,7 +744,7 @@ class PurchaseReplayTests(unittest.TestCase):
                                     record_frame(f'synthetic:bright-shelf-black-from-row-{top}')
                                     self.assertTrue(STORE_CHECK.match_template(partial))
                                     self._check_dashboard_route(self.store_config(lang), full, [partial])
-                        self.assertFalse(self._store_cancel().match_template(image))
+                        self.assertFalse(POPUP_CANCEL.match_template(image))
                         for button in (BUY_CONFIRM_MULTI, BUY_MIN, BUY_MAX):
                             self.assertFalse(button.match_template(image))
                     frames = [image]
@@ -799,7 +812,7 @@ class PurchaseReplayTests(unittest.TestCase):
                     self.assertTrue((image[:84] == header[:84]).all())
                     self.assertTrue(STORE_CHECK.match_template(image))
                     self.assertTrue(BACK.match_template_color(image))
-                    cancel = self._store_cancel()
+                    cancel = POPUP_CANCEL
                     left, top, right, bottom = cancel.search
                     self.assertTrue(image[top:bottom, left:right].any())
                     for button in (cancel, BUY_CONFIRM_MULTI, BUY_MIN, BUY_MAX):
@@ -1013,6 +1026,34 @@ class PurchaseReplayTests(unittest.TestCase):
                 self.assertEqual(r.clicks('DAILY_FREE_ITEM'), [1], r.actions)
                 self.assert_no_confirm(r)
 
+    def test_transmit_dialog_identity_on_both_servers(self):
+        from tasks.store.purchase import _store_dialog_item
+
+        for lang in ('cn', 'global_cn'):
+            device = SimpleNamespace(config=self.store_config(lang), image=None)
+            for single, titles in ((True, ('装备炼制石选择箱', '上级神器强化石', '上级饰品强化石')),
+                                   (False, ('潜能开发碎片', '魔罗戈拉', '下级神器强化石', '下级饰品强化石'))):
+                for title in titles:
+                    with self.subTest(lang=lang, title=title), patch(
+                        'tasks.store.purchase.OcrWhiteLetterOnComplexBackground'
+                    ) as reader:
+                        # Item identity is validated by readability, not an allowlist.
+                        reader.return_value.ocr_single_line.side_effect = ['购买商品', title, '购买商品', '——']
+                        self.assertEqual(_store_dialog_item(device, single=single), title)
+                        self.assertIsNone(_store_dialog_item(device, single=single))
+
+    def test_stalled_flag_purchase_cancels_without_repaying(self):
+        from tasks.store.assets.assets_store_entries import FREE_STORE_CHECK
+        from tasks.store.assets.assets_store_items import ARENA_FLAG
+
+        item = ItemPurchasePlan('free_arena_flag', ARENA_FLAG)
+        r = self.replay([shelf()] * 2 + [scene('BUY_CONFIRM_SINGLE')] * 30)
+        r.task._click_purchase_target = Mock(return_value=True)
+        with patch('tasks.store.current.dismiss_store_purchase', return_value=True) as cancel:
+            self.assertFalse(r.task._pay_and_settle(item, FREE_STORE_CHECK))
+        cancel.assert_called_once_with(r)
+        self.assertEqual(r.actions, [(2, 'BUY_CONFIRM_SINGLE')])
+
     def test_submitted_purchase_cannot_retry_after_dialog_disappears(self):
         r = self.replay([shelf(available=True)] * 2 + [
             scene('BUY_CONFIRM_SINGLE'), scene(), scene('BUY_CONFIRM_SINGLE'), shelf(),
@@ -1020,6 +1061,183 @@ class PurchaseReplayTests(unittest.TestCase):
         result = r.task._purchase_item(ItemPurchasePlan('ordinary', DAILY_FREE_ITEM))
         self.assertFalse(result.success)
         self.assertEqual(r.clicks('BUY_CONFIRM_SINGLE'), [2], r.actions)
+
+    def test_conquest_entry_tracks_visible_sidebar_and_waits_for_selection(self):
+        from tasks.store.assets.assets_store_entries import CONQUEST_POINTS_STORE_CHECK
+
+        manifest = Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json'
+        bottom = '20261227-020250-147'
+        popup = '20261214-162358-223'
+        shelf = fixture_image(manifest, bottom)
+        # Only the bottom position and the obstructed dialog were captured.
+        shifted = shelf.copy()
+        shifted[70:649, :290] = shelf[141:, :290]
+        shifted[649:, :290] = 0
+        hidden = shelf.copy()
+        hidden[660:, :290] = 0
+        selected = shelf.copy()
+        selected[70:, :290] = 0
+        selected[682:714, 25:57] = CONQUEST_POINTS_STORE_CHECK.buttons[0].image
+        r = self.replay([
+            scene(), captured_frame(popup), captured_frame('hidden'), captured_frame('hidden'),
+            captured_frame(bottom), captured_frame(bottom), scene('CONQUEST_POINTS_STORE_CHECK'),
+            scene('STORE_CHECK', 'INHERITANCE_STONE_STORE_CHECK'),
+            scene(fixture='shifted', seconds=1.2), captured_frame('selected'),
+        ])
+        r.images.update({bottom: shelf, popup: fixture_image(manifest, popup), 'hidden': hidden,
+                         'shifted': shifted, 'selected': selected})
+        r.task._load_sub_store_entry_search()
+        positions = []
+        click = r.click
+
+        def track(button):
+            positions.append(button.button)
+            click(button)
+
+        r.click = track
+        self.assertTrue(r.task._enter_conquest_points_store(skip_first_screenshot=False))
+        self.assertEqual(r.index, 9)
+        self.assertEqual(r.actions, [(2, 'swipe'), (4, 'CONQUEST_POINTS_STORE_ENTRY'),
+                                     (8, 'CONQUEST_POINTS_STORE_ENTRY')])
+        self.assertEqual(positions, [(27, 686, 51, 710), (27, 615, 51, 639)])
+
+    def test_conquest_sidebar_scroll_is_bounded_when_entry_stays_hidden(self):
+        from module.exception import RequestHumanTakeover
+
+        r = self.replay([scene('STORE_CHECK', 'COMMON_STORE_CHECK')] * 34)
+        r.task._save_debug_image = Mock()
+        with patch.object(r, 'swipe', wraps=r.swipe) as swipes, self.assertRaises(RequestHumanTakeover):
+            r.task._enter_conquest_points_store()
+        self.assertEqual(r.actions, [(0, 'swipe'), (5, 'swipe')])
+        for swipe in swipes.call_args_list:
+            (x1, y1), (x2, y2) = swipe.args
+            self.assertTrue(0 < x1 < 290 and 0 < x2 < 290 and 70 < y2 < y1 < 720)
+
+    def test_conquest_wallet_uses_point_icon_and_rejects_missing_currency(self):
+        from tasks.store.assets.assets_store_transmit import SILVER_TRANSMIT_BALANCE
+        from tasks.store.purchase import read_conquest_balance, read_transmit_balance
+
+        image = fixture_image(Path(__file__).resolve().parents[1] / 'fixtures/arena/manifest.json',
+                              '20261015-165606-908')
+        for lang in ('cn', 'global_cn'):
+            device = SimpleNamespace(config=self.store_config(lang), image=image.copy())
+            self.assertEqual(read_conquest_balance(device), 10703)
+            device.image[:60, :977] = 0
+            self.assertIsNone(read_conquest_balance(device))
+
+            # Move the captured currency, text and gold together near the left
+            # edge of the resource bar, then hide only the adjacent currency.
+            record_frame(f'synthetic:{lang}-shifted-store-balance')
+            device.image[15:55, 248:391] = image[12:52, 588:731]
+            self.assertEqual(read_conquest_balance(device), 10703)
+            self.assertIsNone(read_transmit_balance(device))
+            device.image[15:55, 360:391] = 0
+            self.assertIsNone(read_conquest_balance(device))
+
+            # Keep the printed 10,703, substituting the real silver icon.
+            record_frame(f'synthetic:{lang}-silver-store-balance')
+            device.image[15:55, 360:391] = image[12:52, 700:731]
+            device.image[15:55, 248:277] = 0
+            device.image[17:50, 255:277] = SILVER_TRANSMIT_BALANCE.buttons[0].image
+            self.assertEqual(read_transmit_balance(device), 10703)
+            self.assertIsNone(read_conquest_balance(device))
+            for x, y in ((277, 33), (359, 33), (300, 17), (300, 49)):
+                with self.subTest(lang=lang, x=x, y=y):
+                    # Simulate a white stroke crossing one of the four limits.
+                    previous = device.image[y, x].copy()
+                    device.image[y, x] = 255
+                    with patch('tasks.store.purchase.Ocr.ocr_multi_lines', return_value=[('10703', 1.0)]):
+                        self.assertIsNone(read_transmit_balance(device))
+                    device.image[y, x] = previous
+
+    def test_store_item_matches_without_readable_amount_or_name(self):
+        from tasks.store.purchase import verify_store_item
+
+        image = fixture_image(Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json',
+                              '20261214-165403-170').copy()
+        device = SimpleNamespace(config=self.store_config('cn'), image=image)
+        record_frame('synthetic:store-hidden-price-and-item-name')
+        image[565:615, 590:765] = 0
+        image[270:335, 640:835] = 0
+        self.assertTrue(verify_store_item(device, single=False, expected=MOROGORA))
+        self.assertFalse(verify_store_item(device, single=False, expected=MOBILITY_40))
+
+    def test_store_item_rejects_missing_artwork_despite_matching_name(self):
+        from tasks.store.purchase import verify_store_item
+
+        image = fixture_image(Path(__file__).resolve().parents[1] / 'fixtures/store/manifest.json',
+                              '20261214-165403-170').copy()
+        device = SimpleNamespace(config=self.store_config('cn'), image=image)
+        self.assertTrue(verify_store_item(device, single=False, expected=MOROGORA))
+        record_frame('synthetic:store-hidden-item-artwork')
+        image[249:375, 470:625] = 0
+        self.assertFalse(verify_store_item(device, single=False, expected=MOROGORA))
+
+    def test_conquest_budget_skips_caps_and_debits_only_settled_purchases(self):
+        from tasks.store.assets.assets_store_entries import CONQUEST_POINTS_STORE_CHECK
+
+        tab = scene('CONQUEST_POINTS_STORE_CHECK', 'MOROGORA', 'MOBILITY_40')
+        for lang in ('cn', 'global_cn'):
+            self.store_config(lang)
+            for points, morogora, mobility in ((None, 0, 0), (29, 0, 0), (60, 0, 2), (150, 1, 0),
+                                               (179, 1, 0), (180, 1, 1), (240, 1, 3)):
+                with self.subTest(lang=lang, points=points):
+                    single = scene('BUY_CONFIRM_SINGLE')
+                    units = mobility or 1
+                    multi = scene('BUY_CONFIRM_MULTI', 'BUY_MAX', count=(units, 3-units, 3))
+                    frames = [tab] * (4 if points is None else 2)
+                    if points and points >= 150:
+                        frames += [tab, single, tab, tab, tab, tab]
+                    frames += [tab, multi, tab, tab, tab, tab]
+                    r = self.replay(frames)
+                    task = r.task
+                    task._purchase_switch_cooldown = Timer(1)
+                    task.purchase_stats = {}
+                    task.config.StoreWeekly_BuyConquestMorogora = True
+                    task.config.StoreDaily_BuyConquestMobility40 = 3
+                    task._ocr_remaining_purchase_times = lambda _: 3
+                    task._ocr_purchase_counter = lambda _: r.frame['count']
+                    with (patch('tasks.store.current.read_conquest_balance', return_value=points) as wallet,
+                          patch('tasks.store.current.verify_store_item', return_value=True) as verify):
+                        ok = task._run_store_page_items('exchange', Mock(), task._build_conquest_store_items(),
+                                                        store_check=CONQUEST_POINTS_STORE_CHECK)
+                    self.assertEqual(ok, points is not None)
+                    self.assertEqual(wallet.call_count, 3 if points is None else 1)
+                    expected = {}
+                    dialogs = []
+                    if morogora:
+                        expected['conquest_morogora'] = morogora
+                        dialogs.append(dict(single=True, expected=MOROGORA))
+                    if mobility:
+                        expected['conquest_mobility_40'] = mobility
+                        dialogs.append(dict(single=False, expected=MOBILITY_40))
+                    self.assertEqual(task.purchase_stats, expected)
+                    self.assertEqual([c.kwargs for c in verify.call_args_list], dialogs)
+                    self.assertEqual(len(r.actions), 2 * len(expected))
+
+    @patch('tasks.store.current.read_conquest_balance', return_value=150)
+    @patch('tasks.store.current.verify_store_item', return_value=True)
+    def test_conquest_page_switch_cannot_resubmit_payment(self, verify, wallet):
+        from tasks.store.assets.assets_store_entries import CONQUEST_POINTS_STORE_CHECK
+
+        common = scene('STORE_CHECK', 'COMMON_STORE_CHECK', 'CONQUEST_POINTS_STORE_ENTRY', 'MOROGORA')
+        exchange = scene('STORE_CHECK', 'CONQUEST_POINTS_STORE_CHECK', 'MOROGORA')
+        payment = scene('BUY_CONFIRM_SINGLE')
+        r = self.replay([common, common, exchange, exchange, exchange, payment, common, payment,
+                         exchange, exchange, exchange])
+        task = r.task
+        task._purchase_switch_cooldown = Timer(1)
+        task.purchase_stats = {}
+        task.config.StoreWeekly_BuyConquestMorogora = True
+        task.config.StoreDaily_BuyConquestMobility40 = 0
+        self.assertTrue(task._run_store_page_items(
+            'conquest points store', task._enter_conquest_points_store, task._build_conquest_store_items(),
+            store_check=CONQUEST_POINTS_STORE_CHECK,
+        ))
+        self.assertEqual(r.index, len(r.frames) - 1)
+        self.assertEqual(r.actions, [(0, 'CONQUEST_POINTS_STORE_ENTRY'), (4, 'MOROGORA'),
+                                     (5, 'BUY_CONFIRM_SINGLE')])
+        self.assertEqual(task.purchase_stats, {'conquest_morogora': 1})
 
     def test_free_store_multi_payment_requires_same_shelf_before_next_item(self):
         available = scene('FREE_STORE_CHECK', 'LESSER_ARTIFACT_CHARM', seconds=1.3)
@@ -1623,9 +1841,9 @@ class PurchaseReplayTests(unittest.TestCase):
 
         paid_items = []
 
-        def fake_pay(item, store_check):
+        def fake_pay(item, store_check, *, affordable=None):
             paid_items.append(item.name)
-            return True
+            return 1
 
         class _AlwaysWrongTitleOcr:
             def __init__(self, button, *args, **kwargs):
@@ -1642,6 +1860,8 @@ class PurchaseReplayTests(unittest.TestCase):
             patch.object(store, '_match_purchaseable_item', return_value=True),
             patch('tasks.store.assets.assets_store_items.EQUIPMENT_REFORGING_STONE_SELECTION_CHEST.match_template_color', return_value=False),
             patch.object(store, '_pay_and_settle', side_effect=fake_pay),
+            patch('tasks.store.current.read_transmit_balance', return_value=1000),
+            patch('tasks.store.current.INHERITANCE_STONE_STORE_CHECK.match_template_color', return_value=True),
         ):
             self.assertTrue(store._run_inheritance_store())
 

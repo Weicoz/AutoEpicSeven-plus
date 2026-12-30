@@ -256,7 +256,7 @@ class GiantEyeEventTests(unittest.TestCase):
             '20260922-081554-067', '20260922-081153-551',
         ]
         expected = ['EVENT_INTRO_GIANT_EYE'] * 2 + ['ExplorationEventChoice'] * 2 + [
-            'BATTLE_START', 'AUTO_COMBAT', 'REWARD_CLOSE', 'REWARD_CLOSE', 'EVENT_NEXT', 'EVENT_NEXT',
+            'BATTLE_START', 'AUTO_COMBAT', 'AD_BUFF_X_CLOSE', 'AD_BUFF_X_CLOSE', 'EVENT_NEXT', 'EVENT_NEXT',
         ]
         with ControlledClock() as clock:
             task, _, _ = task_for(suffixes[0])
@@ -378,7 +378,7 @@ class GiantEyeEventTests(unittest.TestCase):
             '20260922-081554-067', '20260922-081153-551',
         ]
         expected = ['EVENT_INTRO_GIANT_EYE', 'ExplorationEventChoice', 'BATTLE_START', 'AUTO_COMBAT',
-                    'REWARD_CLOSE', 'REWARD_CLOSE', 'EVENT_NEXT', 'EVENT_NEXT']
+                    'AD_BUFF_X_CLOSE', 'AD_BUFF_X_CLOSE', 'EVENT_NEXT', 'EVENT_NEXT']
         with ControlledClock() as clock:
             task, _, _ = task_for(suffixes[0])
             device = ReplayDevice(suffixes, expected_clicks=expected)
@@ -990,7 +990,7 @@ class PrisonAndOldWomanPolicyTests(unittest.TestCase):
         # The option, receipt, both narratives and terminal map are native
         # frames from this event. Only the final lobby is reused for exit.
         suffixes += ['20261004-214924-687', '20260922-081153-551']
-        expected = ['ExplorationEventChoice'] * 2 + ['REWARD_CLOSE'] + ['EVENT_NEXT'] * 3
+        expected = ['ExplorationEventChoice'] * 2 + ['AD_BUFF_X_CLOSE'] + ['EVENT_NEXT'] * 3
         with ControlledClock() as clock:
             task, _, _ = task_for(suffixes[0])
             device = ReplayDevice(suffixes, expected_clicks=expected)
@@ -1161,7 +1161,7 @@ class SteleEventTests(unittest.TestCase):
             if branch == 'rubbing':
                 suffixes += sum(([suffix] * 3 for suffix in ('20261004-180244-044', '20261004-180247-666',
                                                            '20261004-180354-458')), [])
-                expected += ['REWARD_CLOSE'] + ['EVENT_NEXT'] * 3
+                expected += ['AD_BUFF_X_CLOSE'] + ['EVENT_NEXT'] * 3
             suffixes += ['20260922-081554-067', '20260922-081153-551']
             with self.subTest(branch=branch), ControlledClock() as clock:
                 task, _, _ = task_for(suffixes[0])

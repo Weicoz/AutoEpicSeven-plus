@@ -41,6 +41,7 @@ from tasks.gacha.assets.assets_gacha import (
 )
 from tasks.mail.assets.assets_mail import (
     GOTO_LINK,
+    MAIL_EQUIPMENT_OBTAINED,
     OCR_REMAINING_MAIL,
     OCR_REMAINING_TIME,
     POPUP_WINDOW,
@@ -538,6 +539,18 @@ class Mail(UI):
             if timeout.reached():
                 logger.warning("Mail: receive reward flow timeout")
                 return False
+
+            # The inbox remains visible under the equipment card. Never let
+            # a close cooldown fall through to RECEIVE or any item action.
+            if (not preview_requested and self._button_available(MAIL_EQUIPMENT_OBTAINED)
+                    and self.match_template_color(MAIL_EQUIPMENT_OBTAINED, similarity=0.9)):
+                if self.interval_is_reached(MAIL_EQUIPMENT_OBTAINED, interval=self.CLICK_INTERVAL_SECONDS):
+                    logger.info("Mail: dismiss obtained equipment")
+                    self.device.click(MAIL_EQUIPMENT_OBTAINED)
+                    self.interval_reset(MAIL_EQUIPMENT_OBTAINED, interval=self.CLICK_INTERVAL_SECONDS)
+                done_confirm.reset()
+                popup_idle.reset()
+                continue
 
             if preview_requested and self.appear(PREVIEW_LINK_CLOSE):
                 if self.interval_is_reached(PREVIEW_LINK_CLOSE, interval=self.CLICK_INTERVAL_SECONDS):

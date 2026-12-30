@@ -15,6 +15,18 @@ GOTO_LINK = ButtonWrapper(
     ),
     global_en=None,
 )
+MAIL_EQUIPMENT_OBTAINED = ButtonWrapper(
+    name='MAIL_EQUIPMENT_OBTAINED',
+    cn=None,
+    global_cn=Button(
+        file='./assets/global_cn/mail/MAIL_EQUIPMENT_OBTAINED.png',
+        area=(575, 56, 705, 93),
+        search=(555, 36, 725, 113),
+        color=(118, 128, 140),
+        button=(575, 56, 705, 93),
+    ),
+    global_en=None,
+)
 OCR_REMAINING_MAIL = ButtonWrapper(
     name='OCR_REMAINING_MAIL',
     share=Button(

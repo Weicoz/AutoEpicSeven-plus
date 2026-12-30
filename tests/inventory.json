@@ -3,6 +3,2180 @@
   "source_root": "ignored test/ in main checkout",
   "files": [
     {
+      "source": "tests/tactical_archive/test_engine.py",
+      "business": "战术档案",
+      "status": "新增",
+      "reason": "两局手记与模拟控制帧、施放证据及模式边界",
+      "cases": [
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_first_notes_turn_nine_two_counters",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_second_notes_turn_eight_two_counters",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_reject_unreviewed_incomplete_or_unverified_job",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_first_turn_mismatch_no_skill_or_default_retries",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_bad_scope_unknown_and_interruption",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_duplicate_and_stale_stream_is_bounded",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_clock_only_frames_never_dispatch_or_reset_wait",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "无新观察时的两种时钟、等待与全局上限和同帧终局"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_clock_only_global_and_wall_limits",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "无新观察时的两种时钟、等待与全局上限和同帧终局"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_only_verified_result_wins_at_deadline",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "无新观察时的两种时钟、等待与全局上限和同帧终局"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_unverified_selection_and_unselectable_target",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_cast_requires_matching_manual_turn_and_all_fields",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_cast_ownership_after_delivery",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "受理成功前、派发不明、异局及错误请求不得认领施放"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_correlate_caption_only_after_current_target_request",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_unavailable_resource_and_form_deviations",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_burn_requires_new_selected_target_and_confirmation",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_effect_needs_attribution_and_manual_control_before_diverting",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_strict_restart_requires_each_gate_and_new_verified_battle",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_no_paid_unverified_or_wrong_stage_retry",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_armed_diversion_requires_free_stage_at_dispatch",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "注入输入回调时，偏轴切自动及重开逐次检查同关、资格和免费"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_auto_one_request_confirmation_then_limited_retry",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_auto_forbidden_or_unconfirmed",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_result_requires_context_and_confirmed_victory_always_stops",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_total_budget_survives_new_attempt",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_live_is_opt_in_with_fail_closed_guard_and_no_action_retries",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_adapter_receipt_is_not_a_cast",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_dispatch_error_may_have_sent_the_action",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_engine.EngineTests.test_unexpected_auto_or_unconfirmed_manual_never_toggles",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两局手记与模拟控制帧、施放证据及模式边界"
+        }
+      ]
+    },
+    {
+      "source": "tests/tactical_archive/test_vision.py",
+      "business": "战术档案",
+      "status": "新增",
+      "reason": "简中首章模板合成画面、对阵页与技能栏识别",
+      "cases": [
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_matchup_requires_chapter_and_every_portrait",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "简中首章模板合成画面、对阵页与技能栏识别"
+        },
+        {
+          "id": "tests.tactical_archive.test_version_check.RecorderAuthority.test_only_target_profiles",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "监督录制只读核对同址两配置的调度进度及实例，不枚举无关进程"
+        },
+        {
+          "id": "tests.tactical_archive.test_version_check.RecorderAuthority.test_lease_lost_or_not_confirmed",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "核调度前后失锁、原停未确认、读取失败或状态不明确时拒绝输入"
+        },
+        {
+          "id": "tests.tactical_archive.test_version_check.RecorderAuthority.test_active_unknown_or_new_target",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "目标实例仍在、原停后有新任务或启动记录、进程身份无法核实时拒发"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_cn_preview_requires_chapter_number",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "国服对阵预览缺少章节数字时不确认阵容"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_supervised_stable_preview",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "同帧标题、章数、八站位、三星和阅览联合核准，位移须有完整邻域，遮挡、过期、错关及风险拒发。拒发同帧核对独立稳态和混合风险，留摘要、局部差分及原时标，撤销后不补查"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_preview_diagnostics_do_not_authorize_entry",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "同关预览只读核对独立来源、四区轮廓、动画变化、全屏新增像素和风险否决，诊断结果不可授权"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_wrong_profile_and_invalid_frames_abstain",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "简中首章模板合成画面、对阵页与技能栏识别"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_default_focus_and_partial_bar",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "简中首章模板合成画面、对阵页与技能栏识别"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_selected_self_and_scale",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "简中首章模板合成画面、对阵页与技能栏识别"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_group_does_not_invent_focus_target",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "简中首章模板合成画面、对阵页与技能栏识别"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_cast_requires_actor_and_matching_title",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "简中首章模板合成画面、对阵页与技能栏识别"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_cast_turn_under_bright_strip",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "仅在施放标题和技能栏消失均已确认时复核亮条下的回合笔画，缺字、反击和可操作画面拒绝"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_counter_is_not_a_manual_cast",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "简中首章模板合成画面、对阵页与技能栏识别"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_victory_precedes_remaining_hud",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "简中首章模板合成画面、对阵页与技能栏识别"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_burn_requires_blue_icons_and_cancel_together",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "简中首章模板合成画面、对阵页与技能栏识别"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_last_target_requires_identity_and_vacant_slots",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "末手烧魂前后分别复查单人姿态与三个空位，错人、重复、存活、错技、遮挡、偏移和相邻施放拒发"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_badge_identity_is_positional",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "简中首章模板合成画面、对阵页与技能栏识别"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_magic_gauge_and_text_must_agree",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "简中首章模板合成画面、对阵页与技能栏识别"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_obscured_controls_and_manual_button_alone_do_not_authorize",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "简中首章模板合成画面、对阵页与技能栏识别"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_enemy_caption_during_allied_turn_is_a_counter",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "简中首章模板合成画面、对阵页与技能栏识别"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_only_combined_auto_markers_are_accepted",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "简中首章模板合成画面、对阵页与技能栏识别"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_missing_rank_or_chapter_is_not_a_match",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "简中首章模板合成画面、对阵页与技能栏识别"
+        },
+        {
+          "id": "tests.tactical_archive.test_vision.TestArchiveVision.test_a_missing_rank_stroke_is_not_tier_three",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "简中首章模板合成画面、对阵页与技能栏识别"
+        }
+      ]
+    },
+    {
+      "source": "tests/tactical_archive/test_video.py",
+      "business": "战术档案",
+      "status": "新增",
+      "reason": "内存编码、帧清单及候选时间线",
+      "cases": [
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_burn_evidence_does_not_survive_window_changes",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "反击、取消、换人及切换技能时隔离烧魂依据"
+        },
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_confirmation_keeps_earlier_opportunity_and_independent_target",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "保留确认前的可用提示与目标来源"
+        },
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_contradictory_banner_readings_cannot_confirm",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "同次施放的烧魂读数冲突时留空"
+        },
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_direct_cast_burn_overrides_selection_and_updates_unknowns",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "施放证据优先，复核标记与未知项一致"
+        },
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_off_selection_is_not_final_without_confirmation",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "选中时未烧魂不能证明最终状态"
+        },
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_reliable_negative_requires_same_selection_or_cast",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "同帧不可烧或直接施放证据才确认否"
+        },
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_unconfirmed_burn_is_rejected_even_when_review_boxes_are_checked",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "只勾选审核不能补齐未知烧魂"
+        },
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_padded_dim_frame_and_real_layout_change",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "内存编码、帧清单及候选时间线"
+        },
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_dimmed_skill_banner_keeps_native_coordinates",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "内存编码、帧清单及候选时间线"
+        },
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_net_burn_conflicts_and_actor_boundaries",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "同一可控窗口的净魂量与冲突"
+        },
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_vfr_bounds_rgb_and_frame_refs",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "内存编码、帧清单及候选时间线"
+        },
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_seven_actions_two_orders_with_counter_and_interpolation",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "内存编码、帧清单及候选时间线"
+        },
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_cast_required_burn_target_and_cancellation",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "内存编码、帧清单及候选时间线"
+        },
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_cut_gap_and_reversal_separate_selections",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "内存编码、帧清单及候选时间线"
+        },
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_repeated_turn_and_uncontrolled_frames",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "内存编码、帧清单及候选时间线"
+        },
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_actor_and_slot_conflicts",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "内存编码、帧清单及候选时间线"
+        },
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_manifest_cli_with_separate_hints",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "内存编码、帧清单及候选时间线"
+        },
+        {
+          "id": "tests.tactical_archive.test_video.VideoTests.test_invalid_input_and_review_boundaries",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "内存编码、帧清单及候选时间线"
+        }
+      ]
+    },
+    {
+      "source": "tests/tactical_archive/test_replay.py",
+      "business": "战术档案",
+      "status": "新增",
+      "reason": "对阵预检、模板画面演练与逐项审核",
+      "cases": [
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_archive_read_timeout_rechecks_authorization",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "采集超时后重新核对操作许可，失去焦点或连续超时则停止"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_loading_and_unclear_target_do_not_repeat_skill",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "转场和目标暂时不可见时等新帧，不重复选技"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_burn_prompt_with_unreadable_meter",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "队魂读数不清时核实烧魂提示及选中状态"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_early_laia_moves_only_her_pending_step",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "莱娅提前行动时保留未执行动作及下一局的原顺序"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_reviewed_and_live_winning_orders",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两份原作业及第四局实发顺序均需确认七手并烧魂收尾"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_extra_basics_only_once_with_cooldown",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "末手前按角色和冷却各补一次普攻，不消耗作业手数"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_turn_limit_and_unknown_result",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "第十回合可收尾，超限才重开；胜利与本局三星分开判断"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_retry_budget_and_uncertain_input",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "固定先手、尝试耗尽和输入结果不明的禁止重试边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_archive_period_blocks_stale_input_not_offline_replay",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "国际服按期开放，截止和换期不再输入，历史作业仍可离线回放"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_cn_archive_lock_stops_before_chapter",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "国服赛季入口和主线锁定提示须独立核对，未解锁只关闭提示，不进入章节"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_native_auto_one_toggle_per_battle",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "自动图标重叠、延迟切换、回执不明均不重复点击；区分胜利与超回合"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_archive_empty_party_cancels_without_starting",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "队员空缺不默认出战，不更改今日提示或替换已有英雄"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_archive_network_overlay_precedes_result",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "网络异常遮住结算时只点一次明确的重试，服务器连接中断不重新登录"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_archive_strategy_before_device",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "自有英雄关卡无策略时在连接设备前拒绝，校验策略期次、出招和目标"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_archive_delayed_transformation_and_missing_iseria",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "变身延后时调整行动顺序，伊赛丽亚缺席时按在场标记选人"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_transformed_icons_require_both_skills",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "变身后两枚技能图标同时出现才确认变身"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_disabled_burn_rejects_bright_prompt",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "烧魂提示变亮时不判为禁用"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_aran_burn_requires_both_indicators",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "亚澜烧魂同时核对技能状态和取消按钮"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_trial_retry_requires_all_four_portraits_in_order",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "同章重开逐位核对四个试用头像，拒绝换位和缺席"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_archive_trial_rotation",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "支援站位、敌方红号重排、可换序的操作与禁止提前的拉条"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_archive_auto_stops_at_lock_and_defeat",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "连战跨等级，胜利才能翻页；未解锁、战败和错误区服不续打"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_archive_period_rejects_unbound_or_other_jobs",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "同章不同期或缺少期次的作业与录像报告不可混用"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_unconfirmed_cast_does_not_restart",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "换回合没有施放证据时停手，不归为随机偏轴"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterTwoTests.test_candidate_is_ordered_and_cannot_arm",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "第二章默认顺序执行，未审核点选目标不能实发"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterTwoTests.test_tier_and_source_boundaries",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "同章不同等级、时标倒置、缺烧魂开关和自动战斗不可误作已验证手动输入"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterTwoTests.test_guide_rejects_counter_and_missing_evidence",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "敌方回合的我方字幕和截断录像均不能完成作业核对"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_buff_needs_recipient_not_another_allies_rim",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "队友标记边缘被遮挡仍可选中赛姬，缺少赛姬标记时不能点"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_wrong_opener_retries_without_a_skill",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "第一章开局错序时不选技能"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ChapterOneTests.test_new_opener_selects_other_job_and_result_stops_input",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "按先手切换第一章作业并在结算停止输入"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_cell_boundaries",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "字幕场景格数和色差边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_alternating_cover",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "交替遮挡不能持续延长控制时间"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_static_title_noise",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "字幕仅边角变化不续时"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_changing_title_scene",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "同字幕演出确有变化才续时"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_static_transition_noise",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "回场局部变化不续时"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_duplicate_title_and_return",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "重复字幕和重复恢复画面均不延长等待"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_color_order_and_wrong_art",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "同结构异色序不能视为同技能演出"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_active_wait",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "已确认施放后有正证才等待并重核同局"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_duplicate_and_blank",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "空白、复帧和同演出重复证据不刷新"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_restored_caption",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "双模式同手标题恢复只等待一次，移除标志、重复、倒序与超时停止"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_return_identity_and_request",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "演出恢复逐项核对本局请求、施放、角色形态回合和控制冲突"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_wrong_clip_and_controls",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "演出错技、疑剪、换局和手动控制打断"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_requires_prior_cast",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "无首手、待选中和待施放期间拒绝演出"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_return_rechecks_form_and_turn",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "恢复时重新检查回合、角色及形态"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_native_boundaries",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "演出前后累计失联的纳秒边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_heightened_freshness",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "拒绝失效采样与跨序列恢复"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_no_progress_budget",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "演出等待不刷新录像和墙钟无进展时限"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_no_artwork_on_controls",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "纯色、手控与其他技能不能代替演出正证"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_entry_gate_verified_wait",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "对阵与同局回执后只在有加载证据时等待"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_entry_reject_unbound",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "错局回执、假时标、无关帧拒绝"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_entry_blank_duplicate_or_cut",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "空白、重复和剪辑不放宽失联限制"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_entry_wrong_matchup_missing_opening",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "重现对阵与缺首手均拒绝"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_entry_order_and_auto",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "首手错序严格停、授权通关仅一次模拟自动"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_entry_hud_never_rearms",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "战中与待发期间不沿用入场等待"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_entry_deadlines",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "重复加载不刷新录像或墙钟预算"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_entry_native_intervals",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "实际采集间隔和取整边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_entry_control_intervals",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "控制失联时限与停止后零动作"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_entry_gate_negative",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "白屏、黑屏与非加载对称纹理不可作为加载正证"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_capture_interval_first_failure",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "三种超限首帧拒绝和锁等待分段"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_capture_interval_exact_and_blocked",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "采集前和返回后间隔纳秒等界"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_capture_commit_rechecks",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "锁外识别后锁内复核新鲜度与同帧"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_capture_final_check_timeout",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "末次期限检查及异常记录"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_raw_copy_deadline_and_revocation",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "单采复制前后与授权末检纳秒时限，两种时钟及有无诊断下拒绝过期、撤销且不发布不重试"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_capture_recheck_after_copy_or_cancel",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "后端异常与复核失效均不向识别交帧"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_capture_battle_gap_before_scope",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "战斗录制入口先阻断超限再做范围核对"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_capture_real_request_after_precheck",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "预检通过但请求跨间隔或总限的纳秒对照"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_capture_send_result_and_cancellation",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "发送异常、否认、取消和跨限均不可重发"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_capture_replaced_plan_consumed",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "旧计划作废仍能独立处理新帧"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cinematic_long_cycle",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "长周期遮挡不重复续时"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_raw_capture_one_call_and_no_fallback",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "单次原始截图与时限拒绝"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_early_result_invalid_tail_and_second_pass_mutation",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "提前结算后坏尾帧与跨遍变更"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_cancellation_inside_header_and_short_write",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "写入中取消和短写"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_trigger_and_last_accepted_timestamps_are_distinct",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "触发时标与上一接收时标"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_sequence_once_per_frame_dual_replay_and_integrity",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "无损单采、只读原帧与双模式，核节拍、空间、观察、压写、批准后回调同钟次序"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_sequence_guard_deadline_and_partial",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "采集取消、超时及隔离"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_dual_rehearsal_isolates_diversion",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "偏轴后严格与通关模式独立"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_net_souls_with_missing_title_toggle_and_flashes",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "缺少瞬态和闪光时的资源变化"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_candidate_evidence_matches_video_including_all_review_flags",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "原候选、集成与草稿的全部复核标记及证据保持一致"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_unknown_duplicates_at_wait_boundary_and_eof",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "合成静帧去重、超时停因、恢复后解析和禁止操作"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_duplicate_timeout_keeps_parsing_fresh_evidence",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "合成静帧去重、超时停因、恢复后解析和禁止操作"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_static_matchup_and_pending_control_do_not_refresh_wait",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "合成静帧去重、超时停因、恢复后解析和禁止操作"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_fresh_victory_on_duplicate_deadline_has_priority",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "合成静帧去重、超时停因、恢复后解析和禁止操作"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_duplicate_wall_deadline_and_source_faults",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "合成静帧去重、超时停因、恢复后解析和禁止操作"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_long_blank_cannot_resume_pending_control_or_cast",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "连续空白帧后拒绝沿用旧选技、目标及施放请求"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_command_draft_review_and_rehearsal",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "对阵预检、模板画面演练与逐项审核"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_missing_opening_and_changed_geometry_cannot_plan",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "对阵预检、模板画面演练与逐项审核"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_both_examples_are_complete_and_only_differ_in_opening_order",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "对阵预检、模板画面演练与逐项审核"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_review_requires_each_field_and_unknown_is_not_false",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "对阵预检、模板画面演练与逐项审核"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_required_mana_change_needs_independent_pixels",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "技能名与魔力变化分别核实，缺少效果时禁止判定按轴胜利"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_confirming_every_field_does_not_supply_a_missing_value",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "对阵预检、模板画面演练与逐项审核"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_matchup_or_battle_id_cannot_be_supplied_by_plan",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "对阵预检、模板画面演练与逐项审核"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_transform_caption_duplicate_counter_and_early_victory",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "对阵预检、模板画面演练与逐项审核"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_dropped_selection_is_a_candidate_not_a_target_request",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "对阵预检、模板画面演练与逐项审核"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_opening_mismatch_modes_never_select_a_skill",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "对阵预检、模板画面演练与逐项审核"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_reversal_gap_cut_corrupt_and_unknown_stop_pending_input",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "对阵预检、模板画面演练与逐项审核"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_sustained_static_frames_are_not_missing_input",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "对阵预检、模板画面演练与逐项审核"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_matchup_unknown_first_rejected_frame_and_last_accepted_time",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "对阵后连续 74 帧未知，首个拒绝帧与停止历史分开核对，过场和同阵容不恢复操作"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_unknown_before_matchup_and_fresh_control_at_exact_limit",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "对阵前未知，直接或连续未知后首帧恢复可控，1500 毫秒可继续，1501 毫秒拒绝"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_active_gap_prior_stop_and_standalone_tail",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "运行中断、停后跨段和后段缺对阵"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_selection_expires_before_gap_and_two_later_titles",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "第八回合末选与首个标题相隔 1500 或 1501 毫秒，区分直接缺口和过渡帧，后段双标题不补手"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_rounded_media_timestamp_and_wall_wait_are_independent",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "呈现时标取整，重复与新帧各自独立覆盖阶段墙钟界前、界上和界后"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_global_wall_deadline_despite_regular_progress",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "阶段持续推进，全局墙钟三处独立边界与逐次请求时标"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_wrong_opening_reversal_and_verified_result_at_deadline",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "首手错序、时标倒序和同帧结算优先"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_retry_wait_requires_new_evidence_and_preserves_first_stop",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "模拟重试首次派发时标与次数，重复败局、首停不覆盖和停后零操作"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_armed_requires_guard_on_each_frame_and_never_enables_unverified_controls",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "对阵预检、模板画面演练与逐项审核"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_session_manual_and_selected_only",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "现场采集适配只允许已核可控和选中帧，不能重用同一帧"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_session_capture_stop_without_input",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "单采超时、空闲及传输中取消，不发送动作或发布"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_session_invalid_or_expired_plan",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "失效、前台变化、最终复核取消和过期禁止发送"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_session_cancel_after_dispatch",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "发送中取消保留已调用及已回执事实，不重发不发布"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_scope_withdrawal_during_validation",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "采集已核准的画面在验证期间失去隐私授权，禁止发送和发布"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_replace_during_validation",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "双线程换帧，旧计划作废，新帧单独验证后可发送"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_cancel_during_validation",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "双线程验证中取消，无输入不发布"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_cancel_during_foreground",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "双线程前台复核时取消，不发送不发布"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_cancel_during_send",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "双线程发送中取消，保留调用回执但不再发"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_continuous_poll_misses_approval",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "连续传输仅在分类时查询，未批准的帧不能发出"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_continuous_approved_handoff",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "无空闲等待，批准后新计划恰好发送一次，读回完整序列"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_continuous_evidence_faults",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "同局和隐私及七类画面证据，目标拆分身份与位置，逐项撤除、变更或异常均禁止发送和发布"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_host_good",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "审核作业从首手连续两手，含选技、烧魂、目标、重复画面和净变化，逐回执和封存读回"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_host_order",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "跳回合、跳选技、错序、未证施放和替换计划目标均禁发后续请求"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_host_revocation",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "多手运行中范围和前台撤销及最后授权复核，超限、异常、取消均禁调传输"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_host_delivery",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "多手运行中回执不确定或替换、发送异常、调用后取消与超时均不重发"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_trio_only_with_reviewed_last_step",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "原第二轴末手三敌的审定目标、身份与空位，烧魂前后分别复核；多人录像保留未知目标，错位错人及漏标拒发"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_trio_post_burn_alignment",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "烧魂前保持整像素核验，烧魂后同一位移复核朵莉思上下及衣装两侧"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_trio_alignment_requires_fresh_identity",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "拒绝异人、移位、缺标、重复、遮挡、整栏残缺及跨帧复用"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_trio_alignment_bound_routes",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "旧两轴合读、独读与单局替身核对同手烧魂和目标"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_trio_alignment_not_a_time_extension",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "候选对齐不延长烧魂后原时限，满限与多一纳秒分开验证"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_original_chapters",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两份原七手作业双模式原序，正式宿主逐帧核定请求、确认、烧魂和敌方穿插，模板模拟"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_original_entry",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "正式宿主同局对阵和入场回执时序，缺证、异局、迟到、重复和空白切换拒绝"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_psyche_active_badge",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "赛姬基础形态三技能自选与被选站位分开校验，数字移动不改变框中心，真实两像素偏移与缺框拒发"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_original_positions",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "多目标标记缺失、双位、偏移、错头像和坐标替换，保留首局第五手缺证。四敌同帧独立外框、换号、整框与数字移动、技能整栏和目标框拒因"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_effect_next_control",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "变身确认与同帧下一手同时检查回合连续、行动者、形态和完整技能栏"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_terminal_after_enemy",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "敌方或待核转场后的同局可信胜利优先，过期一纳秒、假结算和先前停手仍拒绝"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_terminal_identity_and_selection",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "等候选目标时核结算身份和原时限，胜利不补手，失败不突破重试预算"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_late_title_order",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "先净差后标题与演出回场、相反顺序和直接手控，只确认一次"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_late_title_clock",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "独立标题不重启原始纳秒期限，含重复、背景变化和满限多一纳秒"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_late_title_conflict",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "迟到标题与目标回执、角色、形态、回合、技能和演出冲突，保留首停"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_late_title_missing_or_rejected",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "未受理目标、无标题、异人过渡和旧回场不能证明演出"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_field_across_titles",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "三种确认顺序下，跨标题核同手场景和首次回场，区分旧图、微噪声、新画面和真正下一手"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_field_without_motion",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "保留标题消失但背景未变的旧例，单局与演练均拒绝无证回场和续时"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_meter_near_duplicate",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "同手归零微噪声和相邻副本保留回执，原失证时限恰满及多一纳秒"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_meter_near_conflict",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "近似读数仍核局、回合、人物、控制、形态、冲突与受理归属"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_duplicate_sequence",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "跨净差、标题、演出、首次恢复及新手重复仅计时，单局和演练请求一致"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_pre_cutaway_replays",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "演出前原图、微噪声、缺读和旧标题均不能单独证明首次回场"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_independent_return_evidence",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "回场独立差分、旧图后新背景和新背景后旧图的原纳秒时限"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_duplicate_guards",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "外设替身相邻重复帧仍核撤销、授权与前台"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_effect_pair",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "标题、魔力差分分帧、逆序及同帧，只确认一次且不回填时间"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_effect_cutoff_and_delivery",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "迟到效果不能延长原观察期限，满限、多一纳秒和目标未受理"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_effect_conflicts",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "选中、同人形态、回合、技能与差分来源冲突时不得补效果"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_transition_actor",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "仅同手新过渡可继续观察，拒异人、无名和重复画面续时"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_cast_ownership",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "无关标题不能跨回合、续时或追加确认，核限时和多一纳秒"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_cast_identity_fields",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "错技能形态、角色、标题及局号交错插入保持原依据和首停"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_finish_motion_history",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "末手前后共用历史，旧图、交替重放及单侧变化不续时，双侧新变化只观察"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_shared_evidence_clock",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "空白、弱脸、重复、仅回合号及敌方待识别共用原时限，核整毫秒与多一纳秒"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_burn_and_completion_clock",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "烧魂提示、烧魂选中、末手结算等待不因空白或旧画面延时"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_result_turn_window",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "结算与已证回合相邻，交错演出、回场及敌方待识别，拒绝倒退及越过缺口"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_selection_deadline",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "目标身份暂缺时同手等待，重复不续时，超一纳秒和目标冲突拒发"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_enemy_deadline",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "转场不能补回合，敌名证据与重复画面分别核一千五百毫秒和超一纳秒"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_interleaved_turns",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两种演练与正式单局替身交错核弱头像、敌方身份、异常插入及烧魂前后假三人"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_original_turn_chain",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "敌方回合连续性，跳回合、重复、空白、误入我方和手动冲突均停止"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_original_owner",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "同进程竞争、已结束与不确定回执后再次创建同局实例均无调用"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_single_identity",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "单个敌方标记缺头像、错头像、错位和烧魂前缺证均不得发出该请求"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_production_gate_rejects_gray",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "绑定采集使用原门纹识别拒绝灰色占位，首控前零动作"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_cinematic",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "绑定演出须有已确认施放、同技新证与回归复核，错技、重复、无证、待发及突现手控拒绝"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_process_claim",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "同局独立进程占用、完成、回执不明及异常退出均不能重复启动"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_callback_and_coordinates",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "阻止回执补造请求与锁内重入，核对一次原尺寸坐标交付"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_entry_transport_deadline",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "默认和监测两路核进展截止、前检和连接等待跨限、两次设置超时中的撤销、临发有效期和零后续动作"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_entry_supervised_decision",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "分开核采集与发前的外部查询次数、来源时标与序号、撤销、模板信任与费用否决、持久化与不重发"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_entry_receipt_continuity",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "同局回执后独立核加载顺序、重复与位移不续时、累计断点和纳秒边界"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_bound_entry_journal",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "核首帧写入前各类否决、单次审批、撤销、同局请求和回执顺序、错回执、异常、超期与缺门纹禁止发布"
+        },
+        {
+          "id": "tests.tactical_archive.test_replay.ArchiveReplayTests.test_entry_wait_requires_distinct_verified_lineup",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "仅核已核对阵等待，重复或无关变化不续时，缺头像及没有门纹的普通转场拒绝，组件不充实片"
+        }
+      ]
+    },
+    {
       "source": "tests/core/test_rapidocr.py",
       "business": "可选文字识别",
       "status": "新增",
@@ -394,7 +2568,7 @@
             "artena-intl-poor"
           ],
           "status": "已纳入",
-          "reason": "国际服简中铁匠活动实图、状态变化与操作边界"
+          "reason": "国际服简中铁匠活动实图，结合 12 月 27 日十亿级余额报价模拟低置信度、旧价闪动、延迟重排和连续升级"
         },
         {
           "id": "tests.activity.test_artena_forge.ArtenaTests.test_overseas_sale_and_daily_receipt",
@@ -719,7 +2893,7 @@
           "has_automatic_assertion": true,
           "fixtures": [],
           "status": "已纳入",
-          "reason": "旗帜计数无效时，保留有效的行动力和天空石。"
+          "reason": "旗帜缺斜线、字符有歧义、分母错误或混入其他数字时，只保留有效的行动力和天空石。"
         },
         {
           "id": "tests.core.test_resource_bar_partial.PartialResourceBarTests.test_zero_and_overflow_values_remain_valid",
@@ -728,7 +2902,7 @@
           "has_automatic_assertion": true,
           "fixtures": [],
           "status": "已纳入",
-          "reason": "零余额和超过上限的行动力都是有效读数。"
+          "reason": "零余额及超过恢复上限的旗帜、行动力均有效，保留完整多位数。"
         },
         {
           "id": "tests.core.test_resource_bar_partial.PartialResourceBarTests.test_missing_icons_never_read_from_stale_offsets",
@@ -791,7 +2965,7 @@
           "has_automatic_assertion": true,
           "fixtures": [],
           "status": "已纳入",
-          "reason": "首页只补读待更新字段；同值的有效首读合并保存，始终缺失的旗帜保留旧值和待刷新状态。"
+          "reason": "首页只补读待更新字段。旗帜缺图标或反复读到 075- 时保留旧值和待刷新状态，后续明确读到 0/5 才写零。"
         },
         {
           "id": "tests.core.test_resource_bar_partial.ResourceDashboardWriteTests.test_repeat_integer_updates_stamina_without_erasing_observed_cap",
@@ -844,7 +3018,7 @@
             "tests/fixtures/arena/global_cn/MuMu-20261019-201526-416.png"
           ],
           "status": "已纳入",
-          "reason": "双服主页旗帜实图及缺旗、缺体力图标对照"
+          "reason": "双服主页旗帜实图。国际服模拟顶边高亮后同帧补读 0/5，遮挡斜线、旗帜或体力图标时不猜数值。"
         },
         {
           "id": "tests.core.test_resource_bar_partial.CapturedPartialResourceBarTests.test_arena_flag_control_and_zero",
@@ -1110,6 +3284,78 @@
       "reason": "免费商品领奖状态确认与局部超时",
       "cases": [
         {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_conquest_wallet_uses_point_icon_and_rejects_missing_currency",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/arena/global_cn/MuMu-20261015-165606-908.png"
+          ],
+          "status": "已纳入",
+          "reason": "用国际服竞技场资源栏核对征服点数，遮挡货币图标后不采用读数"
+        },
+        {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_store_item_matches_without_readable_amount_or_name",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/store/cn/20261214-165403-170.png"
+          ],
+          "status": "已纳入",
+          "reason": "遮挡国服弹窗金额、币种和商品名，仍能按图像识别魔罗戈拉并拒绝其他商品"
+        },
+        {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_store_item_rejects_missing_artwork_despite_matching_name",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/store/cn/20261214-165403-170.png"
+          ],
+          "status": "已纳入",
+          "reason": "国服购买弹窗保留商品名和金额，遮挡魔罗戈拉图像后拒绝付款"
+        },
+        {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_conquest_budget_skips_caps_and_debits_only_settled_purchases",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "按价目表计算征服点预算，余额不足时跳过或限购，按结算数量扣减余额"
+        },
+        {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_conquest_entry_tracks_visible_sidebar_and_waits_for_selection",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/store/global_cn/20261227-020250-147.png",
+            "tests/fixtures/store/global_cn/20261214-162358-223.png"
+          ],
+          "status": "已纳入",
+          "reason": "交易所入口随菜单移动，仅在无遮挡的商店中点击当前图标并等待目标选中。"
+        },
+        {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_conquest_sidebar_scroll_is_bounded_when_entry_stays_hidden",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "交易所入口持续在屏外时只上滑左侧菜单，限定次数并超时退出。"
+        },
+        {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_conquest_page_switch_cannot_resubmit_payment",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "切到征服点数商店后，短暂错页及旧购买框重现不会导致重复提交。"
+        },
+        {
           "id": "tests.store.test_purchase.PurchaseReplayTests.test_disconnect_only_replays_store_before_any_claim_or_payment",
           "category": "流程回放",
           "requires_device": false,
@@ -1117,6 +3363,24 @@
           "fixtures": [],
           "status": "已纳入",
           "reason": "断线前未付款可重入，已付款或已领取则等下次刷新。"
+        },
+        {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_transmit_dialog_identity_on_both_servers",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "模拟两服单件和多件弹窗文案，识别传承石商品并拒绝未知商品"
+        },
+        {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_stalled_flag_purchase_cancels_without_repaying",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "旗帜付款后弹窗未消失，只取消，不重付或记成交"
         },
         {
           "id": "tests.store.test_purchase.PurchaseReplayTests.test_submitted_purchase_cannot_retry_after_dialog_disappears",
@@ -1321,6 +3585,18 @@
           "fixtures": [],
           "status": "已纳入",
           "reason": "免费商品单击直接领奖；奖励等待、关闭重试与无进展局部退出"
+        },
+        {
+          "id": "tests.store.test_purchase.PurchaseReplayTests.test_store_item_matches_shifted_single_and_multi_dialogs",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/store/cn/20261228-123112-107.png",
+            "tests/fixtures/store/cn/20261228-120027-259.png"
+          ],
+          "status": "已纳入",
+          "reason": "国服单件与批量购买弹窗偏移前后均按商品图像核验，拒绝错误商品与布局"
         },
         {
           "id": "tests.store.test_purchase.PurchaseReplayTests.test_dashboard_after_store_timeout_cancels_only_the_visible_dialog",
@@ -5205,6 +7481,18 @@
           ],
           "status": "已纳入",
           "reason": "剩余点数不足以招募任何名单目标时选择其他可负担英雄；实图与明确模拟的详情确认分别验证"
+        },
+        {
+          "id": "tests.dimensional_exploration.test_dimensional_exploration_runtime.RecruitmentBudgetRegressions.test_level_up_dismissal_takes_priority_over_background_cross",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "20260922-081507-280",
+            "20261004-120450-584"
+          ],
+          "status": "新增",
+          "reason": "组合升级提示与招募结果叉号，优先点击升级提示"
         },
         {
           "id": "tests.dimensional_exploration.test_dimensional_exploration_runtime.RecruitmentBudgetRegressions.test_newly_read_unaffordable_prices_keep_current_affordable_candidate",
@@ -13992,6 +16280,16 @@
           "original_source": "test/test_repeat_progress.py"
         },
         {
+          "id": "tests.combat.test_repeat_progress.ProgressFlowTests.test_running_detail_waits_for_foreground_prompt_to_disappear",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "新增",
+          "reason": "模拟托管详情和提示同时显示，提示消失后才读取进度并关闭详情",
+          "input_kind": "mock_or_rule"
+        },
+        {
           "id": "tests.combat.test_repeat_progress.ProgressFlowTests.test_already_open_detail_does_not_settle_or_interrupt",
           "original_id": "test.test_repeat_progress.ProgressFlowTests.test_already_open_detail_does_not_settle_or_interrupt",
           "category": "规则测试",
@@ -16590,7 +18888,7 @@
           "original_source": "test/test_main_navigation.py"
         },
         {
-          "id": "tests.core.test_main_navigation.MatchingTests.test_priority_is_geometry_based_for_each_server_and_rank",
+          "id": "tests.core.test_main_navigation.MatchingTests.test_shop_and_activity_rows_are_independent_at_the_same_rank",
           "original_id": "test.test_main_navigation.MatchingTests.test_priority_is_geometry_based_for_each_server_and_rank",
           "category": "规则测试",
           "requires_device": false,
@@ -17425,7 +19723,7 @@
           ],
           "status": "已纳入",
           "capture_server": "global_cn",
-          "reason": "保留原识别和动作断言；截图来源与资产分派范围分开记录",
+          "reason": "实图核对已选和剩余次数。遮住十位保留零字形，再遮住整栏，区分零与无读数",
           "input_kind": "registered_capture",
           "original_source": "test/test_fast_combat_counter.py"
         },
@@ -17566,6 +19864,15 @@
           "reason": "保留原识别和动作断言；截图来源与资产分派范围分开记录",
           "input_kind": "registered_capture",
           "original_source": "test/test_main_navigation.py"
+        },
+        {
+          "id": "tests.captured.test_main_navigation.MatchingTests.test_secret_shop_on_alternate_lobby_background",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": ["legacy-main-navigation-srank20-20260919", "artena-home"],
+          "status": "新增",
+          "reason": "两服大厅截图模拟更换背景和遮挡问号，核对秘密商店点击区域及缺失时拒绝点击"
         },
         {
           "id": "tests.captured.test_main_navigation.MatchingTests.test_real_super_rank_page_and_global_entries",
@@ -17719,6 +20026,15 @@
           "reason": "保留原识别和动作断言；截图来源与资产分派范围分开记录",
           "input_kind": "registered_capture",
           "original_source": "test/test_knights_crest_ocr.py"
+        },
+        {
+          "id": "tests.captured.test_knights_crest_ocr.FlowTests.test_defense_notice_stops_before_crest_or_reminder",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "未配置防御队时停止，不发送团战提醒或返回骑士团"
         },
         {
           "id": "tests.captured.test_knights_crest_ocr.FlowTests.test_transient_bad_read_retries_before_updating_status_or_reminder",
@@ -18019,6 +20335,51 @@
           "reason": "保留原识别和动作断言；截图来源与资产分派范围分开记录",
           "input_kind": "registered_capture",
           "original_source": "test/test_store_inheritance_cooldown.py"
+        },
+        {
+          "id": "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_silver_balance_with_and_without_background_battle",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "legacy-store-inheritance-charms",
+            "legacy-store-inheritance-cooldown-20260925"
+          ],
+          "status": "已纳入",
+          "reason": "对照有无后台战斗的货架，读取银光传承石余额"
+        },
+        {
+          "id": "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_entry_budget_skips_before_search_and_debits_settled_units",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "legacy-store-inheritance-cooldown-20260925"
+          ],
+          "status": "已纳入",
+          "reason": "余额不足时跳过商品，只按已结算数量扣减预算"
+        },
+        {
+          "id": "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_partial_budget_limits_units_after_weekly_target",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "legacy-store-inheritance-charms"
+          ],
+          "status": "已纳入",
+          "reason": "周限购余量确定后再按余额限制购买数量"
+        },
+        {
+          "id": "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_unknown_entry_balance_never_submits",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "legacy-store-inheritance-cooldown-20260925"
+          ],
+          "status": "已纳入",
+          "reason": "无法确认银光传承石余额时不提交订单"
         },
         {
           "id": "tests.captured.test_store_inheritance_cooldown.StoreInheritanceCooldownTest.test_no_enabled_items_does_not_enter_store",
@@ -21352,6 +23713,15 @@
           "reason": "重复观察与假点击回归；使用受控时间和模拟画面，点击不改变输入"
         },
         {
+          "id": "tests.core.test_missed_clicks.GachaMissedClickTests.test_single_return_rechecks_only_a_fresh_free_ten",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "常驻池单抽返回后验证免费十连，付费、错池、残帧和已十连均不追加"
+        },
+        {
           "id": "tests.core.test_missed_clicks.GachaMissedClickTests.test_start_never_takes_effect_reaches_framework_restart",
           "category": "流程回放",
           "requires_device": false,
@@ -21440,6 +23810,24 @@
           "fixtures": [],
           "status": "已纳入",
           "reason": "重复观察与假点击回归；使用受控时间和模拟画面，点击不改变输入"
+        },
+        {
+          "id": "tests.core.test_missed_clicks.MailMissedClickTests.test_equipment_overlay_blocks_inbox_until_verified_return",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "装备遮罩滞留时只重试标题，阻断下方邮件领取和确认"
+        },
+        {
+          "id": "tests.core.test_missed_clicks.MailMissedClickTests.test_equipment_title_alone_is_not_a_mail_receipt",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "装备提示关闭后仍需根据邮件数量或首封邮件变化确认领取"
         },
         {
           "id": "tests.core.test_missed_clicks.MailMissedClickTests.test_mail_confirmation_stays_visible_until_second_click",
@@ -21620,6 +24008,24 @@
           "fixtures": [],
           "status": "已纳入",
           "reason": "重复观察与假点击回归；使用受控时间和模拟画面，点击不改变输入"
+        },
+        {
+          "id": "tests.core.test_missed_clicks.NavigationCombatMissedClickTests.test_unknown_initial_page_restarts_without_clicking",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "初始页持续未知时不盲点，清理路径并请求重启"
+        },
+        {
+          "id": "tests.core.test_missed_clicks.NavigationCombatMissedClickTests.test_initial_page_deadline_excludes_recovery_and_slow_transition",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "已处理恢复和切页动画不占用初始页等待时间"
         },
         {
           "id": "tests.core.test_missed_clicks.NavigationCombatMissedClickTests.test_navigation_retries_source_and_exits_on_first_destination_frame",
@@ -22181,6 +24587,26 @@
           "fixtures": [],
           "status": "已纳入",
           "reason": "异界两片递增、奇数取整、真实计数和点击确认回归"
+        },
+        {
+          "id": "tests.combat.test_repeat_leif_count.RepeatLeifTests.test_pet_limit_comes_from_the_counter_on_each_frame",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/shared/repeat_leif/MuMu-20261004-224702-554.png"
+          ],
+          "status": "已纳入",
+          "reason": "每次调节后按当前宠物计数确认托管数量"
+        },
+        {
+          "id": "tests.combat.test_repeat_leif_count.RepeatLeifTests.test_budget_over_fifty_clamps_only_to_the_selected_pet",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "超过五十片的预算按所选宠物的上限截取本批用量"
         },
         {
           "id": "tests.combat.test_repeat_leif_count.RepeatLeifTests.test_game_cap_rounds_down_before_confirming_target",
@@ -23653,6 +26079,40 @@
           ],
           "status": "新增",
           "reason": "国际服中文零点数实图确认每周任务身份，并定位向右偏移的点数图标"
+        },
+        {
+          "id": "tests.knights.test_weekly_task.KnightsWeeklyPageTests.test_cn_support_to_weekly_skips_ad_close_even_with_visible_cross",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/knights/shop/MuMu-20261002-160820-406.png",
+            "tests/fixtures/knights/weekly_task/MuMu-20261011-120648-865249.png"
+          ],
+          "status": "新增",
+          "reason": "国服导航使用共享截图从支援切换到每周任务，保留活动面板"
+        },
+        {
+          "id": "tests.knights.test_weekly_task.KnightsWeeklyPageTests.test_cn_dimmed_support_still_allows_popup_recovery",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/knights/donate/MuMu-20261018-142109-419.png"
+          ],
+          "status": "新增",
+          "reason": "国服导航回放支援奖励遮罩，点击前景轻触提示"
+        },
+        {
+          "id": "tests.knights.test_weekly_task.KnightsWeeklyPageTests.test_support_reward_keeps_priority_over_visible_panel_close_during_retry",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/knights/donate/MuMu-20261018-184103-792.png"
+          ],
+          "status": "新增",
+          "reason": "奖励和面板叉号同时可见，重试间隔内保留前景弹窗"
         },
         {
           "id": "tests.knights.test_weekly_task.KnightsWeeklyPageTests.test_weekly_return_retries_visible_close_until_home_arrives",
@@ -25378,6 +27838,33 @@
           "reason": "切换配置后延迟回调仍写回原实例，两个实例的保存与界面反馈各自独立"
         },
         {
+          "id": "tests.core.test_runtime_ui.ConfigCreationUITests.test_selected_source_and_template_preserve_raw_flags",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "复制非当前配置与模板均保留源文件开关及旧字段"
+        },
+        {
+          "id": "tests.core.test_runtime_ui.ConfigCreationUITests.test_copy_flushes_selected_profile_and_retries_failed_save",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "只提交所选源的待保存修改，写入失败后保留修改供重试，立即与稍后复制结果一致"
+        },
+        {
+          "id": "tests.core.test_runtime_ui.ConfigCreationUITests.test_missing_or_broken_source_does_not_create_defaults",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "普通源或模板缺失与源文件损坏时不生成默认副本，源修复后可按原名重试"
+        },
+        {
           "id": "tests.core.test_runtime_ui.ConfigCreationUITests.test_case_variants_share_one_creation",
           "category": "规则",
           "requires_device": false,
@@ -27040,6 +29527,33 @@
           "reason": "托管启动及运行期间只保留额度预留；结算确认后才允许回查每日，不能预加体力或活跃"
         },
         {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_unknown_fast_remaining_does_not_spend_daily_allowances",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "模拟每日快战剩余次数持续无读数，超时后两种战斗均不启动，保留原额度"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_failed_return_after_fast_prepare_keeps_accepted_repeat",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "模拟快战备战和回厅失败，核对已接受托管的状态与排期"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_fast_remaining_ocr_after_server_acceptance",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "模拟托管已接受后快战剩余次数空白、恢复、零值确认和超时，核对剩余体力、开战及托管排期"
+        },
+        {
           "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_burnout_fast_completion_reviews_daily_while_repeat_keeps_running",
           "category": "流程回放",
           "requires_device": false,
@@ -27367,6 +29881,15 @@
           ],
           "status": "已纳入",
           "reason": "真实花截图验证单次支援1个、8474至8473扣减与完成请求；重复帧和延迟刷新为显式回放安排"
+        },
+        {
+          "id": "tests.knights.test_donate.DonationReplayTests.test_winter_recheck_only_after_first_confirmed_donation",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "两笔确认支援只唤醒一次冬日奖励，扣量不符不唤醒"
         },
         {
           "id": "tests.knights.test_donate.DonationReplayTests.test_entry_scans_top_without_swiping_before_donation",
@@ -28315,6 +30838,22 @@
           "reason": "竞技场实图不调用启动识字；下一帧标题立即恢复；背景替换为明确模拟，完整文字与遮挡判断保持不变"
         },
         {
+          "id": "tests.core.test_login_update.UpdateReplayTests.test_cn_return_login_controls",
+          "category": "截图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "20261224-213858-860",
+            "20261224-213901-402",
+            "20261224-213903-233",
+            "20261224-213905-176",
+            "20261224-213948-646",
+            "20261224-213950-495"
+          ],
+          "status": "已纳入",
+          "reason": "回归签到、剧情、活动及更新公告只点击对应控件，按钮被遮挡时等待"
+        },
+        {
           "id": "tests.core.test_login_update.UpdateReplayTests.test_cn_statue_ad_clicks_only_visible_button",
           "category": "截图识别",
           "requires_device": false,
@@ -28345,6 +30884,15 @@
           ],
           "status": "已纳入",
           "reason": "用侧栏截图验证相同裁区复用文字和位置，像素变化或导航中断时重新识别"
+        },
+        {
+          "id": "tests.activity.test_activity_navigation.ActivityNavigationRecognitionTests.test_winter_sidebar_missing_character_keeps_stable_target",
+          "category": "规则测试",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "冬日标题漏字可恢复，位置移动和兑换所仍不能确认为同一目标"
         },
         {
           "id": "tests.activity.test_activity_navigation.ActivityNavigationRecognitionTests.test_winter_claim_retries_and_verifies_each_card",
@@ -31008,6 +33556,24 @@
           "fixtures": [],
           "status": "已纳入",
           "reason": "世界首领剩余次数、体力预留、取消购买与不足延期回归"
+        },
+        {
+          "id": "tests.knights.test_world_boss.WorldBossReplayTests.test_empty_support_team_stops_before_any_click",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "世界首领入口和组队前遇到空辅助队伍时停止，不操作阵容"
+        },
+        {
+          "id": "tests.knights.test_world_boss.WorldBossReplayTests.test_support_title_and_zero_power_must_coincide",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "辅助队伍标题和零战力分帧出现时继续进入世界首领"
         },
         {
           "id": "tests.knights.test_world_boss.WorldBossReplayTests.test_zero_attempts_exit_without_any_click",

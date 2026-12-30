@@ -86,6 +86,7 @@ def func(ev: threading.Event):
 
 
 if __name__ == "__main__":
+    logger.hr("WebUI start", level=0)
     if State.deploy_config.EnableReload:
         should_exit = False
         while not should_exit:

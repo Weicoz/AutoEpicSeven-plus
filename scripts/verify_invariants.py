@@ -598,9 +598,19 @@ def verify_i_c2(_rng: random.Random) -> str:
                     raise InvariantFailure(
                         f"Slider {slider_key} point {idx} overlaps filter toggle {toggle.name}"
                     )
-        # Endpoint exactness check
-        if points[0].area[0] + 2 != sx1 + left_inset or points[-1].area[0] + 2 != sx2 - right_inset:
-            raise InvariantFailure(f"Slider {slider_key} endpoints do not match exact insets")
+        # Endpoint geometry: the equipment-score track uses the exact insets;
+        # speed tracks keep clicks 10px inside the track so the adjacent label
+        # and numeric value toggles can never be hit.
+        if slider_key == "equipment_score":
+            if points[0].area[0] + 2 != sx1 + left_inset or points[-1].area[0] + 2 != sx2 - right_inset:
+                raise InvariantFailure(f"Slider {slider_key} endpoints do not match exact insets")
+        else:
+            for idx, pt in enumerate(points):
+                cx = (pt.area[0] + pt.area[2]) // 2
+                if not (sx1 + left_inset + 10 <= cx <= sx2 - right_inset - 10):
+                    raise InvariantFailure(
+                        f"Slider {slider_key} point {idx} outside clamped speed-track range"
+                    )
 
     # Also verify RepeatCombatGearMode options match _repeat_gear_mode allowed set
     gear_options = set(combat_group["RepeatCombatGearMode"]["option"])

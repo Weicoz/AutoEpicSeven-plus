@@ -158,6 +158,14 @@ def parse_resource_bar_text(
     mismatch) catch genuine OCR corruption of the denominator without
     corrupting a legitimately-large numerator.
     """
+    # Check the complete flag counter before the generic OCR substitutions
+    # can turn O, I, S or a stray suffix into a plausible balance. The bar's
+    # right edge sometimes contributes a single punctuation mark after 5.
+    if spec.key == "arena_flag" and not re.fullmatch(
+        r"(?:[0-9]+|[0-9]{1,3}(?:[,，][0-9]{3})+)\s*[/／]\s*[1-9][0-9]*[.,，。]?",
+        text.strip(),
+    ):
+        return None
     text = normalize_resource_bar_text(text)
 
     if spec.kind == RESOURCE_KIND_COUNTER:
@@ -248,10 +256,7 @@ def get_resource_bar_segment_area(
 
 
 class OcrResourceBar(OcrWhiteLetterOnComplexBackground):
-    def after_process(self, result):
-        result = super().after_process(result)
-        return normalize_resource_bar_text(result)
-
+    # Keep single-line results raw until the field-specific parser sees them.
     def filter_detected(self, result) -> bool:
         text = normalize_resource_bar_text(result.ocr_text)
         return bool(re.search(r"\d", text))
@@ -378,14 +383,22 @@ class ResourceBarMixin:
                     continue
 
             image = self.image_crop(area, copy=False)
-            text = OcrResourceBar(
+            ocr = OcrResourceBar(
                 OCR_RESOURCE_BAR,
                 lang=self._ocr_lang(),
                 name=f"{layout_name}ResourceBar.{key}",
-            ).ocr_single_line(image, direct_ocr=True)
+            )
+            text = ocr.ocr_single_line(image, direct_ocr=True)
             raw_texts.append(f"{key}={text}")
 
             value = parse_resource_bar_text(text, spec=specs[key])
+            if value is None and layout == RESOURCE_BAR_LAYOUT_MAIN and key == "arena_flag":
+                # On the 40 px home strip the glyphs occupy rows 14–30.
+                # Exclude the bright rails but keep the full anchored width,
+                # including every digit of a stockpiled balance.
+                text = ocr.ocr_single_line(image[6:-6], direct_ocr=True)
+                raw_texts.append(f"{key}_inset={text} at {area}")
+                value = parse_resource_bar_text(text, spec=specs[key])
             if value is None:
                 continue
             parsed[key] = value

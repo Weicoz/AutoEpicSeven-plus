@@ -5,7 +5,7 @@ import numpy as np
 
 from module.base.base import ModuleBase
 from module.base.button import ClickButton
-from module.base.utils import color_similarity_2d
+from module.base.utils import color_similarity_2d, get_color
 from module.exception import SessionInterrupted
 from module.logger import logger
 from module.ocr.language import resolve_ocr_lang
@@ -24,6 +24,15 @@ _VERSION_SERVER_ERROR_STRIP_RE = re.compile(r"[\s。．.，,、!！?？:：;；(
 
 def normalize_version_server_error_text(text: str) -> str:
     return _VERSION_SERVER_ERROR_STRIP_RE.sub("", str(text or ""))
+
+
+def match_active_close(image, similarity=0.85):
+    """Require a usable panel cross, not just its shape behind a dim overlay."""
+    if not AD_BUFF_X_CLOSE.match_template(image, similarity=similarity):
+        return False
+    # Forge transitions reach 70, while the visible panel icons start at 86.
+    return min(get_color(image, AD_BUFF_X_CLOSE.button)) >= 75
+
 
 
 class PopupHandler(ModuleBase):
@@ -423,6 +432,21 @@ class PopupHandler(ModuleBase):
             return True
 
         return False
+
+    def handle_popup_close(self, interval=2) -> bool:
+        """Keep a foreground hint exclusive even while its click is on cooldown."""
+        # The version-server retry chevron shares TOUCH_TO_CLOSE artwork but
+        # retries a network request instead of closing a hint; never consume it
+        # as a generic popup close.
+        if self.is_version_server_error():
+            return False
+        if not self.appear(TOUCH_TO_CLOSE):
+            return self.handle_ad_buff_x_close(interval=interval)
+        if not interval or self.interval_is_reached(TOUCH_TO_CLOSE, interval=interval):
+            self.device.click(TOUCH_TO_CLOSE)
+            if interval:
+                self.interval_reset(TOUCH_TO_CLOSE, interval=interval)
+        return True
 
     def handle_ad_buff_x_close(self, interval=2) -> bool:
         """

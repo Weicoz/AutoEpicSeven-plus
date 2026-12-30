@@ -31,19 +31,6 @@
       ]
     },
     {
-      "name": "PENGUIN_SHOP_CLOSE",
-      "kind": "base",
-      "frame": 1,
-      "namespace": "share",
-      "module": "sanctuary/buy_penguins",
-      "box": [
-        603,
-        681,
-        700,
-        705
-      ]
-    },
-    {
       "name": "OCR_PENGUIN_BALANCE",
       "kind": "base",
       "frame": 1,

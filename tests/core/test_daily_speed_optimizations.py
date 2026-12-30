@@ -604,6 +604,9 @@ class DailyHotPathOptimizationTests(unittest.TestCase):
         with patch(
             "tasks.store.current.INHERITANCE_STONE_STORE_CHECK.match_template_color",
             return_value=True,
+        ), patch(
+            "tasks.store.current.read_transmit_balance",
+            return_value=1000,
         ):
             self.assertTrue(store._run_inheritance_store())
 
@@ -644,6 +647,9 @@ class DailyHotPathOptimizationTests(unittest.TestCase):
         with ControlledClock() as clock, patch(
             "tasks.store.current.INHERITANCE_STONE_STORE_CHECK.match_template_color",
             return_value=True,
+        ), patch(
+            "tasks.store.current.read_transmit_balance",
+            return_value=1000,
         ):
             store.device.screenshot.side_effect = lambda: clock.advance(1.2)
             self.assertTrue(store._run_inheritance_store())

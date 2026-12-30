@@ -93,7 +93,7 @@ def exercise(base):
         assert all(p.read_bytes() == original for p, original in protected.items())
         print(folder.name, mode, 'exit', code, 'preserved', len(protected), flush=True)
 
-    def make(name, branch=BRANCH):
+    def make(name, branch=BRANCH, *, configured_branch=None):
         root = base / name
         tools = root / 'toolkit'
         tools.mkdir(parents=True)
@@ -112,7 +112,7 @@ def exercise(base):
                                        'Daily': {'Scheduler': {'Enable': False, 'NextRun': '2026-12-12 05:00:00'}},
                                        'UnknownOption': {'Keep': 42}}))
         deploy = root / 'config/deploy.yaml'
-        deploy.write_text(f'Deploy:\n  Git:\n    Branch: {branch}\n    AutoUpdate: true\n'
+        deploy.write_text(f'Deploy:\n  Git:\n    Branch: {configured_branch or branch}\n    AutoUpdate: true\n'
                           '  Webui:\n    WebuiPort: 22669\n    EnableReload: true\n')
         env = tools / 'runtime'
         env.write_text('immutable')
@@ -127,10 +127,15 @@ def exercise(base):
     ok, edits, clash, changed, interrupted, automatic = map(
         make, ('normal', 'edited', 'collision', 'lock', 'interrupted', 'automatic'))
     legacy = make('legacy', LEGACY)
+    migrated = make('copied-settings', configured_branch=LEGACY)
     (origin / 'gui.py').write_text('new')
     (origin / 'module').mkdir()
     (origin / 'module/added.py').write_text('added')
     second = commit('second')
+    launch(migrated)
+    launch(migrated, 'restart')
+    assert git(migrated, 'rev-parse', 'HEAD').decode().strip() == second
+    assert (migrated / 'gui.py').read_text() == 'new'
     launch(legacy, 'foreign', 2)
     launch(legacy, 'offline-start')
     assert git(legacy, 'rev-parse', 'HEAD').decode().strip() == first

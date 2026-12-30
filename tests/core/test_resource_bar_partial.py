@@ -16,6 +16,7 @@ server.set_lang("global_cn")
 
 from tasks.base.resource_bar import (
     RESOURCE_BAR_LAYOUT_MAIN,
+    OcrResourceBar,
     ResourceBarMixin,
     ResourceBarSpec,
     ResourceBarValue,
@@ -62,7 +63,9 @@ class PartialResourceBarTests(unittest.TestCase):
         def ocr(*args, name, **kwargs):
             key = name.rsplit(".", 1)[1]
             read_keys.append(key)
-            return SimpleNamespace(ocr_single_line=lambda *args, **kwargs: texts[key])
+            reader = OcrResourceBar(*args, name=name, **kwargs)
+            reader.model = SimpleNamespace(ocr_single_line=lambda image: (texts[key], 1.0))
+            return reader
 
         with patch("tasks.base.resource_bar.OcrResourceBar", side_effect=ocr):
             result = self.reader.inspect_resource_bar_status(
@@ -90,14 +93,17 @@ class PartialResourceBarTests(unittest.TestCase):
         self.assertEqual(result.final["arena_flag"].value, 0)
 
     def test_invalid_counter_does_not_discard_other_valid_fields(self):
-        result, keys = self.inspect(texts={"arena_flag": "2/6", "stamina": "8/360", "skystone": "2122"})
-        self.assertEqual(keys, list(RESOURCE_BAR_LAYOUT_MAIN))
-        self.assertEqual(set(result.final), {"stamina", "skystone"})
+        for flag in ("2/6", "075-", "O/5", "I/5", "1/S", "l/5", "|/5", "3?4/5", "3/5x", "1/5/5", "0/05"):
+            with self.subTest(flag=flag):
+                result, keys = self.inspect(texts={"arena_flag": flag, "stamina": "8/360", "skystone": "2122"})
+                self.assertEqual(keys, list(RESOURCE_BAR_LAYOUT_MAIN))
+                self.assertEqual(set(result.final), {"stamina", "skystone"})
 
     def test_zero_and_overflow_values_remain_valid(self):
-        for current in (0, 415):
-            with self.subTest(current=current):
-                result, _ = self.inspect(texts={"arena_flag": "0/5", "stamina": f"{current}/360", "skystone": "0"})
+        for current, flag, expected in ((0, "0/5.", 0), (415, "344/5", 344), (19448, "1,234 ／ 5", 1234)):
+            with self.subTest(current=current, flag=flag):
+                result, _ = self.inspect(texts={"arena_flag": flag, "stamina": f"{current}/360", "skystone": "0"})
+                self.assertEqual((result.final["arena_flag"].value, result.final["arena_flag"].total), (expected, 5))
                 self.assertEqual(result.final["stamina"].value, current)
                 self.assertEqual(result.final["skystone"].value, 0)
 
@@ -158,10 +164,12 @@ class PartialResourceBarTests(unittest.TestCase):
 
         def make_ocr(*args, name, **kwargs):
             key = name.rsplit(".", 1)[1]
+            if key == "arena_flag" and ambiguous:
+                return SimpleNamespace(ocr_single_line=lambda *args, **kwargs: next(readings))
             return SimpleNamespace(ocr_single_line=Mock(return_value=texts[key]))
 
-        for flag_returns in (False, True):
-            with self.subTest(flag_returns=flag_returns):
+        for flag_returns, ambiguous in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(flag_returns=flag_returns, ambiguous=ambiguous):
                 config = ResourceConfig()
                 config.stored = SimpleNamespace(ArenaFlag=Mock(), Stamina=Mock(), Skystone=SimpleNamespace())
                 self.reader.config = config
@@ -172,7 +180,10 @@ class PartialResourceBarTests(unittest.TestCase):
                 sync.request("Mail")
 
                 icons = icon_set()
-                icons["arena_flag"].match_template.side_effect = (False, flag_returns, False)
+                if ambiguous:
+                    readings = iter(("075-", "O/5", "0/5." if flag_returns else "075-", "075-", "075-", "075-"))
+                else:
+                    icons["arena_flag"].match_template.side_effect = (False, flag_returns, False)
                 with (
                     patch("tasks.base.resource_bar.RESOURCE_BAR_ICONS", icons),
                     patch("tasks.base.resource_bar.OcrResourceBar", side_effect=make_ocr) as ocr,
@@ -181,7 +192,13 @@ class PartialResourceBarTests(unittest.TestCase):
                     self.assertEqual(self.reader.sync_pending_resources(), flag_returns)
 
                 read_keys = [call.kwargs["name"].rsplit(".", 1)[1] for call in ocr.call_args_list]
-                expected = ["stamina", "skystone", "arena_flag"] if flag_returns else ["stamina", "skystone"]
+                expected = ["stamina", "skystone"]
+                if ambiguous:
+                    expected = ["arena_flag", *expected, "arena_flag"]
+                    if not flag_returns:
+                        expected.append("arena_flag")
+                elif flag_returns:
+                    expected.append("arena_flag")
                 self.assertEqual(read_keys, expected)
                 state_saves = [call for call in save.call_args_list if call.args[0] == RESOURCE_STATE_PATH]
                 self.assertEqual(len(state_saves), 2 if flag_returns else 1)
@@ -271,6 +288,21 @@ class CapturedPartialResourceBarTests(unittest.TestCase):
                 self.assertEqual((flag.value, flag.total), (expected, 5))
 
         server.set_lang("global_cn")
+        # Simulate a bright top border on the registered 0/5 frame. The full
+        # strip loses the slash; the same frame still contains all glyphs.
+        reader = reader_for_image(fixture_image(history, "20261017-004551-316"))
+        reader.device.image[12:22, 700:747] = 255
+        result = reader.inspect_resource_bar_status(RESOURCE_BAR_LAYOUT_MAIN, "Main", ocr_fields={"arena_flag"})
+        self.assertEqual(result.icon_offsets["arena_flag"], (119, 0))
+        self.assertEqual(result.icon_offsets["stamina"], (227, 0))
+        self.assertEqual((result.final["arena_flag"].value, result.final["arena_flag"].total), (0, 5))
+        reader.device.screenshot.assert_not_called()
+
+        # Removing the slash itself must leave the flag unknown on both reads.
+        reader.device.image[12:52, 716:725] = 0
+        result = reader.inspect_resource_bar_status(RESOURCE_BAR_LAYOUT_MAIN, "Main", ocr_fields={"arena_flag"})
+        self.assertIsNone(result.final)
+
         # These are occlusions of a registered frame, not extra captures.
         for left, right, keys in ((678, 708, {"stamina", "skystone"}), (758, 786, {"skystone"})):
             reader = reader_for_image(fixture_image(MANIFEST, "20261019-201526-416"))

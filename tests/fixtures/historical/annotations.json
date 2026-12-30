@@ -5822,5 +5822,33 @@
     "uncertain": [],
     "confidence": "高",
     "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0871",
+    "name": "winter_cn_attendance_stamina_claimed_01.png",
+    "image": "tests/fixtures/historical/cn/nil_winter_2026_12_17/winter_cn_partial.png",
+    "sha256": "95abb4b3d534c7863d0f83487456046c2c6d53a6ee2d0001e2d4546698295603",
+    "description_zh": "国服共度温暖冬日，签到和体力奖励已领取。",
+    "visible_facts": [
+      "前两行奖励有绿色对勾。",
+      "支援进度为 0/1，长袜数量为 3。"
+    ],
+    "uncertain": [],
+    "confidence": "高",
+    "review_status": "reviewed"
+  },
+  {
+    "id": "fixture_0872",
+    "name": "winter_asia_attendance_support_ready_01.png",
+    "image": "tests/fixtures/historical/global_cn/nil_winter_2026_12_17/winter_asia_ready.png",
+    "sha256": "c3f828968f1685c3e2bf75a2162705a4bc63807ec887920b78375419176e0f31",
+    "description_zh": "国际服共度温暖冬日，签到和支援奖励可领取。",
+    "visible_facts": [
+      "第一、三行进度为 1/1，奖励带橙点。",
+      "第二行进度为 20/200，奖励有锁，长袜数量为 0。"
+    ],
+    "uncertain": [],
+    "confidence": "高",
+    "review_status": "reviewed"
   }
 ]

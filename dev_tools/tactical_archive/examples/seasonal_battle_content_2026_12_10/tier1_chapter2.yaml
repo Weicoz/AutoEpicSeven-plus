@@ -1,0 +1,44 @@
+event_id: seasonal_battle_content_2026_12_10
+tier: 1
+chapter: 2
+source: 落叶残华qwq / BV1MzCJz8EVH / 一级档案第2章（需要赛姬开局反击一次）
+turn_limit: 15
+lineup:
+  allies: [aran, corvus, psyche, axe]
+  enemies: [twins, enemy_top, notos, lidica]
+names:
+  aran: 亚澜
+  corvus: 黑暗的科尔布思
+  psyche: 赛姬
+  axe: 混沌秘社巨斧大将军
+  twins: 里安娜路西艾拉
+  enemy_top: 敌方上位黑发剑士
+  notos: 诺托斯
+  lidica: 无神论者丽迪卡
+steps:
+  ascend: {actor: psyche, skill: 3, target: psyche, soulburn: null, caption: 末日之时, intent: 开局反击后变身, turn: 3, at_ms: 25500}
+  rescue: {actor: aran, skill: 3, target: corvus, soulburn: null, caption: 迅速打捞, intent: 选黑暗的科尔布思, turn: 5, at_ms: 47000}
+  strike: {actor: corvus, skill: 3, target: enemy_top, alternatives: [notos], soulburn: null, caption: 魔神降临, intent: 攻击敌方上位黑发剑士, turn: 6, at_ms: 55500}
+  cleave: {actor: axe, skill: 1, target: notos, soulburn: null, caption: 分离, intent: 普攻诺托斯, turn: 7, at_ms: 68500}
+  light: {actor: psyche, form: transcendent, skill: 1, target: notos, soulburn: null, caption: 终焉之光, intent: 变身后普攻诺托斯, turn: 9, at_ms: 78000}
+  stun: {actor: aran, skill: 1, target: notos, soulburn: true, caption: 别动！, intent: 开启烧魂后普攻诺托斯, turn: 10, burn_ms: 84633, at_ms: 86000}
+  finish: {actor: axe, skill: 3, target: notos, soulburn: null, caption: 血气一击, intent: 三技能攻击诺托斯收尾, turn: 11, at_ms: 91000}
+orders:
+  luoye: [ascend, rescue, strike, cleave, light, stun, finish]
+exchange: [[ascend, rescue], [strike], [cleave], [light]]
+after: {strike: rescue, cleave: rescue, light: strike}
+video:
+  id: BV1MzCJz8EVH
+  size: [960, 676]
+  preview_ms: 500
+  # 任务展开时右上角被图标遮挡，取胜利初帧核对回合、预览核对上限。
+  result_ms: 98000
+  result_tasks: false
+  annotations:
+    25500: {rgb_sha256_128: af4cff656808a7d829e765b08f42fd50, 技能标题: 末日之时}
+    68500: {rgb_sha256_128: 4576665b23594600747db703698bb9c1, 当前行动者: 混沌秘社巨斧大将军, 施放者: 混沌秘社巨斧大将军}
+  result_turn: 11
+  notes: >-
+    作者注明赛姬开局需反击一次；第1回合可见破灭之光，第2回合的热身也不是可控手。
+    第5回合43767毫秒触点在黑暗的科尔布思盾牌上；第6回合54500毫秒触点在敌方上位黑发剑士，未见其姓名字幕。
+    第10回合84633毫秒可见Cancel。其余烧魂未核准，未核实是否全试用；预览已有三星。

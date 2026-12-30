@@ -49,7 +49,10 @@ class ActivityNavigationMixin:
 
     @staticmethod
     def _activity_text(text: str) -> str:
-        return "".join(text.upper().split())
+        title = "".join(text.upper().split())
+        # The animated winter sidebar can lose 暖 between stable frames.
+        # Keep the full-page marker mandatory before any claim.
+        return "共度温暖冬日" if title == "共度温冬日" else title
 
     @staticmethod
     def _activity_list_stable(previous, current) -> bool:

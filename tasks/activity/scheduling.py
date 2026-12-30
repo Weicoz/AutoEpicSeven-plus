@@ -170,6 +170,25 @@ def mark_activity_checked(config, event_id: str) -> None:
     logger.info(f"SpecialActivity: {event_id} reward checked at {checked_at}")
 
 
+def _daily_reward_pending(config, task, event) -> bool:
+    # The caller may be bound to Knights, Arena or Combat. Read the saved
+    # switch from the owning task, not the caller's generated defaults.
+    option = ACTIVITY_OPTIONS[task][event.mode]
+    enabled = config.cross_get(f'{task}.{option.replace("_", ".", 1)}', default=getattr(config, option))
+    return enabled and not is_activity_checked_today(config, event.event_id, task=task)
+
+
+def schedule_activity_after_support(config) -> None:
+    """Wake only the daily winter rewards earned by guild resource support."""
+    task = 'LimitedActivity'
+    if not config.is_task_enabled(task):
+        return
+    for event in active_activities(config, task=task):
+        if event.mode == 'nil_winter' and _daily_reward_pending(config, task, event):
+            config.task_call(task, force_call=False)
+            return
+
+
 def should_schedule_after_battle(config, *, task="LimitedActivity", arena=False) -> bool:
     if not config.is_task_enabled(task):
         return False
@@ -180,15 +199,7 @@ def should_schedule_after_battle(config, *, task="LimitedActivity", arena=False)
         if event.mode in ("epic_path", "alencia_handbook", "royal_maid", "nil_winter"):
             # An empty reward queue is not daily completion. Only confirmed
             # receipts for all rewards stop rechecks for this event/server day.
-            # Arena/Combat are bound to their own option groups. Read the
-            # owning task's saved switch instead of a generated default left
-            # on the currently bound config object.
-            option = ACTIVITY_OPTIONS[task][event.mode]
-            enabled = config.cross_get(
-                f'{task}.{option.replace("_", ".", 1)}',
-                default=getattr(config, option),
-            )
-            if enabled and not is_activity_checked_today(config, event.event_id, task=task):
+            if _daily_reward_pending(config, task, event):
                 return True
         elif event.mode == "support_reward" and arena:
             enabled = config.cross_get(

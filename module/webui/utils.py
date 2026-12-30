@@ -483,6 +483,8 @@ def toast(content: str, duration: float = 2, *, color: str = "info", onclick: Ca
 def login(password):
     if get_localstorage("password") == str(password):
         return True
+    if State.electron:
+        run_js("window.parent.postMessage({source: 'aes-runtime', type: 'login-required'}, '*')")
     pwd = input(label="Please login below.", type=PASSWORD, placeholder="PASSWORD")
     if str(pwd) == str(password):
         set_localstorage("password", str(pwd))

@@ -22,18 +22,18 @@ from module.exception import RequestHumanTakeover
 from module.execution_progress import report_task_progress
 from module.logger import logger
 from tasks.base.ui import UI
-from tasks.base.assets.assets_base_popup import NETWORK_ERROR_ABNORMAL, TOUCH_TO_CLOSE
+from tasks.base.assets.assets_base_popup import AD_BUFF_X_CLOSE, NETWORK_ERROR_ABNORMAL, TOUCH_TO_CLOSE
 from tasks.dimensional_exploration.assets.assets_dimensional_exploration import (
     BUY_CANCEL, BUY_CONFIRM, BUY_CURRENCY, EVENT_NEXT, EXPLORE_ENTER,
     FAILED_CHECK, LOBBY_CONTINUE, LOBBY_START, LOOT_CHECK, MANUAL_TARGET, NODE_ENTER,
-    REWARD_CLOSE, ROOM_DONE, ROOM_LEAVE, SETTLEMENT_EMPTY,
+    ROOM_DONE, ROOM_LEAVE, SETTLEMENT_EMPTY,
     TITLE_ENTER, VICTORY_CONTINUE, BATTLE_START,
     OCR_PREVIEW_TITLE, OCR_INITIAL_RECRUITMENT, HERO_CONFIRM_ACTIVE,
     OCR_EVENT_LOOT, OCR_BUY_NAME, OCR_BUY_PRICE, SHOP_OFFER,
     SUPPLY_DONE_AREA, SUPPLY_LOOT, OCR_LOOT_EFFECT, LOOT_CARD, LOOT_BORDER,
     OCR_BATTLE_REWARDS, OCR_RESUME_REWARDS, VICTORY_CONTINUE_ACTIVE,
     RESUME_REWARDS_CONTINUE, OCR_SETTLEMENT_STARLIGHT, CHAPTER_SELECT,
-    LEAVE_SHOP_CONFIRM, CANCEL_ABANDON, SETTLEMENT_CLOSE,
+    LEAVE_SHOP_CONFIRM, CANCEL_ABANDON,
     REWARD_LEAVE_CONFIRM, REWARD_LEAVE_CANCEL, EXPLORATION_ENTRY,
 )
 from tasks.dimensional_exploration.policy import (
@@ -261,7 +261,7 @@ class DimensionalExploration(StartingStrategyMixin, RestMixin, EventHealthMixin,
                 "resume_rewards": self.handle_victory,
                 "reward_leave": self.handle_reward_leave,
                 "prepare": self.handle_prepare,
-                "reward": lambda v: self.click_action(REWARD_CLOSE),
+                "reward": lambda v: self.click_action(v.reward_close),
                 "failed": lambda v: self.click_action(FAILED_CHECK),
                 "leave_confirm": lambda v: self.click_action(LEAVE_SHOP_CONFIRM),
                 "abandon": lambda v: self.click_action(CANCEL_ABANDON),
@@ -728,7 +728,10 @@ class DimensionalExploration(StartingStrategyMixin, RestMixin, EventHealthMixin,
             self.save_progress()
             logger.info(f"Exploration settlement: starlight +{starlight}, batch total {self.progress.starlight_total}, "
                         f"completed {self.progress.completed}/{self.target} runs.")
-        return self.click_action(SETTLEMENT_CLOSE)
+        for button in (TOUCH_TO_CLOSE, AD_BUFF_X_CLOSE):
+            if button.match_template(vision.image):
+                return self.click_action(button)
+        return False
 
 
 def debug_step(config, device):

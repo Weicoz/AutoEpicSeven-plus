@@ -12,6 +12,7 @@ export const createAlas: CallbackFun = async ctx => {
     return null;
   }
 
+  ctx.backendStarting();
   let state: 'waiting' | 'ready' | 'failed' = 'waiting';
   function fail(reason: string) {
     if (state === 'failed') return;

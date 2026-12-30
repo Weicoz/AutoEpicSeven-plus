@@ -1,4 +1,10 @@
 {
+  "launch": {
+    "update": "Checking for and applying updates",
+    "service": "Starting the local service",
+    "page": "Loading the home page",
+    "failed": "The home page failed to load. Check the logs and restart AES."
+  },
   "common": {
     "theme": "Theme",
     "light": "Light",

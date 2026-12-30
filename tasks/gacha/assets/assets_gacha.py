@@ -1,7 +1,7 @@
 from module.base.button import Button, ButtonWrapper
 
 # This file was auto-generated, do not modify it manually. To generate:
-# ``` python -m dev_tools.button_extract ```
+# ``` python -m dev_tools.assets.button_extract ```
 
 EPIC_BOOKMARK = ButtonWrapper(
     name='EPIC_BOOKMARK',
@@ -264,12 +264,21 @@ SUMMON_TEN_FREE = ButtonWrapper(
         color=(100, 88, 40),
         button=(1063, 651, 1102, 671),
     ),
-    global_cn=Button(
-        file='./assets/global_cn/gacha/SUMMON_TEN_FREE.png',
-        area=(1062, 650, 1102, 671),
-        search=(1042, 630, 1122, 691),
-        color=(101, 88, 41),
-        button=(1062, 650, 1102, 671),
-    ),
+    global_cn=[
+        Button(
+            file='./assets/global_cn/gacha/SUMMON_TEN_FREE.png',
+            area=(1062, 650, 1102, 671),
+            search=(1042, 630, 1122, 691),
+            color=(101, 88, 41),
+            button=(1062, 650, 1102, 671),
+        ),
+        Button(
+            file='./assets/global_cn/gacha/SUMMON_TEN_FREE.2.png',
+            area=(1061, 650, 1101, 672),
+            search=(1041, 630, 1121, 692),
+            color=(109, 91, 33),
+            button=(1061, 650, 1101, 672),
+        ),
+    ],
     global_en=None,
 )

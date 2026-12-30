@@ -80,10 +80,10 @@ class PenguinReplay(BuyPenguins):
             return False
         expected = {
             'PENGUIN_SHOP_CHECK': 'shop', 'PENGUIN_BUY': 'shop',
-            'PENGUIN_SHOP_CLOSE': 'shop', 'ALTAR_OF_GROWTH': 'forest',
+            'AD_BUFF_X_CLOSE': 'shop', 'ALTAR_OF_GROWTH': 'forest',
             'PENGUIN_PURCHASE_CHECK': 'purchase', 'PENGUIN_MAX': 'purchase',
             'PENGUIN_CONFIRM': 'purchase', 'PENGUIN_CANCEL': 'purchase',
-            'PENGUIN_REWARD_CHECK': 'reward', 'PENGUIN_REWARD_CLOSE': 'reward',
+            'PENGUIN_REWARD_CHECK': 'reward', 'TOUCH_TO_CLOSE': 'reward',
         }.get(asset.name)
         matched = expected == self.device.image.page
         if matched and interval:

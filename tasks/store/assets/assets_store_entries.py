@@ -1,7 +1,7 @@
 from module.base.button import Button, ButtonWrapper
 
 # This file was auto-generated, do not modify it manually. To generate:
-# ``` python -m dev_tools.button_extract ```
+# ``` python -m dev_tools.assets.button_extract ```
 
 COMMON_STORE_CHECK = ButtonWrapper(
     name='COMMON_STORE_CHECK',
@@ -121,10 +121,10 @@ SUB_STORE_ENTRY = ButtonWrapper(
     name='SUB_STORE_ENTRY',
     share=Button(
         file='./assets/share/store/entries/SUB_STORE_ENTRY.png',
-        area=(21, 280, 62, 672),
-        search=(1, 260, 82, 692),
-        color=(49, 59, 94),
-        button=(21, 280, 62, 672),
+        area=(21, 70, 62, 720),
+        search=(1, 50, 82, 720),
+        color=(47, 55, 82),
+        button=(21, 70, 62, 720),
     ),
 )
 SUB_TAB_ENTRY = ButtonWrapper(

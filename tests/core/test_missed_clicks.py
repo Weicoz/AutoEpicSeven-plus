@@ -78,6 +78,32 @@ class GachaMissedClickTests(MissedClickTests):
         self.assertEqual(r.index, 10)
         r.task._save_result.assert_called_once_with(tag='result')
 
+    def test_single_return_rechecks_only_a_fresh_free_ten(self):
+        pool = scene('EPIC_BOOKMARK', 'SUMMON_ONE_FREE', page='page_gacha')
+        ten = scene('EPIC_BOOKMARK', 'SUMMON_TEN_FREE', page='page_gacha')
+        both = scene('EPIC_BOOKMARK', 'SUMMON_ONE_FREE', 'SUMMON_TEN_FREE', page='page_gacha')
+        paid = scene('EPIC_BOOKMARK', 'SUMMON_FREE_UNAVAILABLE', page='page_gacha')
+        other = scene('SUMMON_TEN_FREE', page='page_gacha')
+        result = scene('SUMMON_RESULT_BACK')
+        for initial, extra, draws in (
+            (pool, [result, ten, ten, scene('SUMMON_SKIP'), result, paid], [1, 10]),
+            (pool, [ten, paid, other, pool, pool], [1]),
+            (pool, [paid] * 5, [1]),
+            (both, [], [10]),
+        ):
+            with self.subTest(draws=draws, extra=extra):
+                r = self.gacha([pool, initial, result, pool, *extra])
+                r.task._enter_gacha = Mock()
+                r.task._collect_golden_inheritance_full = Mock()
+                with patch('tasks.gacha.gacha.schedule_mission_reward_review', return_value='skipped'), \
+                        patch('tasks.gacha.gacha.report_task_progress') as report:
+                    self.assertTrue(r.task.run())
+                self.assertEqual([name for _, name in r.actions if name.endswith('_FREE')],
+                                 ['SUMMON_ONE_FREE' if n == 1 else 'SUMMON_TEN_FREE' for n in draws])
+                self.assertEqual(report.call_args.kwargs['summons'], (sum(draws), sum(draws)))
+                self.assertEqual(len(r.clicks('SUMMON_RESULT_BACK')), len(draws))
+                r.task.config.task_delay.assert_called_once_with(server_update=True)
+
     def test_start_never_takes_effect_reaches_framework_restart(self):
         r = self.gacha([scene('EPIC_BOOKMARK', 'SUMMON_ONE_FREE', page='page_gacha')] * 280)
         r.index = 0
@@ -96,7 +122,10 @@ class GachaMissedClickTests(MissedClickTests):
                 r.task._handle_summon_flow()
                 r.assert_retried(self, button, 2 if button == 'SUMMON_RESULT_BACK' else 1)
                 r.task._save_result.assert_called_once()
-                self.assertEqual(r.intervals, [(1.0,), ()])
+                # Local plus speed-up uses a 0.5s summon-flow interval and
+                # restores the default as soon as the result back is sent,
+                # followed by the finally reset.
+                self.assertEqual(r.intervals, [(0.5,), (), ()])
 
     def test_continue_click_retries_without_duplicate_result_or_extra_summon(self):
         result = scene('SUMMON_RESULT_BACK', 'SUMMON_FREE_CONTINUE', remaining_free=1)
@@ -217,6 +246,27 @@ class MailMissedClickTests(MissedClickTests):
         r.assert_retried(self, 'RECEIVE_CONFIRM', 1)
         self.assertTrue(all(i < 10 for i in r.clicks('RECEIVE')))
         self.assertGreaterEqual(r.index, 16)
+
+    def test_equipment_overlay_blocks_inbox_until_verified_return(self):
+        overlay = scene('MAIL_EQUIPMENT_OBTAINED', 'RECEIVE', 'RECEIVE_CONFIRM', page='page_mail', count=1)
+        r = self.mail([scene('RECEIVE', page='page_mail')] + [overlay] * 6
+                      + [scene('RECEIVE', page='page_mail', count=1)] * 8)
+        r.task._button_available = Mail._button_available
+        self.assertTrue(self.claim(r))
+        r.assert_retried(self, 'MAIL_EQUIPMENT_OBTAINED', 1)
+        self.assertEqual(r.clicks('RECEIVE'), [0])
+        self.assertFalse(r.clicks('RECEIVE_CONFIRM'))
+        self.assertGreater(r.index, 6)
+
+    def test_equipment_title_alone_is_not_a_mail_receipt(self):
+        r = self.mail([scene('RECEIVE', page='page_mail'), scene('MAIL_EQUIPMENT_OBTAINED')]
+                      + [scene('RECEIVE', page='page_mail')] * 7
+                      + [scene(page='page_mail', count=1)] * 8)
+        r.task._button_available = Mail._button_available
+        self.assertTrue(self.claim(r))
+        self.assertEqual(r.clicks('MAIL_EQUIPMENT_OBTAINED'), [1])
+        self.assertGreater(len(r.clicks('RECEIVE')), 1)
+        self.assertGreaterEqual(r.index, 9)
 
     def test_mail_confirmation_stays_visible_until_second_click(self):
         r = self.mail([scene('RECEIVE', page='page_mail')]
@@ -467,6 +517,21 @@ class NavigationCombatMissedClickTests(MissedClickTests):
         self.stack.enter_context(patch.object(Page, 'iter_check_buttons', return_value=()))
         self.stack.enter_context(patch.object(Page, 'iter_pages', side_effect=lambda: iter([source])))
         return r, destination
+
+    def test_unknown_initial_page_restarts_without_clicking(self):
+        r, dest = self.navigation([scene()] * 32)
+        self.assert_restarts(lambda: r.task.ui_goto(dest, skip_first_screenshot=False))
+        self.assertFalse(r.actions)
+        self.assertLess(r.index, 31)
+        Page.clear_connection.assert_called_once_with()
+
+    def test_initial_page_deadline_excludes_recovery_and_slow_transition(self):
+        r, dest = self.navigation([scene()] * 36 + [scene(page='source')] + [scene()] * 28
+                                  + [scene(page='destination')])
+        r.task.handle_ui_recovery = lambda: r.index == 18
+        r.task.ui_goto(dest, skip_first_screenshot=False)
+        self.assertEqual(r.actions, [(36, 'route')])
+        self.assertEqual(r.index, 65)
 
     def test_navigation_retries_source_and_exits_on_first_destination_frame(self):
         r, dest = self.navigation([scene(page='source')] * 8 + [scene(page='destination')])

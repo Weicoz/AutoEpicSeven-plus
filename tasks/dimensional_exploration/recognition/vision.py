@@ -10,12 +10,13 @@ from module.base.button import ClickButton
 from module.base.utils import area_center, area_offset, area_limit, point_in_area, color_bar_percentage, color_similar, get_color
 from module.logger import logger
 from module.ocr.ocr import Ocr
+from tasks.base.assets.assets_base_popup import AD_BUFF_X_CLOSE, TOUCH_TO_CLOSE
 from tasks.dimensional_exploration.assets.assets_dimensional_exploration import (
     ABANDON_CHECK, BUY_CHECK, CHAPTER_CHECK, CORE_ICON, EVENT_CHECK, EVENT_JOURNAL, EVENT_OPTION, EXPLORE_ENTER,
     FAILED_CHECK, FRAGMENT_ICON, HERO_COST_ICON, HERO_PICKER_CHECK, LEAVE_CONFIRM_CHECK,
     LOBBY_CHECK, LOOT_CHECK, MAP_CHECK, NODE_AVAILABLE, NODE_BATTLE, NODE_BOSS,
     NODE_ELITE, NODE_ENTER, NODE_EVENT, NODE_REST, NODE_SHOP, NODE_SUPPLY,
-    PREPARE_CHECK, RECRUITMENT_CHECK, REST_CHECK, REVIVE_CHECK, REWARD_CLOSE,
+    PREPARE_CHECK, RECRUITMENT_CHECK, REST_CHECK, REVIVE_CHECK,
     ROOM_SUPPLY_CHECK, SETTLEMENT_CHECK, SHOP_CHECK, SHOP_NEW, SUPPLY_CHECK, TITLE_CHECK,
     UPGRADE_CHECK, VICTORY_CHECK,
     OCR_LIFE, OCR_QUOTA, OCR_CORE, OCR_FRAGMENT, OCR_DICE, OCR_EVENT_STORY,
@@ -165,7 +166,8 @@ class ExplorationVision:
         ("event_recruitment_limit", EVENT_RECRUITMENT_LIMIT_CHECK),
         ("sacrifice", SACRIFICE_CHECK),
         ("reward_leave", REWARD_LEAVE_CHECK),
-        ("settlement", SETTLEMENT_CHECK), ("reward", REWARD_CLOSE), ("abandon", ABANDON_CHECK),
+        ("settlement", SETTLEMENT_CHECK), ("reward", TOUCH_TO_CLOSE), ("reward", AD_BUFF_X_CLOSE),
+        ("abandon", ABANDON_CHECK),
         ("buy", BUY_CHECK), ("leave_confirm", LEAVE_CONFIRM_CHECK),
         ("loot", LOOT_CHECK), ("failed", FAILED_CHECK),
         ("upgrade", UPGRADE_CHECK), ("revive", REVIVE_CHECK),
@@ -187,10 +189,19 @@ class ExplorationVision:
 
     def __init__(self, image, hero_name_ocr=None):
         self.image = image
+        self.reward_close = None
         self.hero_name_ocr = hero_name_ocr if hero_name_ocr is not None else HeroNameOcr()
 
     def state(self):
         for state, asset in self.STATES:
+            if state == "reward":
+                # The retry arrow is higher up. Only bottom hints identify a reward.
+                area = (600, 620, 680, 710) if asset is TOUCH_TO_CLOSE else (578, 666, 632, 720)
+                hit = match_in(self.image, asset, area, threshold=0.87)
+                if hit is None:
+                    continue
+                self.reward_close = ClickButton(area=hit[1], name=asset.name)
+                return state
             if asset.match_template(self.image, similarity=0.87):
                 # The start-party page's Enter button exists in disabled form
                 # too; the separate Back button keeps it distinct from title.

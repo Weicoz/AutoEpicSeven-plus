@@ -330,24 +330,6 @@ ARTENA_DELIVERY_BORDER = ButtonWrapper(
         button=(148, 250, 151, 365),
     ),
 )
-ARTENA_DISMISS = ButtonWrapper(
-    name='ARTENA_DISMISS',
-    cn=Button(
-        file='./assets/cn/activity/artena_forge/ARTENA_DISMISS.png',
-        area=(592, 683, 688, 705),
-        search=(572, 663, 708, 720),
-        color=(81, 74, 71),
-        button=(592, 683, 688, 705),
-    ),
-    global_cn=Button(
-        file='./assets/global_cn/activity/artena_forge/ARTENA_DISMISS.png',
-        area=(587, 682, 692, 706),
-        search=(567, 662, 712, 720),
-        color=(54, 53, 53),
-        button=(587, 682, 692, 706),
-    ),
-    global_en=None,
-)
 ARTENA_DOT = ButtonWrapper(
     name='ARTENA_DOT',
     share=Button(

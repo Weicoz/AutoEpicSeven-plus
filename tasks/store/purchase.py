@@ -4,10 +4,13 @@ from copy import copy
 from dataclasses import dataclass
 from typing import Literal
 
-from module.base.button import ButtonWrapper, ClickButton
+import cv2
+
+from module.base.button import ButtonWrapper, ClickButton, match_template
 from module.base.timer import Timer
+from module.base.utils import area_offset
 from module.ocr.language import resolve_ocr_lang as resolve_ocr_lang
-from module.ocr.ocr import Digit, DigitCounter, OcrWhiteLetterOnComplexBackground
+from module.ocr.ocr import Digit, DigitCounter, Ocr, OcrWhiteLetterOnComplexBackground
 
 PurchaseQuantityStrategy = Literal["once", "target", "max"]
 PurchaseAdjustAction = Literal["none", "min", "max", "plus", "minus"]
@@ -86,31 +89,126 @@ def verify_store_card_title(
     return True
 
 
-def _store_dialog_item(device, *, single=False) -> str | None:
+TRANSMIT_SINGLE = {
+    'inheritance_reforging_stone_selection_chest': '装备炼制石选择箱',
+    'inheritance_greater_artifact_charm': '上级神器强化石',
+    'inheritance_greater_accessory_charm': '上级饰品强化石',
+}
+TRANSMIT_MULTI = {
+    'inheritance_potential_fragments': '潜能开发碎片',
+    'inheritance_morogora': '魔罗戈拉',
+    'inheritance_lesser_artifact_charm': '下级神器强化石',
+    'inheritance_lesser_accessory_charm': '下级饰品强化石',
+}
+
+
+def _store_dialog_item(device, *, single=False, offset=(0, 0)) -> str | None:
     """Return the verified Simplified Chinese purchase dialog item identity.
 
     The item name identifies this dialog across adjacent frames. It is not an
     allowlist: any readable item under the verified title is a valid identity,
     while an unreadable title or item must never authorize a cancel click.
     """
+    from tasks.store.assets.assets_store_actions import (
+        OCR_STORE_ITEM_MULTI,
+        OCR_STORE_ITEM_SINGLE,
+        OCR_STORE_TITLE_MULTI,
+        OCR_STORE_TITLE_SINGLE,
+    )
     lang = resolve_ocr_lang(getattr(device, "config", None))
     if lang != "cn":
         return None
 
-    def read(name, area):
-        ocr = OcrWhiteLetterOnComplexBackground(ClickButton(area, name=name), lang=lang)
+    def read(name, field):
+        button = ClickButton(area_offset(field.area, offset), name=name)
+        ocr = OcrWhiteLetterOnComplexBackground(button, lang=lang)
         text = ocr.ocr_single_line(device.image)
         return "".join(text.split()) if text else ""
 
-    if single:
-        if read("StoreDialogTitle", (565, 132, 715, 180)) != "购买商品":
-            return None
-        item = read("StoreDialogItem", (637, 335, 850, 365))
-        return _valid_store_dialog_item(item)
-    if read("StoreDialogTitle", (565, 102, 715, 149)) != "购买商品":
+    if read("StoreDialogTitle", OCR_STORE_TITLE_SINGLE if single else OCR_STORE_TITLE_MULTI) != "购买商品":
         return None
-    item = read("StoreDialogItem", (644, 300, 815, 329))
+    item = read("StoreDialogItem", OCR_STORE_ITEM_SINGLE if single else OCR_STORE_ITEM_MULTI)
+    if single and item == '2个上级饰品强化石':
+        item = '上级饰品强化石'
+    elif not single and item == '2个下级饰品强化石':
+        item = '下级饰品强化石'
     return _valid_store_dialog_item(item)
+
+
+def read_transmit_balance(device) -> int | None:
+    """Read the silver counter between its icon and gold on the open shelf."""
+    from tasks.store.assets.assets_store_transmit import SILVER_TRANSMIT_BALANCE
+
+    return _store_balance(device.image, SILVER_TRANSMIT_BALANCE, 'TransmitBalance')
+
+
+def read_conquest_balance(device) -> int | None:
+    from tasks.base.assets.assets_base_resource_bar import CONQUEST_POINT_ICON
+
+    return _store_balance(device.image, CONQUEST_POINT_ICON, 'ConquestBalance')
+
+
+def _store_balance(image, currency, name):
+    from tasks.base.assets.assets_base_resource_bar import GOLD_ICON, OCR_RESOURCE_BAR
+
+    bar = OCR_RESOURCE_BAR.area
+    icon = copy(currency.buttons[0])
+    icon.load_search(bar)
+    if not icon.match_template(image):
+        return None
+    _, top, left, bottom = icon.button
+    if bar[2] - left < 10 + GOLD_ICON.width:
+        return None
+    gold = copy(GOLD_ICON.buttons[0])
+    gold.load_search((left, bar[1], bar[2], bar[3]))
+    if not gold.match_template(image) or not 10 <= gold.button[0] - left <= 120:
+        return None
+    crop = image[top:bottom, left:gold.button[0]]
+    # Check every edge before either OCR pass. A clipped prefix can leave a
+    # valid but much smaller amount, even with a high recognition score.
+    x, y, width, height = cv2.boundingRect(cv2.inRange(crop, (175, 175, 175), (255, 255, 255)))
+    if not x or not y or x + width == crop.shape[1] or y + height == crop.shape[0]:
+        return None
+    # Short balances may have more padding than ink.
+    if x > 6 or x + width + 6 < crop.shape[1]:
+        value = _store_number(crop, name)
+        if value is not None:
+            return value
+    return _store_number(crop[:, max(0, x - 6):x + width + 6], name)
+
+
+_FULL_WIDTH_DIGITS = str.maketrans('０１２３４５６７８９', '0123456789')
+
+
+def _store_number(crop, name):
+    reader = Ocr(ClickButton((0, 0, crop.shape[1], crop.shape[0]), name=name), lang='cn')
+    text, score = reader.ocr_multi_lines([crop])[0]
+    text = text.strip().translate(_FULL_WIDTH_DIGITS)
+    if score < 0.85 or not re.fullmatch(r'(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)', text):
+        return None
+    return int(text.replace(',', ''))
+
+
+def verify_store_item(device, *, single: bool, expected: ButtonWrapper) -> bool:
+    from tasks.store.assets.assets_store_actions import (
+        BUY_CONFIRM_MULTI,
+        BUY_CONFIRM_SINGLE,
+        STORE_ITEM_MULTI_SEARCH,
+        STORE_ITEM_SINGLE_SEARCH,
+        STORE_MOBILITY_ICON,
+    )
+    from tasks.store.assets.assets_store_items import MOBILITY_40
+
+    confirm = BUY_CONFIRM_SINGLE if single else BUY_CONFIRM_MULTI
+    if not confirm.match_template(device.image):
+        return False
+    field = STORE_ITEM_SINGLE_SEARCH if single else STORE_ITEM_MULTI_SEARCH
+    left, top, right, bottom = area_offset(field.area, confirm.button_offset)
+    # The dialog renders shelf artwork at 128%. Exclude the stamina card's
+    # purchase limit, which is not part of the item in the dialog.
+    icon = STORE_MOBILITY_ICON if expected is MOBILITY_40 else expected
+    template = cv2.resize(icon.buttons[0].image, None, fx=1.28, fy=1.28)
+    return match_template(device.image[top:bottom, left:right], template)
 
 
 def _store_shelf_has_content(image) -> bool:
@@ -172,19 +270,17 @@ def dismiss_store_purchase(device, *, other_page: Callable[[], bool] | None = No
     # check: a single-item dialog has a different cancel row and no slider.
     single = BUY_CONFIRM_SINGLE.match_template_color(device.image)
     cancel = copy(POPUP_CANCEL.buttons[0])
-    if not single:
-        cancel.load_search((364, 550, 574, 630))
     x1, y1, x2, y2 = STORE_CHECK.area
 
     def identify():
         if single:
             if BUY_CONFIRM_SINGLE.match_template_color(device.image) and cancel.match_template_color(device.image):
-                return _store_dialog_item(device, single=True)
+                return _store_dialog_item(device, single=True, offset=BUY_CONFIRM_SINGLE.button_offset)
             return None
         if (BUY_CONFIRM_MULTI.match_template(device.image)
                 and (BUY_MIN.match_template(device.image) or BUY_MAX.match_template(device.image))
                 and cancel.match_template_color(device.image)):
-            return _store_dialog_item(device)
+            return _store_dialog_item(device, offset=BUY_CONFIRM_MULTI.button_offset)
         return None
 
     def title_brightness():

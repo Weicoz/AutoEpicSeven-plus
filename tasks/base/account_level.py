@@ -12,10 +12,6 @@ class AccountLevel:
     kind: Literal["rank", "srank"]
     value: int
 
-    @property
-    def milestone_unlocked(self) -> bool:
-        return self.kind == "srank" or self.value >= 70
-
 
 def parse_account_level(text: str) -> AccountLevel | None:
     text = re.sub(r"\s+", "", text).replace("。", ".").replace("．", ".")
@@ -39,9 +35,7 @@ class AccountLevelMixin:
             in: page_main, without an overlay
             out: unchanged
         """
-        # This is a current-frame hint, never an account-global coordinate cache.
-        # Clear it on every attempt, including non-main pages and invalid OCR, so
-        # a login/account change cannot silently reuse the previous layout hint.
+        # A failed read must not carry an old account's rank across logins.
         self.account_level = None
         if not self.is_in_main():
             return None
@@ -51,7 +45,7 @@ class AccountLevelMixin:
         text = Ocr(OCR_ACCOUNT_LEVEL, lang=lang, name="AccountLevel").ocr_single_line(self.device.image)
         self.account_level = parse_account_level(text)
         if self.account_level is None:
-            logger.info("Account level unavailable; try all route entry layouts")
+            logger.info("Account level unavailable")
         else:
             logger.attr("AccountLevelParsed", f"{self.account_level.kind}:{self.account_level.value}")
         return self.account_level
