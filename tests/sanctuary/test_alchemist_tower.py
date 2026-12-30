@@ -31,6 +31,8 @@ from tasks.base.page import page_sanctuary
 from tasks.sanctuary.alchemist_tower import (
     CORE_BADGE_OFFSET_XY,
     CORE_BADGE_TEMPLATE_DIR,
+    DEFAULT_DEMAND_PLAN_PATH,
+    DEFAULT_PROTECTED_CORE_SETS,
     FORBIDDEN_EXTRACT_ZONE,
     MONTHLY_GEM_SET_KEYWORDS,
     MONTHLY_GEM_SET_OPTIONS,
@@ -42,8 +44,6 @@ from tasks.sanctuary.alchemist_tower import (
     TAB2_QUOTA_BUTTON_AREA,
     TAB_GEM_BUTTON,
     AlchemistTower,
-    DEFAULT_DEMAND_PLAN_PATH,
-    DEFAULT_PROTECTED_CORE_SETS,
     _filter_popup_overlay_items,
     _valid_box4,
     build_monthly_gem_confirm_rules,
