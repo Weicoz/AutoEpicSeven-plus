@@ -1177,7 +1177,7 @@ class AlchemistTowerStateMachineTests(unittest.TestCase):
         self.assertIs(alch["WeeklyCharmEnable"], False)
         self.assertEqual(alch["DemandPlanPath"], "./log/alchemist_demand.json")
         self.assertEqual(alch["EquipmentCoreFloor"], 0)
-        self.assertEqual(alch["ProtectedCoreSets"], "Speed,Penetration,Immunity,Counter")
+        self.assertFalse(alch["ProtectedCoreSets"])
         self.assertIs(alch["MonthlyGemEnable"], False)
         self.assertEqual(alch["MonthlyGemSelectionMode"], "fixed")
         self.assertEqual(alch["MonthlyGemSet"], "Speed")
@@ -3461,6 +3461,98 @@ class AlchemistTowerDynamicDemandTests(unittest.TestCase):
         joined = "\n".join(logs.output)
         self.assertIn(DEFAULT_DEMAND_PLAN_PATH, joined)
         self.assertIn("file_not_found", joined)
+
+    def test_p1_2_empty_protected_config_skips_badges_and_plan_still_protects(self):
+        now = datetime(2026, 12, 30, 23, 55, 0, tzinfo=timezone(timedelta(hours=8)))
+        img_06d, cells_06d, _ = self._build_synthetic_06d_image_and_cells()
+
+        def run_weekly_once(
+            cfg: _FakeConfig, image: np.ndarray
+        ) -> tuple[bool, bool, list[str], _FakeDevice, list[str]]:
+            dev = _FakeDevice()
+            dev.image = image
+            tower = AlchemistTower(cfg, device=dev)
+            state: dict[str, Any] = {"page": "tab1_cards", "selected": False}
+
+            def on_click(name: str, _area: tuple[int, int, int, int]):
+                if name.startswith("AlchemistWeeklyCraft_"):
+                    state["page"] = "core_select"
+                    state["selected"] = False
+                elif name.startswith("AlchemistCoreCell_"):
+                    state["selected"] = True
+
+            dev.on_click = on_click
+
+            def fake_ocr(area, name):
+                if state["page"] == "tab1_cards":
+                    return [
+                        ("上级装备强化石", (285, 385, 415, 412)),
+                        ("4/4", (264, 455, 301, 481)),
+                        ("炼制", (360, 452, 408, 481)),
+                        ("上级饰品强化石", (573, 382, 704, 412)),
+                        ("0/4", (555, 455, 591, 481)),
+                        ("炼制", (649, 452, 699, 481)),
+                    ]
+                needed = "400/400" if state["selected"] else "0/400"
+                btn = "炼制4次" if state["selected"] else "炼制0次"
+                rows: list[tuple[str, tuple[int, int, int, int]]] = [
+                    ("所需材料", (295, 486, 390, 514)),
+                    (needed, (578, 486, 650, 514)),
+                    ("持有材料", (898, 84, 982, 112)),
+                    (btn, (1080, 656, 1185, 684)),
+                ]
+                for stock_val, box in cells_06d:
+                    rows.append((f"{stock_val:,}", box))
+                return rows
+
+            with (
+                patch.object(tower, "_ocr_area_items", side_effect=fake_ocr),
+                patch.object(tower, "_appear_button", return_value=False),
+                patch.object(tower, "_is_register_max_checked", return_value=True),
+                patch.object(tower, "_confirm_or_complete_craft", return_value=False),
+                patch.object(tower, "_exit_tab1_core_select_page", return_value=False),
+                self.assertLogs(logger, level="INFO") as logs,
+            ):
+                ok, done = tower._run_weekly_charms(now=now)
+            return ok, done, [n for n, _ in dev.clicks], dev, logs.output
+
+        with tempfile.TemporaryDirectory() as tmp:
+            missing_plan = str(Path(tmp) / "missing.json")
+            # Empty config + unavailable plan: badge filtering is skipped (no template scan, no scroll)
+            ok0, done0, clicks0, dev0, logs0 = run_weekly_once(
+                _FakeConfig(
+                    weekly_enable=True,
+                    demand_plan_path=missing_plan,
+                    protected_core_sets="",
+                ),
+                img_06d,
+            )
+            self.assertFalse(ok0)
+            self.assertFalse(done0)
+            self.assertIn("AlchemistCoreCell_3264", clicks0)
+            self.assertEqual(dev0.swipes, [])
+            self.assertFalse(any("skipping core cell" in ln for ln in logs0))
+
+            # Empty config + valid plan protected_core_sets: plan protection still applies
+            plan_path = self._write_plan(
+                Path(tmp),
+                self._valid_plan_payload(protected_core_sets=["Speed", "Counter"]),
+            )
+            ok1, done1, clicks1, dev1, logs1 = run_weekly_once(
+                _FakeConfig(
+                    weekly_enable=True,
+                    demand_plan_path=str(plan_path),
+                    protected_core_sets="",
+                ),
+                img_06d,
+            )
+            self.assertFalse(ok1)
+            self.assertFalse(done1)
+            self.assertIn("AlchemistCoreCell_2915", clicks1)
+            self.assertNotIn("AlchemistCoreCell_3264", clicks1)
+            self.assertNotIn("AlchemistCoreCell_822", clicks1)
+            self.assertEqual(dev1.swipes, [])
+            self.assertTrue(any("skipping core cell" in ln for ln in logs1))
 
     def test_06d_core_badges_skip_protected_and_unknown_and_hit_critical_or_hit(self):
         protected, invalid_tokens = parse_protected_core_sets(

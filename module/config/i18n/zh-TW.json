@@ -1450,7 +1450,7 @@
     },
     "ProtectedCoreSets": {
       "name": "受保護裝備根源套裝",
-      "help": "逗號分隔的規範套裝名（預設 Speed,Penetration,Immunity,Counter），與有效需求計畫取聯集；命中受保護套裝或無法高置信辨識的格子嚴禁消耗。"
+      "help": "逗號分隔的規範套裝名（預設留空，僅在明確設定或有效需求計畫提供 protected_core_sets 時啟用徽章保護）；含非法令牌時週常直接 Fail-Closed 中止；命中受保護套裝或無法高置信辨識的格子嚴禁消耗。"
     },
     "MonthlyGemEnable": {
       "name": "每月自動煉製轉換石",

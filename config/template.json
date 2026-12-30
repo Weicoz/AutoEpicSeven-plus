@@ -120,7 +120,7 @@
       "DemandPlanPath": "./log/alchemist_demand.json",
       "WeeklyCharmEnable": false,
       "EquipmentCoreFloor": 0,
-      "ProtectedCoreSets": "Speed,Penetration,Immunity,Counter",
+      "ProtectedCoreSets": "",
       "MonthlyGemEnable": false,
       "MonthlyGemSelectionMode": "fixed",
       "MonthlyGemSet": "Speed",

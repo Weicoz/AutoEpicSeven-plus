@@ -278,7 +278,7 @@ class GeneratedConfig:
     AlchemistTower_DemandPlanPath = './log/alchemist_demand.json'
     AlchemistTower_WeeklyCharmEnable = False
     AlchemistTower_EquipmentCoreFloor = 0
-    AlchemistTower_ProtectedCoreSets = 'Speed,Penetration,Immunity,Counter'
+    AlchemistTower_ProtectedCoreSets = ''
     AlchemistTower_MonthlyGemEnable = False
     AlchemistTower_MonthlyGemSelectionMode = 'fixed'  # fixed, demand_plan
     AlchemistTower_MonthlyGemSet = 'Speed'  # Speed, Counter, Immunity, Penetration, Torrent, Destruction, Lifesteal, Injury, Protection, Revenge, Health, Defense, Attack, Critical, Hit, Resist

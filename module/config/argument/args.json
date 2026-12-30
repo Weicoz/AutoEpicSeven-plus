@@ -521,7 +521,7 @@
       },
       "ProtectedCoreSets": {
         "type": "input",
-        "value": "Speed,Penetration,Immunity,Counter"
+        "value": ""
       },
       "MonthlyGemEnable": {
         "type": "checkbox",

@@ -1450,7 +1450,7 @@
     },
     "ProtectedCoreSets": {
       "name": "Protected Equipment Core Sets",
-      "help": "Comma-separated canonical set names (default Speed,Penetration,Immunity,Counter) unioned with valid demand plan; protected or UNKNOWN badges are never clicked."
+      "help": "Comma-separated canonical set names (empty by default, so badge protection is off unless set here or supplied by a valid demand plan); invalid tokens abort the weekly run fail-closed; protected or UNKNOWN badges are never clicked."
     },
     "MonthlyGemEnable": {
       "name": "Monthly Conversion Gem Crafting",

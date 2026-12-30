@@ -1450,7 +1450,7 @@
     },
     "ProtectedCoreSets": {
       "name": "Conjuntos de núcleos de equipo protegidos",
-      "help": "Nombres canónicos de conjuntos separados por comas (por defecto Speed,Penetration,Immunity,Counter) unidos con el plan válido; nunca consume conjuntos protegidos o no reconocidos."
+      "help": "Nombres canónicos de conjuntos separados por comas (vacío por defecto: la protección solo se activa si se configura aquí o la aporta un plan válido); las fichas no válidas abortan la ejecución semanal en modo fail-closed; nunca consume conjuntos protegidos o no reconocidos."
     },
     "MonthlyGemEnable": {
       "name": "Fabricación mensual de gemas",
