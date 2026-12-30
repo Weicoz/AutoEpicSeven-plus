@@ -40,6 +40,7 @@ from tasks.dungeon.otherworld_core import (
     plan_otherworld_core_burn,
     read_observed_spectral_core,
     record_spectral_core_probe,
+    resolve_otherworld_core_burn_target_boss,
     should_probe_spectral_core,
     temporary_otherworld_core_burn_config,
 )
@@ -55,6 +56,7 @@ class _TrackingConfig:
         object.__setattr__(self, "bound", {
             "Combat_Domain": "Combat.Combat.Domain",
             "Combat_HuntBoss": "Combat.Combat.HuntBoss",
+            "Combat_HuntGrade": "Combat.Combat.HuntGrade",
             "Combat_RepeatCombatLeifCount": "Combat.Combat.RepeatCombatLeifCount",
             "Combat_RepeatCombatPrioritizeStamina": "Combat.Combat.RepeatCombatPrioritizeStamina",
         })
@@ -63,6 +65,7 @@ class _TrackingConfig:
         object.__setattr__(self, "save_calls", 0)
         object.__setattr__(self, "Combat_Domain", "Hunt")
         object.__setattr__(self, "Combat_HuntBoss", "Wyvern")
+        object.__setattr__(self, "Combat_HuntGrade", "Hell")
         object.__setattr__(self, "Combat_RepeatCombatLeifCount", 5)
         object.__setattr__(self, "Combat_RepeatCombatPrioritizeStamina", True)
 
@@ -222,20 +225,24 @@ class OtherworldCoreBurnTests(unittest.TestCase):
 
     def test_temporary_config_override_normal_and_exception_restore_without_save(self):
         cfg = _TrackingConfig()
-        # Normal exit
+        # Normal exit: when Domain=="Hunt" and HuntBoss=="Wyvern", follow Wyvern + Dimensional
         with temporary_otherworld_core_burn_config(cfg, planned_runs=3) as ctx:
             self.assertEqual(ctx["planned_runs"], 3)
+            self.assertEqual(ctx["target_boss"], "Wyvern")
             self.assertEqual(cfg.Combat_Domain, "Hunt")
-            self.assertEqual(cfg.Combat_HuntBoss, "Ogre")
+            self.assertEqual(cfg.Combat_HuntBoss, "Wyvern")
+            self.assertEqual(cfg.Combat_HuntGrade, "Dimensional")
             # Hard-locked 0 Leif even though original config was 5
             self.assertEqual(cfg.Combat_RepeatCombatLeifCount, 0)
             self.assertFalse(cfg.Combat_RepeatCombatPrioritizeStamina)
-            self.assertEqual(cfg.overridden["Combat_HuntBoss"], "Ogre")
+            self.assertEqual(cfg.overridden["Combat_HuntBoss"], "Wyvern")
+            self.assertEqual(cfg.overridden["Combat_HuntGrade"], "Dimensional")
             self.assertEqual(cfg.save_calls, 0)
             self.assertEqual(cfg.modified, {})
 
         self.assertEqual(cfg.Combat_Domain, "Hunt")
         self.assertEqual(cfg.Combat_HuntBoss, "Wyvern")
+        self.assertEqual(cfg.Combat_HuntGrade, "Hell")
         self.assertEqual(cfg.Combat_RepeatCombatLeifCount, 5)
         self.assertTrue(cfg.Combat_RepeatCombatPrioritizeStamina)
         self.assertEqual(cfg.overridden, {})
@@ -247,17 +254,43 @@ class OtherworldCoreBurnTests(unittest.TestCase):
             self.assertRaises(RuntimeError),
             temporary_otherworld_core_burn_config(cfg, planned_runs=2),
         ):
-            self.assertEqual(cfg.Combat_HuntBoss, "Ogre")
+            self.assertEqual(cfg.Combat_HuntBoss, "Wyvern")
+            self.assertEqual(cfg.Combat_HuntGrade, "Dimensional")
             self.assertEqual(cfg.Combat_RepeatCombatLeifCount, 0)
             raise RuntimeError("simulated mid-battle failure")
 
         self.assertEqual(cfg.Combat_Domain, "Hunt")
         self.assertEqual(cfg.Combat_HuntBoss, "Wyvern")
+        self.assertEqual(cfg.Combat_HuntGrade, "Hell")
         self.assertEqual(cfg.Combat_RepeatCombatLeifCount, 5)
         self.assertTrue(cfg.Combat_RepeatCombatPrioritizeStamina)
         self.assertEqual(cfg.overridden, {})
         self.assertEqual(cfg.save_calls, 0)
         self.assertEqual(cfg.modified, {})
+
+    def test_resolve_otherworld_core_burn_target_boss_follows_hunt_boss_or_falls_back_to_ogre(self):
+        for boss in ("Wyvern", "Golem", "Banshee", "Azimanak", "Caides", "Ogre"):
+            cfg = SimpleNamespace(Combat_Domain="Hunt", Combat_HuntBoss=boss)
+            self.assertEqual(resolve_otherworld_core_burn_target_boss(cfg), boss)
+
+        # Non-Hunt domain falls back to Ogre
+        self.assertEqual(
+            resolve_otherworld_core_burn_target_boss(
+                SimpleNamespace(Combat_Domain="SpiritAltar", Combat_HuntBoss="Wyvern")
+            ),
+            "Ogre",
+        )
+        # Invalid HuntBoss falls back to Ogre
+        self.assertEqual(
+            resolve_otherworld_core_burn_target_boss(
+                SimpleNamespace(Combat_Domain="Hunt", Combat_HuntBoss="UnknownBoss")
+            ),
+            "Ogre",
+        )
+        task = _make_stub_combat()
+        task.config.Combat_Domain = "Hunt"
+        task.config.Combat_HuntBoss = "Wyvern"
+        self.assertEqual(task._otherworld_core_burn_target_boss(), "Wyvern")
 
     def test_temporary_config_override_survives_real_auto_update_cross_set_and_invalidate(self):
         """P0-1 regression: real AzurLaneConfig(auto_update=True) must preserve all 4 overrides
@@ -1139,6 +1172,47 @@ class OtherworldCoreBurnTests(unittest.TestCase):
         with patch("tasks.dungeon.dungeon.server.lang", "global_cn"):
             self.assertTrue(task.run(resume_only=True))
         task._run_otherworld_core_burn_if_ready.assert_not_called()
+
+    def test_ocr_server_repeat_resources_held_currency_row_fallback_and_fail_closed(self):
+        """Origin 8.8 held-currency row fallback reads spectral_core=11 and leif=1396 fail-closed."""
+        task = _make_stub_combat()
+        task.config.Combat_Domain = "Hunt"
+        task.config.Combat_HuntBoss = "Wyvern"
+        task.config.Combat_HuntGrade = "Dimensional"
+        task._match_repeat_resource_icon = MagicMock(return_value=None)
+        task._ocr_lang = MagicMock(return_value="cn")
+        task.image_crop = MagicMock(return_value=np.zeros((43, 80, 3), dtype=np.uint8))
+
+        with (
+            patch(
+                "tasks.dungeon.repeat.OcrWhiteLetterOnComplexBackground.detect_and_ocr",
+                return_value=[SimpleNamespace(ocr_text="持有货币")],
+            ),
+            patch(
+                "tasks.dungeon.repeat.OcrResourceBar.ocr_single_line",
+                side_effect=["11", "1,396"],
+            ),
+        ):
+            parsed = task._ocr_server_repeat_resources()
+        self.assertIsNotNone(parsed)
+        assert parsed is not None
+        self.assertEqual(set(parsed), {"spectral_core", "leif"})
+        self.assertEqual(parsed["spectral_core"].value, 11)
+        self.assertEqual(parsed["leif"].value, 1396)
+
+        # Fail-closed when label is cost row ("消耗货币") instead of held row ("持有货币").
+        with (
+            patch(
+                "tasks.dungeon.repeat.OcrWhiteLetterOnComplexBackground.detect_and_ocr",
+                return_value=[SimpleNamespace(ocr_text="消耗货币 (1次)")],
+            ),
+            patch(
+                "tasks.dungeon.repeat.OcrResourceBar.ocr_single_line",
+                side_effect=["1", "2"],
+            ) as value_ocr,
+        ):
+            self.assertIsNone(task._ocr_server_repeat_resources())
+            value_ocr.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -14,6 +14,15 @@ DEFAULT_SHADOW_COMMISSION_TOTAL = 30
 DEFAULT_SHADOW_COMMISSION_WARN_THRESHOLD = 25
 DEFAULT_SPECTRAL_CORE_PROBE_COOLDOWN_SECONDS = 6 * 3600
 
+VALID_OTHERWORLD_HUNT_BOSSES: tuple[str, ...] = (
+    "Wyvern",
+    "Golem",
+    "Banshee",
+    "Azimanak",
+    "Caides",
+    "Ogre",
+)
+
 ZERO_SPEND_FORBIDDEN_KEYWORDS_CN: tuple[str, ...] = (
     "天空石",
     "生命之叶",
@@ -231,18 +240,48 @@ def plan_otherworld_core_burn(
     }
 
 
+def resolve_otherworld_core_burn_target_boss(config: Any) -> str:
+    """Resolve which Dimensional Hunt boss to enter for spectral-core burn.
+
+    Follows the user's configured ``Combat_HuntBoss`` when ``Combat_Domain == "Hunt"``
+    and the boss is a valid Hunt target (so cleared bosses like ``Wyvern`` can open
+    their Dimensional repeat resource panel). Falls back to ``"Ogre"`` when
+    ``Combat_Domain != "Hunt"`` or ``Combat_HuntBoss`` is invalid.
+    """
+    domain = getattr(config, "Combat_Domain", None)
+    boss = getattr(config, "Combat_HuntBoss", None)
+    if (
+        domain == "Hunt"
+        and isinstance(boss, str)
+        and boss in VALID_OTHERWORLD_HUNT_BOSSES
+    ):
+        return boss
+    return "Ogre"
+
+
 @contextmanager
-def temporary_otherworld_core_burn_config(config: Any, *, planned_runs: int | None = None):
-    """Temporarily override Combat config in memory only for zero-leif/zero-skystone Ogre burn.
+def temporary_otherworld_core_burn_config(
+    config: Any,
+    *,
+    planned_runs: int | None = None,
+    target_boss: str | None = None,
+):
+    """Temporarily override Combat config in memory only for zero-leif/zero-skystone Dimensional burn.
 
     Updates both ``config.overridden`` (so ``config.update() -> bind()`` under
     ``auto_update=True`` preserves the overrides in memory) and instance
     attributes via ``object.__setattr__`` (bypassing ``AzurLaneConfig.__setattr__``
     so neither ``config.modified`` nor ``config.save()`` ever persists these keys).
     """
+    resolved_boss = (
+        target_boss
+        if isinstance(target_boss, str) and target_boss in VALID_OTHERWORLD_HUNT_BOSSES
+        else resolve_otherworld_core_burn_target_boss(config)
+    )
     overrides: dict[str, Any] = {
         "Combat_Domain": "Hunt",
-        "Combat_HuntBoss": "Ogre",
+        "Combat_HuntBoss": resolved_boss,
+        "Combat_HuntGrade": "Dimensional",
         "Combat_RepeatCombatLeifCount": 0,
         "Combat_RepeatCombatPrioritizeStamina": False,
     }
@@ -264,6 +303,7 @@ def temporary_otherworld_core_burn_config(config: Any, *, planned_runs: int | No
     try:
         yield {
             "planned_runs": planned_runs,
+            "target_boss": resolved_boss,
             "overrides": dict(overrides),
         }
     finally:

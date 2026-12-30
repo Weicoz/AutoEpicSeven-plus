@@ -55,6 +55,22 @@ OGRE_DIMENSIONAL_OCR_BUTTON = ButtonWrapper(
 OGRE_DIMENSIONAL_SAFE_CLICK = ClickButton(
     (785, 225, 975, 315), name="OGRE_DIMENSIONAL_OCR_FALLBACK"
 )
+# Standard Hunt bosses (Wyvern/Golem/Banshee/Azimanak/Caides) display their
+# Dimensional card as the 4th difficulty card at the bottom (x≈760..1015, y≈495..675).
+HUNT_DIMENSIONAL_OCR_AREA: tuple[int, int, int, int] = (760, 495, 1015, 675)
+HUNT_DIMENSIONAL_OCR_BUTTON = ButtonWrapper(
+    name="HUNT_DIMENSIONAL_OCR_AREA",
+    share=Button(
+        file="",
+        area=HUNT_DIMENSIONAL_OCR_AREA,
+        search=HUNT_DIMENSIONAL_OCR_AREA,
+        color=(0, 0, 0),
+        button=HUNT_DIMENSIONAL_OCR_AREA,
+    ),
+)
+HUNT_DIMENSIONAL_SAFE_CLICK = ClickButton(
+    (785, 556, 985, 655), name="HUNT_DIMENSIONAL_OCR_FALLBACK"
+)
 OGRE_DIMENSIONAL_OCR_KEYWORDS: tuple[str, ...] = (
     "讨伐异界",
     "討伐異界",
@@ -365,6 +381,36 @@ class CombatEntryMixin:
         self.device.click(OGRE_DIMENSIONAL_SAFE_CLICK)
         return True
 
+    def _ocr_hunt_dimensional_card_text(self) -> str:
+        ocr = OcrWhiteLetterOnComplexBackground(
+            HUNT_DIMENSIONAL_OCR_BUTTON,
+            lang=self._ocr_lang(),
+            name="HuntDimensionalCard",
+        )
+        results = ocr.detect_and_ocr(self.device.image)
+        texts = [
+            str(getattr(row, "ocr_text", "") or "").strip()
+            for row in results
+            if str(getattr(row, "ocr_text", "") or "").strip()
+        ]
+        return " ".join(texts)
+
+    def _try_click_hunt_dimensional_ocr_fallback(self, plan: CombatPlan) -> bool:
+        """Fail-closed OCR fallback for standard Hunt boss Dimensional (4th) card."""
+        if not self._is_stage_page(plan):
+            return False
+        if not self._is_selected_hunt_boss(self._hunt_boss_button()):
+            return False
+        card_text = self._ocr_hunt_dimensional_card_text()
+        if not matches_ogre_dimensional_card_text(card_text):
+            return False
+        logger.info(
+            f"Combat: DIMENSIONAL template missed for {self._hunt_boss()}; "
+            f"OCR fallback matched {card_text!r}, clicking 4th Dimensional card"
+        )
+        self.device.click(HUNT_DIMENSIONAL_SAFE_CLICK)
+        return True
+
     def _enter_prepare_page(self, plan: CombatPlan, skip_first_screenshot=True) -> bool:
         """
         Enter the prepare page for the selected grade.
@@ -375,6 +421,11 @@ class CombatEntryMixin:
         """
         grade_name = self._combat_grade()
         is_ogre_dimensional = plan.name == "Hunt" and self._hunt_boss() == "Ogre"
+        is_standard_hunt_dimensional = (
+            plan.name == "Hunt"
+            and not is_ogre_dimensional
+            and grade_name == "Dimensional"
+        )
         grade_button = (
             OGRE_DIMENSIONAL
             if is_ogre_dimensional
@@ -420,6 +471,17 @@ class CombatEntryMixin:
                 and ogre_ocr_fallback_arm.reached()
                 and ogre_ocr_click_interval.reached()
                 and self._try_click_ogre_dimensional_ocr_fallback(plan)
+            ):
+                grade_pending.reset()
+                ogre_ocr_click_interval.reset()
+                timeout.reset()
+                continue
+
+            if (
+                is_standard_hunt_dimensional
+                and ogre_ocr_fallback_arm.reached()
+                and ogre_ocr_click_interval.reached()
+                and self._try_click_hunt_dimensional_ocr_fallback(plan)
             ):
                 grade_pending.reset()
                 ogre_ocr_click_interval.reset()

@@ -21,6 +21,7 @@ from tasks.dungeon.assets.assets_dungeon_configs_combat_hunt_boss import (
 )
 from tasks.dungeon.dungeon import Combat
 from tasks.dungeon.entry import (
+    HUNT_DIMENSIONAL_SAFE_CLICK,
     OGRE_DIMENSIONAL_SAFE_CLICK,
     matches_ogre_dimensional_card_text,
 )
@@ -306,4 +307,41 @@ class HuntBossTests(unittest.TestCase):
         ):
             self.assertFalse(replay2.task._enter_prepare_page(HUNT_PLAN))
         self.assertEqual(replay2.actions, [])
+        ocr_mock.assert_not_called()
+
+    def test_wyvern_dimensional_ocr_fallback_clicks_fourth_card_and_fails_closed(self):
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        replay = self.replay([frame] * 25, "Wyvern")
+        replay.task.config.Combat_HuntGrade = "Dimensional"
+        replay.task._is_prepare_page = lambda: len(replay.actions) >= 1
+        with (
+            patch.object(replay.task, "_is_stage_page", return_value=True),
+            patch.object(replay.task, "_is_selected_hunt_boss", return_value=True),
+            patch.object(
+                replay.task,
+                "_ocr_hunt_dimensional_card_text",
+                return_value="讨伐异界 V完成",
+            ),
+        ):
+            self.assertTrue(replay.task._enter_prepare_page(HUNT_PLAN))
+        self.assertEqual(len(replay.actions), 1)
+        self.assertEqual(replay.actions[0][1], HUNT_DIMENSIONAL_SAFE_CLICK.name)
+        self.assertEqual(replay.actions[0][2], HUNT_DIMENSIONAL_SAFE_CLICK.button)
+
+        # Fail-closed when Wyvern is not selected
+        replay_unselected = self.replay([frame] * 100, "Wyvern")
+        replay_unselected.task.config.Combat_HuntGrade = "Dimensional"
+        replay_unselected.task.COMBAT_PREPARE_TIMEOUT_SECONDS = 5
+        replay_unselected.task._is_prepare_page = lambda: False
+        with (
+            patch.object(replay_unselected.task, "_is_stage_page", return_value=True),
+            patch.object(replay_unselected.task, "_is_selected_hunt_boss", return_value=False),
+            patch.object(
+                replay_unselected.task,
+                "_ocr_hunt_dimensional_card_text",
+                return_value="讨伐异界",
+            ) as ocr_mock,
+        ):
+            self.assertFalse(replay_unselected.task._enter_prepare_page(HUNT_PLAN))
+        self.assertEqual(replay_unselected.actions, [])
         ocr_mock.assert_not_called()

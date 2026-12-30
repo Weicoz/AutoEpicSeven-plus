@@ -1,11 +1,16 @@
 from datetime import datetime, timedelta
 
 import module.config.server as server
-from module.base.button import ButtonWrapper, ClickButton
+from module.base.button import Button, ButtonWrapper, ClickButton
 from module.base.timer import Timer
 from module.exception import RequestHumanTakeover
 from module.logger import logger
-from module.ocr.ocr import Digit, DigitCounter, Duration
+from module.ocr.ocr import (
+    Digit,
+    DigitCounter,
+    Duration,
+    OcrWhiteLetterOnComplexBackground,
+)
 from tasks.base.assets.assets_base_page import BACK
 from tasks.base.assets.assets_base_popup import (
     AD_BUFF_X_CLOSE,
@@ -91,6 +96,28 @@ SERVER_REPEAT_RESOURCE_ICONS = {
     "spectral_core": SPECTRAL_CORE_ICON,
     "leif": LEIF_ICON,
 }
+
+# Origin 8.8 server-repeat popup displays held currencies in a dedicated
+# "持有货币" row (y≈245..288) instead of the legacy top-bar strip (y≈60..87).
+REPEAT_HELD_CURRENCY_LABEL_AREA: tuple[int, int, int, int] = (530, 240, 720, 290)
+REPEAT_HELD_PRIMARY_VALUE_AREA: tuple[int, int, int, int] = (795, 245, 875, 288)
+REPEAT_HELD_LEIF_VALUE_AREA: tuple[int, int, int, int] = (910, 245, 1005, 288)
+REPEAT_HELD_CURRENCY_LABEL_BUTTON = ButtonWrapper(
+    name="REPEAT_HELD_CURRENCY_LABEL",
+    share=Button(
+        file="",
+        area=REPEAT_HELD_CURRENCY_LABEL_AREA,
+        search=REPEAT_HELD_CURRENCY_LABEL_AREA,
+        color=(0, 0, 0),
+        button=REPEAT_HELD_CURRENCY_LABEL_AREA,
+    ),
+)
+REPEAT_HELD_CURRENCY_KEYWORDS: tuple[str, ...] = (
+    "持有货币",
+    "持有貨幣",
+    "ownedcurrency",
+    "owned",
+)
 
 # The prepare page can expose a repeat button that is visibly unavailable
 # (for example, no recorded clear or no pet). Resource inspection must report
@@ -550,6 +577,56 @@ class CombatRepeatMixin:
             return None
         return tuple(int(value) for value in icon.button_offset)
 
+    def _ocr_server_repeat_held_currency_row(
+        self,
+    ) -> dict[str, ResourceBarValue] | None:
+        """Read Origin 8.8 repeat-popup held-currency row (``持有货币``) fail-closed."""
+        label_ocr = OcrWhiteLetterOnComplexBackground(
+            REPEAT_HELD_CURRENCY_LABEL_BUTTON,
+            lang=self._ocr_lang(),
+            name="RepeatCombatHeldCurrencyLabel",
+        )
+        label_results = label_ocr.detect_and_ocr(self.device.image)
+        label_text = " ".join(
+            str(getattr(row, "ocr_text", "") or "").strip()
+            for row in label_results
+            if str(getattr(row, "ocr_text", "") or "").strip()
+        )
+        compact_label = "".join(label_text.split()).lower()
+        if not compact_label or "消耗" in compact_label:
+            return None
+        if not any(kw in compact_label for kw in REPEAT_HELD_CURRENCY_KEYWORDS):
+            return None
+
+        primary_key = (
+            "spectral_core"
+            if self._dungeon_domain() == "Hunt" and self._combat_grade() == "Dimensional"
+            else "stamina"
+        )
+        parsed: dict[str, ResourceBarValue] = {}
+        raw_texts: list[str] = []
+        for key, area in (
+            (primary_key, REPEAT_HELD_PRIMARY_VALUE_AREA),
+            ("leif", REPEAT_HELD_LEIF_VALUE_AREA),
+        ):
+            crop = self.image_crop(area, copy=False)
+            text = OcrResourceBar(
+                OCR_STAMINA_BAR,
+                lang=self._ocr_lang(),
+                name=f"RepeatCombatResource.{key}",
+            ).ocr_single_line(crop, direct_ocr=True)
+            raw_texts.append(f"{key}={text}")
+            value = parse_resource_bar_text(text, SERVER_REPEAT_RESOURCE_SPECS[key])
+            if value is None:
+                logger.attr("RepeatCombatResourceMode", "held_currency_row_failed")
+                logger.attr("RepeatCombatResourceTexts", raw_texts)
+                return None
+            parsed[key] = value
+
+        logger.attr("RepeatCombatResourceMode", "held_currency_row")
+        logger.attr("RepeatCombatResourceTexts", raw_texts)
+        return parsed
+
     def _ocr_server_repeat_resources(self) -> dict[str, ResourceBarValue] | None:
         offsets = {
             key: self._match_repeat_resource_icon(key)
@@ -563,6 +640,9 @@ class CombatRepeatMixin:
             for key in offsets
         ]
         if len(primary) != 1 or offsets["leif"] is None:
+            held_parsed = self._ocr_server_repeat_held_currency_row()
+            if held_parsed is not None:
+                return held_parsed
             logger.attr("RepeatCombatResourceIcons", icon_log)
             return None
 

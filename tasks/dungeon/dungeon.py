@@ -37,6 +37,7 @@ from tasks.dungeon.otherworld_core import (
     plan_otherworld_core_burn,
     read_observed_spectral_core,
     record_spectral_core_probe,
+    resolve_otherworld_core_burn_target_boss,
     should_probe_spectral_core,
     temporary_otherworld_core_burn_config,
 )
@@ -453,8 +454,12 @@ class Combat(
                     timeout.reset()
                     continue
 
+    def _otherworld_core_burn_target_boss(self) -> str:
+        """Select Dimensional Hunt boss: follow current HuntBoss when in Hunt, else Ogre."""
+        return resolve_otherworld_core_burn_target_boss(self.config)
+
     def _run_otherworld_core_burn_if_ready(self) -> int:
-        """Run bounded zero-leif/zero-skystone Dimensional Ogre runs if spectral core threshold is met."""
+        """Run bounded zero-leif/zero-skystone Dimensional Hunt runs if spectral core threshold is met."""
         if self._combat_is_farm_task():
             return 0
         enabled = getattr(self.config, "Combat_OtherworldCoreBurnEnable", False)
@@ -463,6 +468,7 @@ class Combat(
         threshold = getattr(self.config, "Combat_OtherworldCoreBurnThreshold", 20)
         max_runs = getattr(self.config, "Combat_OtherworldCoreBurnMaxRuns", 10)
         min_reserve = getattr(self.config, "Combat_OtherworldCoreBurnMinReserve", 0)
+        target_boss = self._otherworld_core_burn_target_boss()
 
         spectral_core = read_observed_spectral_core(self.config)
         initial_planned_runs = 0
@@ -489,24 +495,26 @@ class Combat(
                 return 0
             record_spectral_core_probe(self.config)
             logger.info(
-                "Combat OtherworldCore: no fresh spectral_core observation; "
-                "entering Dimensional Ogre prepare page for read-only probe"
+                f"Combat OtherworldCore: no fresh spectral_core observation; "
+                f"entering Dimensional {target_boss} prepare page for read-only probe"
             )
 
         completed = 0
         planned_total = initial_planned_runs
         with temporary_otherworld_core_burn_config(
-            self.config, planned_runs=initial_planned_runs
+            self.config,
+            planned_runs=initial_planned_runs,
+            target_boss=target_boss,
         ):
             if not self._is_in_dungeon_context() and not self.is_in_main(interval=0):
                 logger.info(
-                    "Combat OtherworldCore: route to combat hub before Dimensional Ogre navigation"
+                    f"Combat OtherworldCore: route to combat hub before Dimensional {target_boss} navigation"
                 )
                 self.ui_goto(page_combat, skip_first_screenshot=True)
 
             if not self._dungeon_navigate(skip_first_screenshot=True):
                 logger.warning(
-                    "Combat OtherworldCore: failed to navigate to Dimensional Ogre"
+                    f"Combat OtherworldCore: failed to navigate to Dimensional {target_boss}"
                 )
                 self._leave_to_main(
                     skip_first_screenshot=True,
@@ -538,7 +546,7 @@ class Combat(
             remaining_runs = live_plan["planned_runs"]
             planned_total = remaining_runs
             logger.info(
-                f"Combat OtherworldCore: starting bounded zero-leif Ogre burn "
+                f"Combat OtherworldCore: starting bounded zero-leif Dimensional {target_boss} burn "
                 f"(live_spectral_core={live_plan['spectral_core']}, planned_runs={planned_total})"
             )
 
