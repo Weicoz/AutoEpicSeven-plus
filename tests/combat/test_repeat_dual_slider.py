@@ -15,6 +15,8 @@ from tests.support.offline import ControlledClock, fixture_image
 from tests.support.resources import ResourceConfig
 
 NEW_DUAL_SLIDER = "20261231-134000-001"
+NEW_DUAL_SLIDER_PLUS1 = "20261231-134000-002"
+NEW_DUAL_SLIDER_PLUS2 = "20261231-134000-003"
 OLD_MINIMUM = "20261004-224702-554"
 OLD_INCREASED = "20261004-224705-176"
 FAILED = "failed"
@@ -49,6 +51,48 @@ class DualSliderRecognitionTests(unittest.TestCase):
         self.assertIsNotNone(resources)
         self.assertEqual(resources["stamina"].value, 199)
         self.assertEqual(resources["leif"].value, 1409)
+        self.assertEqual(task._ocr_repeat_expected_runs(), 0)
+        task._repeat_combat_dual_slider_layout = True
+        self.assertEqual(
+            task._ocr_repeat_remaining_duration(), timedelta(minutes=0)
+        )
+
+    def test_nonzero_real_screenshots_calibrate_values_completion_duration_and_active_start(self):
+        from tasks.dungeon.assets.assets_dungeon_repeat_common import REPEAT_START
+
+        for fixture, stamina, runs, minutes in (
+            (NEW_DUAL_SLIDER_PLUS1, 20, 1, 2),
+            (NEW_DUAL_SLIDER_PLUS2, 40, 2, 3),
+        ):
+            with self.subTest(fixture=fixture):
+                task = self.replay([fixture_image(MANIFEST, fixture)]).task
+                self.assertTrue(task._is_repeat_dual_slider_layout())
+                self.assertTrue(task._repeat_dual_slider_icons_confirmed())
+                self.assertEqual(task._ocr_repeat_dual_slider_value("stamina"), stamina)
+                self.assertEqual(task._ocr_repeat_dual_slider_value("leif"), 0)
+                self.assertEqual(task._ocr_repeat_expected_runs(), runs)
+                self.assertEqual(
+                    task._ocr_repeat_remaining_duration(),
+                    timedelta(minutes=minutes),
+                )
+                self.assertTrue(
+                    task.match_template_color(
+                        REPEAT_START,
+                        similarity=0.85,
+                        threshold=Combat.COMBAT_STATE_COLOR_THRESHOLD,
+                    )
+                )
+                self.assertTrue(task.appear(REPEAT_START, similarity=0.85))
+
+        zero_task = self.replay([fixture_image(MANIFEST, NEW_DUAL_SLIDER)]).task
+        self.assertFalse(
+            zero_task.match_template_color(
+                REPEAT_START,
+                similarity=0.85,
+                threshold=Combat.COMBAT_STATE_COLOR_THRESHOLD,
+            )
+        )
+        self.assertFalse(zero_task.appear(REPEAT_START, similarity=0.85))
 
     def test_legacy_dimensional_screenshots_do_not_trigger_new_layout(self):
         for fixture in (OLD_MINIMUM, OLD_INCREASED):
@@ -56,6 +100,59 @@ class DualSliderRecognitionTests(unittest.TestCase):
                 task = self.replay([hunt_image(fixture)]).task
                 self.assertFalse(task._is_repeat_dual_slider_layout())
                 self.assertFalse(task._repeat_dual_slider_icons_confirmed())
+
+    def test_dual_duration_roi_is_aligned_while_legacy_roi_is_preserved(self):
+        from tasks.dungeon.assets.assets_dungeon_repeat_common import (
+            OCR_REMAINING_TIME,
+            OCR_REMAINING_TIME_DUAL,
+        )
+
+        self.assertEqual(OCR_REMAINING_TIME_DUAL.area, (540, 530, 820, 564))
+        self.assertEqual(OCR_REMAINING_TIME.area, (559, 541, 989, 570))
+
+    def test_expected_runs_ocr_rejects_malformed_text(self):
+        task = self.replay([fixture_image(MANIFEST, NEW_DUAL_SLIDER)]).task
+        for raw, expected in (
+            ("预计完成：约2次", 2),
+            ("预计完成:约10次\u3000", 10),
+            ("预计完成：约次", None),
+            ("预计时长：约0小时2分钟", None),
+            ("", None),
+            (None, None),
+        ):
+            with self.subTest(raw=raw), patch(
+                "tasks.dungeon.repeat.OcrWhiteLetterOnComplexBackground.ocr_single_line",
+                return_value=raw,
+            ):
+                self.assertEqual(task._ocr_repeat_expected_runs(), expected)
+
+    def test_ocr_value_parser_rejects_non_strict_text_and_accepts_thousands(self):
+        task = self.replay([fixture_image(MANIFEST, NEW_DUAL_SLIDER)]).task
+        cases = (
+            ("", None),
+            (",0,", None),
+            ("0.25", None),
+            ("-1", None),
+            ("O", None),
+            ("o", None),
+            (None, None),
+            ("¥20", None),
+            ("00", None),
+            ("0,000", None),
+            ("0", 0),
+            (" 40 ", 40),
+            ("1,409", 1409),
+            ("1，409", 1409),
+        )
+        with patch(
+            "tasks.dungeon.repeat.OcrWhiteLetterOnComplexBackground.ocr_single_line",
+            side_effect=[raw for raw, _ in cases],
+        ):
+            for raw, expected in cases:
+                with self.subTest(raw=raw):
+                    self.assertEqual(
+                        task._ocr_repeat_dual_slider_value("leif"), expected
+                    )
 
 
 class DualSliderValueControlTests(unittest.TestCase):
@@ -198,7 +295,7 @@ class DualSliderValueControlTests(unittest.TestCase):
             REPEAT_DUAL_STAMINA_PLUS,
         )
 
-        outcome, actions, state, reads, replay = self.drive_clock(
+        outcome, _actions, state, reads, replay = self.drive_clock(
             [0, 20, 520, 1000],
             target=1000,
             minus=REPEAT_DUAL_STAMINA_MINUS,
@@ -264,7 +361,7 @@ class DualSliderValueControlTests(unittest.TestCase):
             REPEAT_DUAL_STAMINA_PLUS,
         )
 
-        outcome, actions, state, reads, replay = self.drive_clock(
+        outcome, _actions, state, reads, replay = self.drive_clock(
             [5, 25, 145],
             target=160,
             minus=REPEAT_DUAL_STAMINA_MINUS,
@@ -285,7 +382,7 @@ class DualSliderValueControlTests(unittest.TestCase):
             REPEAT_DUAL_STAMINA_PLUS,
         )
 
-        outcome, actions, state, reads, replay = self.drive_clock(
+        outcome, _actions, state, reads, replay = self.drive_clock(
             [0, 20, 200, 200, 200],
             target=360,
             minus=REPEAT_DUAL_STAMINA_MINUS,
@@ -313,7 +410,7 @@ class DualSliderValueControlTests(unittest.TestCase):
             REPEAT_DUAL_STAMINA_PLUS,
         )
 
-        outcome, actions, state, reads, _ = self.drive_clock(
+        outcome, _actions, state, _reads, _ = self.drive_clock(
             [0, 20, 205, 205, 205],
             target=360,
             minus=REPEAT_DUAL_STAMINA_MINUS,
@@ -493,6 +590,27 @@ class DualSliderTargetPlanningTests(unittest.TestCase):
             (160, 0),
         )
 
+    def test_dual_verified_stamina_drives_cost_and_reserved_budget(self):
+        task = self.task()
+        task._repeat_combat_dual_slider_layout = True
+        task._repeat_combat_dual_slider_verified = True
+        task._repeat_combat_prepared_dual_stamina = 140
+        task._repeat_combat_prepared_dual_leif = 0
+        task._repeat_combat_prepared_prioritize_stamina = False
+        self.assertEqual(task._repeat_combat_stamina_cost(), 140)
+        self.assertEqual(
+            task._server_repeat_stamina_budget(150, 2, True), (140, 10)
+        )
+        self.assertEqual(
+            task._server_repeat_stamina_budget(150, 2, False), (140, 10)
+        )
+        task._repeat_combat_dual_slider_verified = False
+        task._repeat_combat_prepared_dual_stamina = None
+        task._repeat_combat_dual_reserved_stamina = 140
+        self.assertEqual(
+            task._server_repeat_stamina_budget(150, 1, True), (140, 10)
+        )
+
 
 class DualSliderPreparationTests(unittest.TestCase):
     def setUp(self):
@@ -503,8 +621,22 @@ class DualSliderPreparationTests(unittest.TestCase):
 
     @staticmethod
     def dual_battle(
-        *, stamina=0, leif=0, duration=600, seconds=1.0, readable=True
+        *,
+        stamina=0,
+        leif=0,
+        duration=600,
+        seconds=1.0,
+        readable=True,
+        expected_runs=None,
     ):
+        values = {
+            "stamina_value": stamina if readable else None,
+            "leif_value": leif if readable else None,
+            "duration": duration,
+            "seconds": seconds,
+        }
+        if expected_runs is not None:
+            values["expected_runs"] = expected_runs
         return scene(
             "REPEAT_COMBAT_MENU_CHECK",
             "TAB_AUTO_BATTLE_SETTINGS_CHECK",
@@ -517,10 +649,7 @@ class DualSliderPreparationTests(unittest.TestCase):
             "REPEAT_DUAL_LEIF_MINUS",
             "TAB_AUTO_GEAR_SORT_SETTINGS",
             "REPEAT_START",
-            stamina_value=stamina if readable else None,
-            leif_value=leif if readable else None,
-            duration=duration,
-            seconds=seconds,
+            **values,
         )
 
     @staticmethod
@@ -561,6 +690,12 @@ class DualSliderPreparationTests(unittest.TestCase):
         task._ocr_repeat_dual_slider_value = lambda row: replay.frame.get(
             f"{row}_value"
         )
+        task._ocr_repeat_expected_runs = lambda: replay.frame.get(
+            "expected_runs",
+            None
+            if replay.frame.get("stamina_value") is None
+            else replay.frame.get("stamina_value") // 20,
+        )
         task._ocr_repeat_remaining_duration = lambda: timedelta(
             seconds=replay.frame.get("duration", 600)
         )
@@ -589,6 +724,7 @@ class DualSliderPreparationTests(unittest.TestCase):
         replay = self.replay(frames)
         task = replay.task
         self.assertTrue(task._prepare_repeat_combat(available_stamina=200))
+        self.assertIsNotNone(task._repeat_combat_prepare_token)
         self.assertEqual(task._repeat_combat_prepared_dual_stamina, 160)
         self.assertEqual(task._repeat_combat_prepared_dual_leif, 0)
         self.assertTrue(task._repeat_combat_dual_slider_layout)
@@ -601,6 +737,192 @@ class DualSliderPreparationTests(unittest.TestCase):
         )
         self.assertTrue(task._run_repeat_combat())
         self.assertEqual(replay.clicks("REPEAT_START"), [11])
+        self.assertFalse(task._repeat_combat_dual_slider_verified)
+        self.assertIsNone(task._repeat_combat_prepared_dual_stamina)
+        self.assertIsNone(task._repeat_combat_prepared_dual_leif)
+        self.assertIsNone(task._repeat_combat_prepare_token)
+
+    def test_prepare_reopen_after_dual_currency_clears_verified_state(self):
+        frames = [
+            self.dual_battle(),  # 0 open + battle tab + layout
+            self.dual_battle(),  # 1 click stamina +1
+            self.dual_battle(stamina=20, leif=0),  # 2 learn step=20, batch +7
+            self.dual_battle(stamina=160, leif=0),  # 3 readback + completion
+            self.dual_battle(duration=600),  # 4 duration -> gear_tab
+            scene("REPEAT_COMBAT_MENU", seconds=1.0),  # 5 popup vanished
+            *[self.dual_battle(leif=5) for _ in range(4)],  # 6-9 reopen surviving leif=5
+        ]
+        replay = self.replay(frames)
+        task = replay.task
+        self.assertFalse(task._prepare_repeat_combat(available_stamina=200))
+        self.assertEqual(replay.clicks("REPEAT_COMBAT_MENU"), [5])
+        self.assertFalse(task._repeat_combat_dual_slider_verified)
+        self.assertIsNone(task._repeat_combat_prepared_dual_stamina)
+        self.assertIsNone(task._repeat_combat_prepared_dual_leif)
+        self.assertIsNone(task._repeat_combat_prepare_token)
+        self.assertEqual(task._repeat_combat_prepared_leif_count, 0)
+        self.assertEqual(replay.clicks("REPEAT_START"), [])
+
+    def test_prepare_expected_runs_mismatch_or_garbage_fails_closed(self):
+        frames = [
+            self.dual_battle(),
+            self.dual_battle(),
+            *[
+                self.dual_battle(stamina=20, expected_runs=20)
+                for _ in range(3)
+            ],
+        ]
+        replay = self.replay(frames)
+        task = replay.task
+        self.assertFalse(task._prepare_repeat_combat(available_stamina=20))
+        self.assertFalse(task._repeat_combat_dual_slider_verified)
+        self.assertIsNone(task._repeat_combat_prepare_token)
+        self.assertEqual(replay.clicks("REPEAT_START"), [])
+
+        frames = [
+            self.dual_battle(),
+            self.dual_battle(),
+            *[self.dual_battle(stamina=20) for _ in range(3)],
+        ]
+        replay = self.replay(frames)
+        replay.task._ocr_repeat_expected_runs = lambda: None
+        self.assertFalse(
+            replay.task._prepare_repeat_combat(available_stamina=20)
+        )
+        self.assertFalse(replay.task._repeat_combat_dual_slider_verified)
+
+    def test_prepare_truncates_stamina_and_aligns_daily_and_fast_budget(self):
+        frames = [
+            self.dual_battle(),
+            self.dual_battle(),
+            self.dual_battle(stamina=20, leif=0),
+            self.dual_battle(stamina=140, leif=0),
+            self.dual_battle(duration=600),
+            *[self.gear() for _ in range(6)],
+            self.gear(otherworld=True),
+            scene("REPEAT_COMBAT_CHECK", seconds=1.0),
+        ]
+        replay = self.replay(frames)
+        task = replay.task
+        self.assertTrue(task._prepare_repeat_combat(available_stamina=150))
+        self.assertEqual(task._repeat_combat_prepared_dual_stamina, 140)
+        self.assertEqual(task._repeat_combat_prepared_dual_leif, 0)
+        self.assertEqual(task._repeat_combat_prepared_leif_count, 1)
+        self.assertEqual(task._repeat_combat_dual_reserved_stamina, 140)
+        self.assertEqual(task._repeat_combat_stamina_cost(), 140)
+        self.assertEqual(
+            task._server_repeat_stamina_budget(
+                150, task._repeat_combat_prepared_leif_count, True
+            ),
+            (140, 10),
+        )
+        self.assertEqual(
+            replay.multi_clicks, [(2, "REPEAT_DUAL_STAMINA_PLUS", 6)]
+        )
+        self.assertTrue(task._run_repeat_combat())
+        self.assertFalse(task._repeat_combat_dual_slider_verified)
+        self.assertIsNone(task._repeat_combat_prepared_dual_stamina)
+        self.assertIsNone(task._repeat_combat_prepare_token)
+        self.assertEqual(
+            task._server_repeat_stamina_budget(150, 1, True), (140, 10)
+        )
+
+    def test_run_repeat_combat_rejects_confirm_and_gear_without_credential(self):
+        for frame in (
+            scene("POPUP_CONFIRM"),
+            scene(
+                "REPEAT_COMBAT_MENU_CHECK",
+                "TAB_AUTO_GEAR_SORT_SETTINGS",
+                "REPEAT_START",
+            ),
+        ):
+            with self.subTest(buttons=frame["buttons"]):
+                replay = self.replay(
+                    [frame],
+                    Combat_RepeatCombatLeifCount=0,
+                    Combat_RepeatCombatPrioritizeStamina=True,
+                )
+                task = replay.task
+                task._repeat_combat_dual_slider_layout = False
+                task._repeat_combat_dual_slider_verified = True
+                task._repeat_combat_prepared_dual_stamina = 160
+                task._repeat_combat_prepared_dual_leif = 0
+                self.assertFalse(task._run_repeat_combat())
+                self.assertEqual(replay.actions, [])
+                self.assertIsNone(task._repeat_combat_prepare_token)
+                self.assertFalse(task._repeat_combat_dual_slider_verified)
+                self.assertIsNone(task._repeat_combat_prepared_dual_stamina)
+                self.assertIsNone(task._repeat_combat_prepared_dual_leif)
+
+    def test_run_repeat_combat_allows_confirm_after_same_round_start_click(self):
+        frames = [
+            scene(
+                "REPEAT_COMBAT_MENU_CHECK", "REPEAT_START", seconds=1.0
+            ),
+            scene("POPUP_CONFIRM", seconds=1.0),
+            scene("REPEAT_COMBAT_CHECK", seconds=1.0),
+        ]
+        replay = self.replay(
+            frames,
+            Combat_RepeatCombatLeifCount=2,
+            Combat_RepeatCombatPrioritizeStamina=True,
+        )
+        task = replay.task
+        task._repeat_combat_dual_slider_layout = True
+        task._repeat_combat_dual_slider_verified = True
+        task._repeat_combat_prepared_dual_stamina = 20
+        task._repeat_combat_prepared_dual_leif = 0
+        task._repeat_combat_prepared_prioritize_stamina = True
+        task._repeat_combat_prepare_token = object()
+        self.assertTrue(task._run_repeat_combat())
+        self.assertEqual(replay.clicks("REPEAT_START"), [0])
+        self.assertEqual(replay.clicks("POPUP_CONFIRM"), [1])
+        self.assertIsNone(task._repeat_combat_prepare_token)
+        self.assertFalse(task._repeat_combat_dual_slider_verified)
+
+    def test_dual_start_rejects_inconsistent_leaf_mode_stamina_or_cost(self):
+        replay = self.replay(
+            [scene("REPEAT_COMBAT_MENU_CHECK", "REPEAT_START")],
+            Combat_RepeatCombatLeifCount=2,
+            Combat_RepeatCombatPrioritizeStamina=False,
+        )
+        task = replay.task
+        task._repeat_combat_dual_slider_layout = True
+        task._repeat_combat_dual_slider_verified = True
+        task._repeat_combat_prepared_dual_stamina = 80
+        task._repeat_combat_prepared_dual_leif = 2
+        task._repeat_combat_prepared_prioritize_stamina = False
+        task._repeat_combat_prepare_token = object()
+        self.assertEqual(task._repeat_combat_stamina_cost(), 80)
+        self.assertFalse(task._run_repeat_combat())
+        self.assertEqual(replay.actions, [])
+        self.assertIsNone(task._repeat_combat_prepare_token)
+
+    def test_prepare_then_start_respects_stamina_reserve_floor_drift(self):
+        from datetime import datetime
+
+        frames = [
+            self.dual_battle(),
+            self.dual_battle(),
+            self.dual_battle(stamina=20, leif=0),
+            self.dual_battle(stamina=160, leif=0),
+            self.dual_battle(duration=600),
+            *[self.gear() for _ in range(6)],
+            self.gear(otherworld=True),
+            scene("REPEAT_COMBAT_CHECK", seconds=1.0),
+        ]
+        replay = self.replay(frames)
+        task = replay.task
+        self.assertTrue(task._prepare_repeat_combat(available_stamina=200))
+        now = datetime(2026, 12, 22, 3, 0, 0)
+        task.config.cross_set("Combat.Combat.StaminaReserveNext0300", True)
+        task.config.cross_set("Combat.Combat.StaminaCap", 360)
+        task._combat_stamina_raw = 231
+        with patch("tasks.dungeon.burnout.local_now", return_value=now):
+            self.assertFalse(task._run_repeat_combat())
+        self.assertEqual(replay.clicks("REPEAT_START"), [])
+        self.assertTrue(task._combat_stamina_deferred)
+        self.assertIsNone(task._repeat_combat_prepare_token)
 
     def test_prepare_nonzero_stuck_leif_fails_closed_without_start_click(self):
         frames = [self.dual_battle(leif=3) for _ in range(6)]

@@ -11,13 +11,39 @@
       "privacy_redaction": [],
       "used_by": [
         "tests.combat.test_repeat_dual_slider.DualSliderRecognitionTests.test_new_dual_slider_screenshot_detects_layout_and_reads_zero_values",
-        "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_stamina_row_observes_step_one_and_batches_remaining_clicks",
+        "tests.combat.test_repeat_dual_slider.DualSliderRecognitionTests.test_ocr_value_parser_rejects_non_strict_text_and_accepts_thousands",
+        "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_stamina_row_observes_step_twenty_and_batches_remaining_clicks",
         "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_leaf_row_decrements_nonzero_to_zero_and_confirms_readback",
         "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_leaf_row_stuck_above_zero_fails_closed",
         "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_leaf_row_ocr_failure_fails_closed_without_clicks",
         "tests.combat.test_repeat_dual_slider.DualSliderTargetPlanningTests.test_zero_leif_target_never_exceeds_available_stamina",
         "tests.combat.test_repeat_dual_slider.DualSliderTargetPlanningTests.test_available_stamina_is_derived_from_raw_minus_reserve_floor",
-        "tests.combat.test_repeat_dual_slider.DualSliderTargetPlanningTests.test_leaf_funded_and_zero_budget_targets_stay_isolated"
+        "tests.combat.test_repeat_dual_slider.DualSliderTargetPlanningTests.test_leaf_funded_and_zero_budget_targets_stay_isolated",
+        "tests.combat.test_repeat_dual_slider.DualSliderRecognitionTests.test_expected_runs_ocr_rejects_malformed_text"
+      ]
+    },
+    "20261231-134000-002": {
+      "path": "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-002.png",
+      "sha256": "9e8e2bfa7d57a0853e9a0feca8fe83c690d8dbbedf8b54616f66d3db0125dbd1",
+      "server": "global_cn",
+      "scene": "repeat_dual_slider/wyvern_hell_plus1_stamina20_active_start",
+      "source": "2026-12-31 13:40 CST MuMu wyvern_hell_repeat_plus1_20261231.png (1x stamina +1 click)",
+      "capture_type": "emulator_screenshot",
+      "privacy_redaction": [],
+      "used_by": [
+        "tests.combat.test_repeat_dual_slider.DualSliderRecognitionTests.test_nonzero_real_screenshots_calibrate_values_completion_duration_and_active_start"
+      ]
+    },
+    "20261231-134000-003": {
+      "path": "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-003.png",
+      "sha256": "ce3ab364c751cadb44f62c972a284abc33888d8ec32f6209c6fb610bdb25508f",
+      "server": "global_cn",
+      "scene": "repeat_dual_slider/wyvern_hell_plus2_stamina40_active_start",
+      "source": "2026-12-31 13:40 CST MuMu wyvern_hell_repeat_plus2_20261231.png (2x stamina +1 clicks)",
+      "capture_type": "emulator_screenshot",
+      "privacy_redaction": [],
+      "used_by": [
+        "tests.combat.test_repeat_dual_slider.DualSliderRecognitionTests.test_nonzero_real_screenshots_calibrate_values_completion_duration_and_active_start"
       ]
     },
     "winter_cn_partial": {
@@ -29,7 +55,20 @@
       "event_id": "nil_winter_2026_12_17",
       "source": "2026-12-24 cn emulator capture",
       "capture_type": "emulator_screenshot",
-      "privacy_redaction": [[0, 673, 415, 720], [914, 60, 1280, 105]],
+      "privacy_redaction": [
+        [
+          0,
+          673,
+          415,
+          720
+        ],
+        [
+          914,
+          60,
+          1280,
+          105
+        ]
+      ],
       "used_by": [
         "tests.activity.test_activity_navigation.ActivityNavigationRecognitionTests.test_winter_claim_retries_and_verifies_each_card"
       ]
@@ -43,7 +82,20 @@
       "event_id": "nil_winter_2026_12_17",
       "source": "2026-12-24 global_cn emulator capture",
       "capture_type": "emulator_screenshot",
-      "privacy_redaction": [[0, 673, 415, 720], [914, 60, 1280, 105]],
+      "privacy_redaction": [
+        [
+          0,
+          673,
+          415,
+          720
+        ],
+        [
+          914,
+          60,
+          1280,
+          105
+        ]
+      ],
       "used_by": [
         "tests.activity.test_activity_navigation.ActivityNavigationRecognitionTests.test_winter_claim_retries_and_verifies_each_card"
       ]
@@ -2840,7 +2892,14 @@
       "scene": "gear-start-available",
       "source": "2026-11-22_09-35-59-280974.png",
       "source_sha256": "5595a5800762ab9c16c548d09ffcd331b72a345b709852f28e0124fa46d9f2f2",
-      "privacy_redaction": [[0, 680, 180, 720]],
+      "privacy_redaction": [
+        [
+          0,
+          680,
+          180,
+          720
+        ]
+      ],
       "used_by": [
         "tests.combat.test_repeat_leif_count.RepeatLeifTests.test_repeat_start_stops_on_equipment_inventory_full"
       ]
@@ -2853,7 +2912,14 @@
       "scene": "equipment-inventory-full",
       "source": "Scrcpy-20261122-124622-449.png",
       "source_sha256": "1804362f30eac737804c7e5643986faf8d0e3b0f9e08c8e7710535aadf33c4b8",
-      "privacy_redaction": [[0, 680, 180, 720]],
+      "privacy_redaction": [
+        [
+          0,
+          680,
+          180,
+          720
+        ]
+      ],
       "used_by": [
         "tests.combat.test_repeat_leif_count.RepeatLeifTests.test_repeat_start_stops_on_equipment_inventory_full"
       ]
@@ -3262,7 +3328,9 @@
       "server": "global_cn",
       "capture_type": "emulator_screenshot",
       "scene": "huche_shop_2026_11_19/rotating",
-      "used_by": ["tests.captured.test_huche_shop_2026_11_19.CurrentScreenshotTests.test_entry_and_same_price_offers_in_current_captures"],
+      "used_by": [
+        "tests.captured.test_huche_shop_2026_11_19.CurrentScreenshotTests.test_entry_and_same_price_offers_in_current_captures"
+      ],
       "source": "Scrcpy-20261119-183244-597.png",
       "source_sha256": "6eefe8f3f92b163659a6104a7427a78e75120ac2bc3ee81b12dafe278e6d2a47",
       "privacy_redaction": [
@@ -3322,10 +3390,19 @@
       "server": "global_cn",
       "capture_type": "emulator_screenshot",
       "scene": "huche_shop_2026_11_19/reordered_rotating_sellout",
-      "used_by": ["tests.captured.test_huche_shop_2026_11_19.CurrentScreenshotTests.test_reordered_rotating_sellout_requires_the_label"],
+      "used_by": [
+        "tests.captured.test_huche_shop_2026_11_19.CurrentScreenshotTests.test_reordered_rotating_sellout_requires_the_label"
+      ],
       "source": "Scrcpy-20261119-220437-097.png",
       "source_sha256": "d1785898c25b663cfbfa230469ed0fa2b9f05353e6fa7091a7c8d2e956f54c4b",
-      "privacy_redaction": [[695, 0, 972, 63]]
+      "privacy_redaction": [
+        [
+          695,
+          0,
+          972,
+          63
+        ]
+      ]
     },
     "legacy-huche-shop-main": {
       "path": "tests/fixtures/historical/global_cn/huche_shop/legacy-huche-shop-main.png",

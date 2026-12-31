@@ -28,6 +28,7 @@ _MISSION_KEYS = ARENA_MISSIONS | CORE_MISSIONS | STAMINA_MISSIONS | {
     "login", "gacha", "flower", "hero", "equipment",
 }
 _KINDS = {"Arena": ("arena",), "Combat": ("fast", "repeat")}
+REPEAT_STAMINA_UNIT = 80
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,16 @@ class BatchDecision:
 
 def _number(value) -> int:
     return value if type(value) is int and value >= 0 else 0
+
+
+def _remaining_units(state: dict, name: str, kind: str, limit: int) -> int:
+    bucket = state.get(name, {})
+    if kind == "repeat":
+        used_stamina = bucket.get("repeat_stamina")
+        if used_stamina is not None:
+            total = _number(limit) * REPEAT_STAMINA_UNIT
+            return max(0, total - _number(used_stamina)) // REPEAT_STAMINA_UNIT
+    return max(0, _number(limit) - _number(bucket.get(kind)))
 
 
 def _update(config):
@@ -187,7 +198,7 @@ class DailyBudget:
         if not self.active:
             return self.limits.get(kind, 0)
         _, state = self._load()
-        return max(0, self.limits.get(kind, 0) - _number(state["used"].get(kind)))
+        return _remaining_units(state, "used", kind, self.limits.get(kind, 0))
 
     def choose(self, kind: str, affordable: int, stamina_per_unit: int = 0) -> BatchDecision:
         """Choose a bounded batch; affordability must come from fresh UI evidence."""
@@ -255,25 +266,61 @@ class DailyBudget:
         }
         self._save(root)
 
-    def reserve(self, kind: str, count: int, extra: bool = False):
+    def reserve(
+        self,
+        kind: str,
+        count: int,
+        extra: bool = False,
+        *,
+        stamina_amount: int | None = None,
+    ):
         if not self.active:
             return
         if self.pending is not None or _context(self.config) != self._context:
             raise ValueError("An unresolved daily action cannot be repeated")
         if type(count) is not int or count <= 0:
             raise ValueError("A daily reservation must have a positive count")
+        if stamina_amount is not None:
+            if kind != "repeat":
+                raise ValueError("Only repeat reservations accept stamina amounts")
+            if type(stamina_amount) is not int or stamina_amount <= 0:
+                raise ValueError("A repeat stamina reservation must be positive")
         decision = self._decision
         if (decision is None or decision[0] != kind or decision[1].reason != "run"
                 or decision[1].extra != extra or count > decision[1].count):
             raise ValueError("Reserve only an approved daily batch")
         root, state = self._load()
         name = "extra_used" if extra else "used"
-        state[name][kind] = _number(state[name].get(kind)) + count
+        used_before = _number(state[name].get(kind))
+        state[name][kind] = used_before + count
+        if kind == "repeat":
+            if stamina_amount is not None:
+                previous_stamina = state[name].get("repeat_stamina")
+                if previous_stamina is None:
+                    previous_stamina = used_before * REPEAT_STAMINA_UNIT
+                state[name]["repeat_stamina"] = (
+                    _number(previous_stamina) + stamina_amount
+                )
+            elif state[name].get("repeat_stamina") is not None:
+                state[name]["repeat_stamina"] = (
+                    _number(state[name]["repeat_stamina"])
+                    + count * REPEAT_STAMINA_UNIT
+                )
         capacity = state.setdefault("capacity", {}).get(kind)
         if type(capacity) is int:
-            state["capacity"][kind] = max(0, capacity - count)
-        state["pending"] = {"kind": kind, "count": count, "extra": extra,
-                            "reserved_at": datetime.now(timezone.utc).isoformat()}
+            consumed_units = count
+            if stamina_amount is not None:
+                consumed_units = max(
+                    count,
+                    (stamina_amount + REPEAT_STAMINA_UNIT - 1)
+                    // REPEAT_STAMINA_UNIT,
+                )
+            state["capacity"][kind] = max(0, capacity - consumed_units)
+        pending = {"kind": kind, "count": count, "extra": extra,
+                   "reserved_at": datetime.now(timezone.utc).isoformat()}
+        if stamina_amount is not None:
+            pending["stamina_amount"] = stamina_amount
+        state["pending"] = pending
         self._save(root)
         keys = ("arena_flag",) if kind == "arena" else ("stamina", "leif")
         ResourceCoordinator(self.config).invalidate(*keys)
@@ -302,9 +349,25 @@ class DailyBudget:
         bucket = "extra_used" if pending.get("extra") else "used"
         used = state.setdefault(bucket, {})
         used[kind] = max(0, _number(used.get(kind)) - count)
+        stamina_amount = pending.get("stamina_amount")
+        if (
+            kind == "repeat"
+            and stamina_amount is not None
+            and used.get("repeat_stamina") is not None
+        ):
+            used["repeat_stamina"] = max(
+                0, _number(used.get("repeat_stamina")) - _number(stamina_amount)
+            )
         capacity = state.setdefault("capacity", {}).get(kind)
         if type(capacity) is int:
-            state["capacity"][kind] = capacity + count
+            restore_units = count
+            if stamina_amount is not None:
+                restore_units = max(
+                    count,
+                    (_number(stamina_amount) + REPEAT_STAMINA_UNIT - 1)
+                    // REPEAT_STAMINA_UNIT,
+                )
+            state["capacity"][kind] = capacity + restore_units
         state["pending"] = None
         self._save(root)
 
@@ -388,7 +451,13 @@ class DailyBudget:
             amount = max(amount, min(cap, amount + int(horizon // RESOURCE_RECOVERY_SECONDS[key])))
 
         def remaining(kind):
-            result = amount if burnout else max(0, limits.get(kind, 0) - _number(state.get("used", {}).get(kind)))
+            result = (
+                amount
+                if burnout
+                else _remaining_units(
+                    state, "used", kind, limits.get(kind, 0)
+                )
+            )
             meta = state.get("capacity_meta", {}).get(kind, {})
             try:
                 age = (now - datetime.fromisoformat(meta.get("at", ""))).total_seconds()

@@ -3204,6 +3204,42 @@
       "reason": "验证开战前资源读数何时失效，以及未开战时如何保留。",
       "cases": [
         {
+          "id": "tests.combat.test_resource_lifecycle.ResourceLifecycleTests.test_eight_stamina_run_keeps_fresh_snapshot_without_starting_combat",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "实读行动力为 8 且未开战时，面板和调度都保留本次读数。"
+        },
+        {
+          "id": "tests.combat.test_resource_lifecycle.ResourceLifecycleTests.test_fast_combat_ten_runs_wait_survives_past_60s_and_restores_stuck_timer",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "新增",
+          "reason": "验证开战前资源读数何时失效，以及未开战时如何保留。"
+        },
+        {
+          "id": "tests.combat.test_resource_lifecycle.ResourceLifecycleTests.test_fast_combat_wait_times_out_cleanly_at_90s_and_restores_stuck_timer",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "新增",
+          "reason": "验证开战前资源读数何时失效，以及未开战时如何保留。"
+        },
+        {
+          "id": "tests.combat.test_resource_lifecycle.ResourceLifecycleTests.test_fast_missing_start_does_not_invalidate_observations",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "速刷缺少开始按钮时，保留已有行动力读数。"
+        },
+        {
           "id": "tests.combat.test_resource_lifecycle.ResourceLifecycleTests.test_fast_start_invalidates_before_dispatch_and_preserves_retry_interval",
           "category": "流程回放",
           "requires_device": false,
@@ -3211,6 +3247,15 @@
           "fixtures": [],
           "status": "已纳入",
           "reason": "速刷开始点击发出前让旧读数失效，并维持原有点击重试间隔。"
+        },
+        {
+          "id": "tests.combat.test_resource_lifecycle.ResourceLifecycleTests.test_guarded_repeat_confirmation_requires_same_round_start_click",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "新增",
+          "reason": "验证开战前资源读数何时失效，以及未开战时如何保留。"
         },
         {
           "id": "tests.combat.test_resource_lifecycle.ResourceLifecycleTests.test_normal_start_invalidates_before_dispatch_and_preserves_retry_interval",
@@ -3231,13 +3276,13 @@
           "reason": "连续战斗开始点击发出前让旧读数失效，并维持原有点击重试间隔。"
         },
         {
-          "id": "tests.combat.test_resource_lifecycle.ResourceLifecycleTests.test_resumed_repeat_confirmation_invalidates_before_dispatch",
+          "id": "tests.combat.test_resource_lifecycle.ResourceLifecycleTests.test_repeat_start_rejection_dialog_is_closed_and_deferred",
           "category": "流程回放",
           "requires_device": false,
           "has_automatic_assertion": true,
           "fixtures": [],
-          "status": "已纳入",
-          "reason": "恢复连续战斗时，在发送确认点击前让旧读数失效。"
+          "status": "新增",
+          "reason": "验证开战前资源读数何时失效，以及未开战时如何保留。"
         },
         {
           "id": "tests.combat.test_resource_lifecycle.ResourceLifecycleTests.test_repeat_unknown_and_missing_start_do_not_invalidate_observations",
@@ -3249,22 +3294,13 @@
           "reason": "未识别画面或缺少连续战斗开始按钮时，保留行动力和生命之叶读数。"
         },
         {
-          "id": "tests.combat.test_resource_lifecycle.ResourceLifecycleTests.test_fast_missing_start_does_not_invalidate_observations",
+          "id": "tests.combat.test_resource_lifecycle.ResourceLifecycleTests.test_resumed_repeat_confirmation_invalidates_before_dispatch",
           "category": "流程回放",
           "requires_device": false,
           "has_automatic_assertion": true,
           "fixtures": [],
           "status": "已纳入",
-          "reason": "速刷缺少开始按钮时，保留已有行动力读数。"
-        },
-        {
-          "id": "tests.combat.test_resource_lifecycle.ResourceLifecycleTests.test_eight_stamina_run_keeps_fresh_snapshot_without_starting_combat",
-          "category": "流程回放",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [],
-          "status": "已纳入",
-          "reason": "实读行动力为 8 且未开战时，面板和调度都保留本次读数。"
+          "reason": "恢复连续战斗时，在发送确认点击前让旧读数失效。"
         },
         {
           "id": "tests.combat.test_resource_lifecycle.ResourceLifecycleTests.test_server_panel_snapshot_updates_dashboard_without_closing",
@@ -19870,7 +19906,10 @@
           "category": "截图识别",
           "requires_device": false,
           "has_automatic_assertion": true,
-          "fixtures": ["legacy-main-navigation-srank20-20260919", "artena-home"],
+          "fixtures": [
+            "legacy-main-navigation-srank20-20260919",
+            "artena-home"
+          ],
           "status": "新增",
           "reason": "两服大厅截图模拟更换背景和遮挡问号，核对秘密商店点击区域及缺失时拒绝点击"
         },
@@ -29437,22 +29476,22 @@
       "reason": "每日优先固定额度分批",
       "cases": [
         {
-          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_real_fast_prepare_uses_explicit_batch_cap_without_rewriting_total",
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_burnout_fast_completion_reviews_daily_while_repeat_keeps_running",
           "category": "流程回放",
           "requires_device": false,
           "has_automatic_assertion": true,
           "fixtures": [],
           "status": "已纳入",
-          "reason": "每日分批、固定余量、条件追加和未决动作恢复；明确模拟输入"
+          "reason": "模拟燃竭先托管后快战；快战完成应回查且托管继续运行；未完成快战不提前回查，不预加每日体力或活跃"
         },
         {
-          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_fast_batch_stops_at_next_stamina_milestone_and_preserves_repeat",
-          "category": "流程回放",
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_claimed_goal_and_exhausted_quotas_do_not_record_resource_wait",
+          "category": "规则测试",
           "requires_device": false,
           "has_automatic_assertion": true,
           "fixtures": [],
           "status": "已纳入",
-          "reason": "每日分批、固定余量、条件追加和未决动作恢复；明确模拟输入"
+          "reason": "资源门槛保留完整托管单位，固定次数用尽不重开"
         },
         {
           "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_claimed_goal_resumes_both_original_allowances",
@@ -29464,115 +29503,25 @@
           "reason": "每日分批、固定余量、条件追加和未决动作恢复；明确模拟输入"
         },
         {
-          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_repeat_launch_intent_is_saved_before_consumption",
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_daily_wait_reads_next_run_after_task_delay",
           "category": "流程回放",
           "requires_device": false,
           "has_automatic_assertion": true,
           "fixtures": [],
-          "status": "已纳入",
-          "reason": "托管启动及运行期间只保留额度预留；结算确认后才允许回查每日，不能预加体力或活跃"
+          "status": "新增",
+          "reason": "每日优先固定额度分批"
         },
         {
-          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_lost_or_manually_adopted_repeat_does_not_confirm_reserved_batch",
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_dual_repeat_reservation_tracks_actual_stamina_amount",
           "category": "流程回放",
           "requires_device": false,
           "has_automatic_assertion": true,
           "fixtures": [],
-          "status": "已纳入",
-          "reason": "每日分批、固定余量、条件追加和未决动作恢复；明确模拟输入"
-        },
-        {
-          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_failed_fast_settlement_is_never_recharged_or_replayed",
-          "category": "流程回放",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [],
-          "status": "已纳入",
-          "reason": "每日分批、固定余量、条件追加和未决动作恢复；明确模拟输入"
-        },
-        {
-          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_extra_repeat_uses_owned_stamina_and_no_extra_leaf_allowance",
-          "category": "流程回放",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [],
-          "status": "已纳入",
-          "reason": "每日分批、固定余量、条件追加和未决动作恢复；明确模拟输入"
-        },
-        {
-          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_insufficient_owned_stamina_never_starts_an_extra_leaf_batch",
-          "category": "流程回放",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [],
-          "status": "已纳入",
-          "reason": "每日分批、固定余量、条件追加和未决动作恢复；明确模拟输入"
-        },
-        {
-          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_no_complete_daily_snapshot_schedules_review_without_starting",
-          "category": "流程回放",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [],
-          "status": "已纳入",
-          "reason": "每日分批、固定余量、条件追加和未决动作恢复；明确模拟输入"
-        },
-        {
-          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_outer_run_confirms_matching_repeat_only_after_finished_status",
-          "category": "流程回放",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [],
-          "status": "已纳入",
-          "reason": "托管启动及运行期间只保留额度预留；结算确认后才允许回查每日，不能预加体力或活跃"
-        },
-        {
-          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_unknown_fast_remaining_does_not_spend_daily_allowances",
-          "category": "流程回放",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [],
-          "status": "已纳入",
-          "reason": "模拟每日快战剩余次数持续无读数，超时后两种战斗均不启动，保留原额度"
-        },
-        {
-          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_failed_return_after_fast_prepare_keeps_accepted_repeat",
-          "category": "流程回放",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [],
-          "status": "已纳入",
-          "reason": "模拟快战备战和回厅失败，核对已接受托管的状态与排期"
-        },
-        {
-          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_fast_remaining_ocr_after_server_acceptance",
-          "category": "流程回放",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [],
-          "status": "已纳入",
-          "reason": "模拟托管已接受后快战剩余次数空白、恢复、零值确认和超时，核对剩余体力、开战及托管排期"
-        },
-        {
-          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_burnout_fast_completion_reviews_daily_while_repeat_keeps_running",
-          "category": "流程回放",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [],
-          "status": "已纳入",
-          "reason": "模拟燃竭先托管后快战；快战完成应回查且托管继续运行；未完成快战不提前回查，不预加每日体力或活跃"
+          "status": "新增",
+          "reason": "每日优先固定额度分批"
         },
         {
           "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_empty_repeat_resources_release_other_executor_from_waiting",
-          "category": "流程回放",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [],
-          "status": "已纳入",
-          "reason": "每日分批、固定余量、条件追加和未决动作恢复；明确模拟输入"
-        },
-        {
-          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_original_repeat_can_use_owned_stamina_when_user_enabled_it",
           "category": "流程回放",
           "requires_device": false,
           "has_automatic_assertion": true,
@@ -29590,13 +29539,94 @@
           "reason": "资源门槛保留完整托管单位，固定次数用尽不重开"
         },
         {
-          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_claimed_goal_and_exhausted_quotas_do_not_record_resource_wait",
-          "category": "规则测试",
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_extra_repeat_uses_owned_stamina_and_no_extra_leaf_allowance",
+          "category": "流程回放",
           "requires_device": false,
           "has_automatic_assertion": true,
           "fixtures": [],
           "status": "已纳入",
-          "reason": "资源门槛保留完整托管单位，固定次数用尽不重开"
+          "reason": "每日分批、固定余量、条件追加和未决动作恢复；明确模拟输入"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_failed_fast_settlement_is_never_recharged_or_replayed",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "每日分批、固定余量、条件追加和未决动作恢复；明确模拟输入"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_failed_return_after_fast_prepare_keeps_accepted_repeat",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "模拟快战备战和回厅失败，核对已接受托管的状态与排期"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_fast_batch_stops_at_next_stamina_milestone_and_preserves_repeat",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "每日分批、固定余量、条件追加和未决动作恢复；明确模拟输入"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_fast_remaining_ocr_after_server_acceptance",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "模拟托管已接受后快战剩余次数空白、恢复、零值确认和超时，核对剩余体力、开战及托管排期"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_floor_reserve_marks_repeat_resources_protected",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "新增",
+          "reason": "每日优先固定额度分批"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_insufficient_owned_stamina_never_starts_an_extra_leaf_batch",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "每日分批、固定余量、条件追加和未决动作恢复；明确模拟输入"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_lost_or_manually_adopted_repeat_does_not_confirm_reserved_batch",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "每日分批、固定余量、条件追加和未决动作恢复；明确模拟输入"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_no_complete_daily_snapshot_schedules_review_without_starting",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "每日分批、固定余量、条件追加和未决动作恢复；明确模拟输入"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_original_repeat_can_use_owned_stamina_when_user_enabled_it",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "每日分批、固定余量、条件追加和未决动作恢复；明确模拟输入"
         },
         {
           "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_outer_daily_batch_receives_stamina_after_world_boss_reserve",
@@ -29608,6 +29638,15 @@
           "reason": "世界首领体力预留、每日刷图批次与不足补打回归"
         },
         {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_outer_run_confirms_matching_repeat_only_after_finished_status",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "托管启动及运行期间只保留额度预留；结算确认后才允许回查每日，不能预加体力或活跃"
+        },
+        {
           "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_protected_repeat_uses_wholly_owned_or_wholly_leaf_batches",
           "category": "流程回放",
           "requires_device": false,
@@ -29615,6 +29654,42 @@
           "fixtures": [],
           "status": "已纳入",
           "reason": "世界首领体力预留、每日刷图批次与不足补打回归"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_real_fast_prepare_uses_explicit_batch_cap_without_rewriting_total",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "每日分批、固定余量、条件追加和未决动作恢复；明确模拟输入"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_repeat_launch_intent_is_saved_before_consumption",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "托管启动及运行期间只保留额度预留；结算确认后才允许回查每日，不能预加体力或活跃"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_unknown_fast_remaining_does_not_spend_daily_allowances",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "模拟每日快战剩余次数持续无读数，超时后两种战斗均不启动，保留原额度"
+        },
+        {
+          "id": "tests.combat.test_daily_batch.CombatDailyBatchTests.test_zero_repeat_leif_config_forbids_leif_spend_in_daily_batch_across_stamina",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "新增",
+          "reason": "每日优先固定额度分批"
         }
       ]
     },
@@ -35121,107 +35196,25 @@
       "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限",
       "cases": [
         {
-          "id": "tests.combat.test_repeat_dual_slider.DualSliderRecognitionTests.test_new_dual_slider_screenshot_detects_layout_and_reads_zero_values",
-          "category": "识图识别",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [
-            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
-          ],
-          "status": "已纳入",
-          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
-        },
-        {
-          "id": "tests.combat.test_repeat_dual_slider.DualSliderRecognitionTests.test_legacy_dimensional_screenshots_do_not_trigger_new_layout",
-          "category": "识图识别",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [
-            "tests/fixtures/historical/shared/repeat_leif/MuMu-20261004-224702-554.png",
-            "tests/fixtures/historical/shared/repeat_leif/MuMu-20261004-224705-176.png"
-          ],
-          "status": "已纳入",
-          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
-        },
-        {
-          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_stamina_row_observes_step_one_and_batches_remaining_clicks",
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_dual_start_rejects_inconsistent_leaf_mode_stamina_or_cost",
           "category": "流程回放",
           "requires_device": false,
           "has_automatic_assertion": true,
-          "fixtures": [
-            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
-          ],
+          "fixtures": [],
           "status": "已纳入",
           "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
         },
         {
-          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_leaf_row_decrements_nonzero_to_zero_and_confirms_readback",
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_prepare_dual_layout_on_dimensional_hunt_fails_closed",
           "category": "流程回放",
           "requires_device": false,
           "has_automatic_assertion": true,
-          "fixtures": [
-            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
-          ],
+          "fixtures": [],
           "status": "已纳入",
           "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
         },
         {
-          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_leaf_row_stuck_above_zero_fails_closed",
-          "category": "流程回放",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [
-            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
-          ],
-          "status": "已纳入",
-          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
-        },
-        {
-          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_leaf_row_ocr_failure_fails_closed_without_clicks",
-          "category": "流程回放",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [
-            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
-          ],
-          "status": "已纳入",
-          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
-        },
-        {
-          "id": "tests.combat.test_repeat_dual_slider.DualSliderTargetPlanningTests.test_zero_leif_target_never_exceeds_available_stamina",
-          "category": "规则",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [
-            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
-          ],
-          "status": "已纳入",
-          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
-        },
-        {
-          "id": "tests.combat.test_repeat_dual_slider.DualSliderTargetPlanningTests.test_available_stamina_is_derived_from_raw_minus_reserve_floor",
-          "category": "规则",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [
-            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
-          ],
-          "status": "已纳入",
-          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
-        },
-        {
-          "id": "tests.combat.test_repeat_dual_slider.DualSliderTargetPlanningTests.test_leaf_funded_and_zero_budget_targets_stay_isolated",
-          "category": "规则",
-          "requires_device": false,
-          "has_automatic_assertion": true,
-          "fixtures": [
-            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
-          ],
-          "status": "已纳入",
-          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
-        },
-        {
-          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_prepare_sets_stamina_slider_confirms_zero_leif_and_starts",
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_prepare_expected_runs_mismatch_or_garbage_fails_closed",
           "category": "流程回放",
           "requires_device": false,
           "has_automatic_assertion": true,
@@ -35248,7 +35241,52 @@
           "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
         },
         {
-          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_prepare_dual_layout_on_dimensional_hunt_fails_closed",
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_prepare_reopen_after_dual_currency_clears_verified_state",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_prepare_sets_stamina_slider_confirms_zero_leif_and_starts",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_prepare_then_start_respects_stamina_reserve_floor_drift",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_prepare_truncates_stamina_and_aligns_daily_and_fast_budget",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_run_repeat_combat_allows_confirm_after_same_round_start_click",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_run_repeat_combat_refuses_nonzero_leif_even_if_verified",
           "category": "流程回放",
           "requires_device": false,
           "has_automatic_assertion": true,
@@ -35266,11 +35304,228 @@
           "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
         },
         {
-          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_run_repeat_combat_refuses_nonzero_leif_even_if_verified",
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_run_repeat_combat_rejects_confirm_and_gear_without_credential",
           "category": "流程回放",
           "requires_device": false,
           "has_automatic_assertion": true,
           "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderRecognitionTests.test_dual_duration_roi_is_aligned_while_legacy_roi_is_preserved",
+          "category": "识图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderRecognitionTests.test_expected_runs_ocr_rejects_malformed_text",
+          "category": "识图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderRecognitionTests.test_legacy_dimensional_screenshots_do_not_trigger_new_layout",
+          "category": "识图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/shared/repeat_leif/MuMu-20261004-224702-554.png",
+            "tests/fixtures/historical/shared/repeat_leif/MuMu-20261004-224705-176.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderRecognitionTests.test_new_dual_slider_screenshot_detects_layout_and_reads_zero_values",
+          "category": "识图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderRecognitionTests.test_nonzero_real_screenshots_calibrate_values_completion_duration_and_active_start",
+          "category": "识图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-002.png",
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-003.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderRecognitionTests.test_ocr_value_parser_rejects_non_strict_text_and_accepts_thousands",
+          "category": "识图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderTargetPlanningTests.test_available_stamina_is_derived_from_raw_minus_reserve_floor",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderTargetPlanningTests.test_dual_verified_stamina_drives_cost_and_reserved_budget",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderTargetPlanningTests.test_leaf_funded_and_zero_budget_targets_stay_isolated",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderTargetPlanningTests.test_zero_leif_target_never_exceeds_available_stamina",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_clicked_flag_survives_one_frame_ui_delay_at_quarter_second_frames",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_leaf_row_decrements_nonzero_to_zero_and_confirms_readback",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_leaf_row_ocr_failure_fails_closed_without_clicks",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_leaf_row_stuck_above_zero_fails_closed",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_multi_click_batches_are_bounded_and_resume_to_target",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_non_divisible_ascending_target_down_aligns_reachable_value",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_overshoot_uses_bounded_correction_clicks",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_pass_limit_and_missing_button_limit_fail_closed",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_pet_cap_accepts_whole_run_readback_below_target",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_pet_cap_rejects_readback_not_aligned_to_stamina_cost",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_stamina_row_observes_step_twenty_and_batches_remaining_clicks",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
           "status": "已纳入",
           "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
         }

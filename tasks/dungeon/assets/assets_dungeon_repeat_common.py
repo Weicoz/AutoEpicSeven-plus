@@ -13,6 +13,26 @@ OCR_REMAINING_TIME = ButtonWrapper(
         button=(559, 541, 989, 570),
     ),
 )
+OCR_REMAINING_TIME_DUAL = ButtonWrapper(
+    name='OCR_REMAINING_TIME_DUAL',
+    share=Button(
+        file='./assets/share/dungeon/repeat/common/OCR_REMAINING_TIME_DUAL.png',
+        area=(540, 530, 820, 564),
+        search=(520, 510, 840, 584),
+        color=(41, 69, 102),
+        button=(540, 530, 820, 564),
+    ),
+)
+OCR_REPEAT_COMPLETION_COUNT = ButtonWrapper(
+    name='OCR_REPEAT_COMPLETION_COUNT',
+    share=Button(
+        file='./assets/share/dungeon/repeat/common/OCR_REPEAT_COMPLETION_COUNT.png',
+        area=(540, 500, 820, 528),
+        search=(520, 480, 840, 548),
+        color=(34, 61, 92),
+        button=(540, 500, 820, 528),
+    ),
+)
 REPEAT_COMBAT_CHECK = ButtonWrapper(
     name='REPEAT_COMBAT_CHECK',
     share=Button(
@@ -71,7 +91,27 @@ REPEAT_COMBAT_UNAVAILABLE = ButtonWrapper(
         button=(643, 529, 678, 561),
     ),
 )
-REPEAT_START = ButtonWrapper(
+class _RepeatStartButtonWrapper(ButtonWrapper):
+    """Require the bright active button color so the gray zero state never matches."""
+
+    def match_template(self, image, similarity=0.85, direct_match=False) -> bool:
+        return self.match_template_color(
+            image,
+            similarity=similarity,
+            threshold=30,
+            direct_match=direct_match,
+        )
+
+    def match_template_luma(self, image, similarity=0.85, direct_match=False) -> bool:
+        return self.match_template_color(
+            image,
+            similarity=similarity,
+            threshold=30,
+            direct_match=direct_match,
+        )
+
+
+REPEAT_START = _RepeatStartButtonWrapper(
     name='REPEAT_START',
     cn=Button(
         file='./assets/cn/dungeon/repeat/common/REPEAT_START.png',
@@ -80,13 +120,22 @@ REPEAT_START = ButtonWrapper(
         color=(109, 124, 111),
         button=(619, 617, 658, 638),
     ),
-    global_cn=Button(
-        file='./assets/global_cn/dungeon/repeat/common/REPEAT_START.png',
-        area=(618, 617, 659, 637),
-        search=(598, 597, 679, 657),
-        color=(107, 122, 109),
-        button=(618, 617, 659, 637),
-    ),
+    global_cn=[
+        Button(
+            file='./assets/global_cn/dungeon/repeat/common/REPEAT_START.png',
+            area=(618, 617, 659, 637),
+            search=(598, 597, 679, 657),
+            color=(107, 122, 109),
+            button=(618, 617, 659, 637),
+        ),
+        Button(
+            file='./assets/global_cn/dungeon/repeat/common/REPEAT_START_ACTIVE.png',
+            area=(618, 617, 659, 637),
+            search=(598, 597, 679, 657),
+            color=(102, 122, 104),
+            button=(618, 617, 659, 637),
+        ),
+    ],
     global_en=None,
 )
 TAB_AUTO_BATTLE_SETTINGS = ButtonWrapper(

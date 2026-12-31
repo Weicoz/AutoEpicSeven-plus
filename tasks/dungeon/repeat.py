@@ -1,9 +1,12 @@
 import re
 from datetime import datetime, timedelta
 
+import numpy as np
+
 import module.config.server as server
 from module.base.button import Button, ButtonWrapper, ClickButton
 from module.base.timer import Timer
+from module.base.utils import extract_white_letters
 from module.exception import RequestHumanTakeover
 from module.logger import logger
 from module.ocr.ocr import (
@@ -48,6 +51,8 @@ from tasks.dungeon.assets.assets_dungeon_repeat_battle import (
 )
 from tasks.dungeon.assets.assets_dungeon_repeat_common import (
     OCR_REMAINING_TIME,
+    OCR_REMAINING_TIME_DUAL,
+    OCR_REPEAT_COMPLETION_COUNT,
     REPEAT_COMBAT_CHECK,
     REPEAT_COMBAT_MENU,
     REPEAT_COMBAT_MENU_CHECK,
@@ -287,6 +292,17 @@ class CombatRepeatMixin:
         if self._repeat_leif_step() == 2:
             # Dimensional Hunt consumes spectral cores / Leifs, not stamina.
             return 0
+        dual_stamina = getattr(
+            self, "_repeat_combat_prepared_dual_stamina", None
+        )
+        if dual_stamina is not None and (
+            getattr(self, "_repeat_combat_dual_slider_verified", False)
+            or getattr(self, "_repeat_combat_dual_slider_layout", False)
+        ):
+            # Read the verified dual-slider value before the leaf-mode early
+            # return: an inconsistent prioritize=False with nonzero stamina
+            # must never under-report the actual blade consumption.
+            return int(dual_stamina)
         prioritize = getattr(
             self, "_repeat_combat_prepared_prioritize_stamina", None
         )
@@ -296,14 +312,6 @@ class CombatRepeatMixin:
             # Leaf-funded batch: the floor check still requires current > floor,
             # but the Energy balance itself is not debited.
             return 0
-        if getattr(self, "_repeat_combat_dual_slider_layout", False) and getattr(
-            self, "_repeat_combat_dual_slider_verified", False
-        ):
-            dual_stamina = getattr(
-                self, "_repeat_combat_prepared_dual_stamina", None
-            )
-            if dual_stamina is not None:
-                return int(dual_stamina)
         count = getattr(self, "_repeat_combat_prepared_leif_count", 0) or 0
         if count <= 0:
             count = self._repeat_combat_leif_count()
@@ -334,6 +342,21 @@ class CombatRepeatMixin:
         # count must never reserve ordinary stamina using the 80-point rate.
         if self._repeat_leif_step() == 2:
             return 0, max(int(stamina), 0)
+        stamina = max(int(stamina), 0)
+        dual_stamina = getattr(
+            self, "_repeat_combat_prepared_dual_stamina", None
+        )
+        if dual_stamina is not None and getattr(
+            self, "_repeat_combat_dual_slider_verified", False
+        ):
+            reserved = min(stamina, max(int(dual_stamina), 0))
+            return reserved, stamina - reserved
+        accounted = getattr(
+            self, "_repeat_combat_dual_reserved_stamina", None
+        )
+        if accounted is not None:
+            reserved = min(stamina, max(int(accounted), 0))
+            return reserved, stamina - reserved
         return calculate_server_repeat_stamina_budget(
             stamina,
             leif_count,
@@ -595,8 +618,24 @@ class CombatRepeatMixin:
             if row == "stamina"
             else REPEAT_DUAL_LEIF_VALUE
         )
+        area = button.area
+        crop_image = self.image_crop(area, copy=False)
+        white = extract_white_letters(crop_image, threshold=255)
+        ys, xs = np.where(white < 128)
+        if len(xs):
+            pad = 4
+            x1 = max(0, int(xs.min()) - pad)
+            y1 = max(0, int(ys.min()) - pad)
+            x2 = min(area[2] - area[0], int(xs.max()) + 1 + pad)
+            y2 = min(area[3] - area[1], int(ys.max()) + 1 + pad)
+            ocr_button = ClickButton(
+                area=(area[0] + x1, area[1] + y1, area[0] + x2, area[1] + y2),
+                name=button.name,
+            )
+        else:
+            ocr_button = button
         raw_text = OcrWhiteLetterOnComplexBackground(
-            button,
+            ocr_button,
             lang=self._ocr_lang(),
             name=f"RepeatCombatDual.{row}",
         ).ocr_single_line(self.device.image)
@@ -605,17 +644,17 @@ class CombatRepeatMixin:
                 f"Combat: dual slider {row} OCR returned no text, fail closed"
             )
             return None
-        normalized = (
-            raw_text.replace("O", "0")
-            .replace("o", "0")
-            .replace("I", "1")
-            .replace("l", "1")
-            .replace("|", "1")
-            .replace(" ", "")
-            .replace(",", "")
-            .replace("，", "")
-        )
-        if not re.fullmatch(r"\d+", normalized):
+        compact = re.sub(r"\s+", "", raw_text)
+        if not compact or not re.fullmatch(
+            r"0|[1-9]\d*|[1-9]\d{0,2}(?:[,，]\d{3})+",
+            compact,
+        ):
+            logger.warning(
+                f"Combat: dual slider {row} OCR unreadable {raw_text!r}, fail closed"
+            )
+            return None
+        normalized = compact.replace(",", "").replace("，", "")
+        if not normalized.isdigit():
             logger.warning(
                 f"Combat: dual slider {row} OCR unreadable {raw_text!r}, fail closed"
             )
@@ -730,7 +769,7 @@ class CombatRepeatMixin:
                     and stage_cost > 0
                 ):
                     unit_cost = stage_cost
-            except Exception:
+            except (AttributeError, KeyError, TypeError, ValueError):
                 unit_cost = None
         current = self._ocr_repeat_dual_slider_value(row)
         if current is None:
@@ -774,19 +813,28 @@ class CombatRepeatMixin:
                 drops = row_state.get("drops", 0) + 1
                 row_state["drops"] = drops
                 if drops >= self.REPEAT_DUAL_SLIDER_MAX_CLICK_RETRIES:
+                    cap_unit_cost = unit_cost
+                    if cap_unit_cost is None:
+                        observed_step = row_state.get("step")
+                        if (
+                            isinstance(observed_step, int)
+                            and not isinstance(observed_step, bool)
+                            and observed_step > 0
+                        ):
+                            cap_unit_cost = observed_step
                     if (
                         allow_cap
                         and goal_value > current
                         and current > 0
                         and current <= target_value
-                        and unit_cost is not None
-                        and int(unit_cost) > 0
-                        and current % int(unit_cost) == 0
+                        and cap_unit_cost is not None
+                        and int(cap_unit_cost) > 0
+                        and current % int(cap_unit_cost) == 0
                     ):
                         logger.warning(
                             f"Combat: dual slider {row} capped at {current} "
                             f"below target {target_value} (whole-run unit "
-                            f"{unit_cost}); accept actual readback"
+                            f"{cap_unit_cost}); accept actual readback"
                         )
                         row_state["achieved_value"] = current
                         row_state["capped"] = True
@@ -872,8 +920,7 @@ class CombatRepeatMixin:
             clicks = remaining // step
             if row_state.get("drops", 0) > 0:
                 clicks = 1
-            if clicks > self.REPEAT_DUAL_SLIDER_MAX_BATCH_CLICKS:
-                clicks = self.REPEAT_DUAL_SLIDER_MAX_BATCH_CLICKS
+            clicks = min(clicks, self.REPEAT_DUAL_SLIDER_MAX_BATCH_CLICKS)
         else:
             clicks = 1
         if clicks <= 0:
@@ -1066,13 +1113,45 @@ class CombatRepeatMixin:
         return False
 
     def _ocr_repeat_remaining_duration(self) -> timedelta:
+        dual_layout = bool(
+            getattr(self, "_repeat_combat_dual_slider_layout", False)
+        ) or self._is_repeat_dual_slider_layout()
+        button = OCR_REMAINING_TIME_DUAL if dual_layout else OCR_REMAINING_TIME
         duration = Duration(
-            OCR_REMAINING_TIME,
+            button,
             lang=self._ocr_lang(),
             name="RepeatCombatRemainingTime",
         ).ocr_single_line(self.device.image)
         logger.attr("RepeatCombatRemainingSeconds", int(duration.total_seconds()))
         return duration
+
+    def _ocr_repeat_expected_runs(self) -> int | None:
+        try:
+            raw_text = OcrWhiteLetterOnComplexBackground(
+                OCR_REPEAT_COMPLETION_COUNT,
+                lang=self._ocr_lang(),
+                name="RepeatCombatExpectedRuns",
+            ).ocr_single_line(self.device.image)
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+            logger.warning(
+                "Combat: repeat expected completion OCR failed, fail closed"
+            )
+            return None
+        if not isinstance(raw_text, str):
+            logger.warning(
+                "Combat: repeat expected completion OCR returned no text"
+            )
+            return None
+        compact = re.sub(r"\s+", "", raw_text)
+        matched = re.fullmatch(r"预计完成[:：]约(\d+)次", compact)
+        if matched is None:
+            logger.warning(
+                f"Combat: repeat expected completion OCR unreadable {raw_text!r}"
+            )
+            return None
+        value = int(matched.group(1))
+        logger.attr("RepeatCombatExpectedRuns", value)
+        return value
 
     def _match_repeat_resource_icon(self, key: str) -> tuple[int, int] | None:
         icon = SERVER_REPEAT_RESOURCE_ICONS[key]
@@ -1403,6 +1482,7 @@ class CombatRepeatMixin:
                     REPEAT_DUAL_STAMINA_MINUS,
                     REPEAT_DUAL_STAMINA_PLUS,
                     dual_state,
+                    allow_cap=dual_zero_leif_required,
                 )
                 if stamina_outcome == self.REPEAT_DUAL_OUTCOME_FAILED:
                     return False
@@ -1415,10 +1495,70 @@ class CombatRepeatMixin:
                         "Combat: dual currency zero-leif target mismatch, fail closed"
                     )
                     return False
+                actual_leif = int(
+                    dual_state.get("leif", {}).get(
+                        "achieved_value", dual_targets[1]
+                    )
+                )
+                actual_stamina = int(
+                    dual_state.get("stamina", {}).get(
+                        "achieved_value", dual_targets[0]
+                    )
+                )
+                if dual_zero_leif_required and actual_leif != 0:
+                    logger.warning(
+                        f"Combat: dual currency leif readback {actual_leif} "
+                        "is nonzero; fail closed"
+                    )
+                    return False
+                if dual_zero_leif_required:
+                    stamina_cost = self._combat_stage_stamina_cost()
+                    available = self._repeat_dual_slider_available_stamina(
+                        available_stamina
+                    )
+                    expected_runs = (
+                        actual_stamina // int(stamina_cost)
+                        if isinstance(stamina_cost, int)
+                        and not isinstance(stamina_cost, bool)
+                        and stamina_cost > 0
+                        else None
+                    )
+                    observed_runs = self._ocr_repeat_expected_runs()
+                    if (
+                        observed_runs is None
+                        or expected_runs is None
+                        or observed_runs != expected_runs
+                        or observed_runs <= 0
+                        or available is None
+                        or observed_runs * int(stamina_cost) > available
+                    ):
+                        checks = dual_state.get("_expected_runs_checks", 0) + 1
+                        dual_state["_expected_runs_checks"] = checks
+                        logger.warning(
+                            "Combat: dual slider expected completion "
+                            f"mismatch (observed={observed_runs}, "
+                            f"planned={expected_runs}, cost={stamina_cost}, "
+                            f"available={available}), retry {checks}/"
+                            f"{self.REPEAT_DUAL_SLIDER_MAX_OCR_FAILURES}"
+                        )
+                        if checks >= self.REPEAT_DUAL_SLIDER_MAX_OCR_FAILURES:
+                            return False
+                        continue
+                    logger.attr(
+                        "CombatRepeatDualExpectedRuns", observed_runs
+                    )
                 self._repeat_combat_dual_slider_verified = True
-                self._repeat_combat_prepared_dual_stamina = dual_targets[0]
-                self._repeat_combat_prepared_dual_leif = dual_targets[1]
-                self._repeat_combat_prepared_leif_count = requested_leif_count
+                self._repeat_combat_prepared_dual_stamina = actual_stamina
+                self._repeat_combat_prepared_dual_leif = actual_leif
+                self._repeat_combat_dual_reserved_stamina = actual_stamina
+                if dual_zero_leif_required:
+                    self._repeat_combat_prepared_leif_count = max(
+                        1, actual_stamina // SERVER_REPEAT_LEIF_STAMINA
+                    )
+                else:
+                    self._repeat_combat_prepared_leif_count = max(
+                        actual_leif, 1
+                    )
                 duration_retry.reset()
                 stage = "duration"
                 continue
@@ -1564,26 +1704,27 @@ class CombatRepeatMixin:
                     logger.info("Combat: server repeat combat accepted")
                     return True
 
-                if self._is_repeat_menu_open():
-                    if self.appear(
-                        REPEAT_START, interval=self.COMBAT_START_INTERVAL_SECONDS
+                if self._is_repeat_menu_open() and self.match_template_color(
+                        REPEAT_START,
+                        interval=self.COMBAT_START_INTERVAL_SECONDS,
+                        threshold=self.COMBAT_STATE_COLOR_THRESHOLD,
                     ):
-                        if not self._repeat_combat_dual_start_allowed():
-                            return False
-                        if not self._authorize_repeat_combat_start("RepeatCombatStart"):
-                            return False
-                        # Preparation is read-only with respect to currencies.
-                        # Only this potentially consuming action invalidates the
-                        # snapshot, before dispatch so interrupted runs stay safe.
-                        ResourceCoordinator(self.config).invalidate("stamina", "leif")
-                        self.device.click(REPEAT_START)
-                        logger.info("Combat: request server repeat combat")
-                        self._record_combat_stamina_spend(
-                            self._repeat_combat_stamina_cost()
-                        )
-                        start_clicked = True
-                        timeout.reset()
-                        continue
+                    if not self._repeat_combat_dual_start_allowed():
+                        return False
+                    if not self._authorize_repeat_combat_start("RepeatCombatStart"):
+                        return False
+                    # Preparation is read-only with respect to currencies.
+                    # Only this potentially consuming action invalidates the
+                    # snapshot, before dispatch so interrupted runs stay safe.
+                    ResourceCoordinator(self.config).invalidate("stamina", "leif")
+                    self.device.click(REPEAT_START)
+                    logger.info("Combat: request server repeat combat")
+                    self._record_combat_stamina_spend(
+                        self._repeat_combat_stamina_cost()
+                    )
+                    start_clicked = True
+                    timeout.reset()
+                    continue
 
                 if self.appear(POPUP_CONFIRM, interval=1):
                     if self._repeat_combat_dual_guard_required() and not start_clicked:

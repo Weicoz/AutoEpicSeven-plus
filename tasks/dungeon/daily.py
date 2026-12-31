@@ -151,7 +151,18 @@ class DailyCombatMixin:
                 self.config.task_delay(success=False)
                 return False
             count = self._repeat_combat_prepared_leif_count
-            budget.reserve("repeat", count, extra=decision.extra)
+            prepared_stamina = getattr(
+                self, "_repeat_combat_dual_reserved_stamina", None
+            )
+            if prepared_stamina is not None and int(prepared_stamina) > 0:
+                budget.reserve(
+                    "repeat",
+                    count,
+                    extra=decision.extra,
+                    stamina_amount=int(prepared_stamina),
+                )
+            else:
+                budget.reserve("repeat", count, extra=decision.extra)
             # Persist the launch intent BEFORE starting. A crash between the
             # consuming click and accepted marker can then recover this exact
             # session; a lost/unknown session never refunds the reservation.

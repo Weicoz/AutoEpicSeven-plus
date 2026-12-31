@@ -209,6 +209,35 @@ class CombatDailyBatchTests(DailyPlanningCase, unittest.TestCase):
         self.assertEqual(deep_get(self.data, "MissionReward.MissionReward.DailyPlan"), observed)
         self.assertTrue(budget.awaiting_review)
 
+    def test_dual_repeat_reservation_tracks_actual_stamina_amount(self):
+        self.snapshot(points=100)
+        self.config.Combat_FastCombat = False
+        self.config.Combat_RepeatCombatPrioritizeStamina = True
+        self.set("Combat.Combat.RepeatCombatPrioritizeStamina", True)
+        task = self.task(fast=0, repeat=2)
+        budget = task._daily_combat_budget
+
+        def prepare(**kwargs):
+            task._repeat_combat_prepared_leif_count = 1
+            task._repeat_combat_dual_reserved_stamina = 140
+            return True
+
+        task._prepare_repeat_combat = Mock(side_effect=prepare)
+        self.assertTrue(task._run_daily_combat_batch(budget, 150, leif=2))
+        task._prepare_repeat_combat.assert_called_once_with(
+            leif_count=2,
+            prioritize_stamina=None,
+            skip_first_screenshot=True,
+        )
+        self.assertEqual(budget.pending["stamina_amount"], 140)
+        _, state = budget._load()
+        self.assertEqual(state["used"]["repeat_stamina"], 140)
+        self.assertEqual(budget.remaining("repeat"), 0)
+        budget.abort()
+        _, state = budget._load()
+        self.assertEqual(state["used"]["repeat_stamina"], 0)
+        self.assertIsNone(budget.pending)
+
     def test_lost_or_manually_adopted_repeat_does_not_confirm_reserved_batch(self):
         self.config.Combat_FastCombat = False
         task = self.task(fast=0)
