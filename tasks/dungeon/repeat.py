@@ -1216,6 +1216,8 @@ class CombatRepeatMixin:
                 if leif_outcome == self.REPEAT_DUAL_OUTCOME_FAILED:
                     return False
                 if leif_outcome != self.REPEAT_DUAL_OUTCOME_READY:
+                    if dual_state.get("leif", {}).get("clicked"):
+                        timeout.reset()
                     continue
                 stamina_outcome = self._ensure_repeat_dual_slider_value(
                     "stamina",
@@ -1227,6 +1229,8 @@ class CombatRepeatMixin:
                 if stamina_outcome == self.REPEAT_DUAL_OUTCOME_FAILED:
                     return False
                 if stamina_outcome != self.REPEAT_DUAL_OUTCOME_READY:
+                    if dual_state.get("stamina", {}).get("clicked"):
+                        timeout.reset()
                     continue
                 if dual_zero_leif_required and dual_targets[1] != 0:
                     logger.warning(

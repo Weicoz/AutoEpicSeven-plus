@@ -35113,6 +35113,168 @@
           "reason": "月塔调试开关、原图采集、重试去重与失败隔离"
         }
       ]
+    },
+    {
+      "source": "tests/combat/test_repeat_dual_slider.py",
+      "business": "托管战斗",
+      "status": "已纳入",
+      "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限",
+      "cases": [
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderRecognitionTests.test_new_dual_slider_screenshot_detects_layout_and_reads_zero_values",
+          "category": "识图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderRecognitionTests.test_legacy_dimensional_screenshots_do_not_trigger_new_layout",
+          "category": "识图识别",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/shared/repeat_leif/MuMu-20261004-224702-554.png",
+            "tests/fixtures/historical/shared/repeat_leif/MuMu-20261004-224705-176.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_stamina_row_observes_step_one_and_batches_remaining_clicks",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_leaf_row_decrements_nonzero_to_zero_and_confirms_readback",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_leaf_row_stuck_above_zero_fails_closed",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_leaf_row_ocr_failure_fails_closed_without_clicks",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderTargetPlanningTests.test_zero_leif_target_never_exceeds_available_stamina",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderTargetPlanningTests.test_available_stamina_is_derived_from_raw_minus_reserve_floor",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderTargetPlanningTests.test_leaf_funded_and_zero_budget_targets_stay_isolated",
+          "category": "规则",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [
+            "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png"
+          ],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_prepare_sets_stamina_slider_confirms_zero_leif_and_starts",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_prepare_nonzero_stuck_leif_fails_closed_without_start_click",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_prepare_ocr_failure_fails_closed_without_start_click",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_prepare_dual_layout_on_dimensional_hunt_fails_closed",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_run_repeat_combat_refuses_unverified_dual_layout_start",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        },
+        {
+          "id": "tests.combat.test_repeat_dual_slider.DualSliderPreparationTests.test_run_repeat_combat_refuses_nonzero_leif_even_if_verified",
+          "category": "流程回放",
+          "requires_device": false,
+          "has_automatic_assertion": true,
+          "fixtures": [],
+          "status": "已纳入",
+          "reason": "新版双货币滑块布局识别、零耗叶回读门禁与体力预留上限"
+        }
+      ]
     }
   ]
 }

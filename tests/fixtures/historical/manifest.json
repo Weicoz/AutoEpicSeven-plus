@@ -1,6 +1,25 @@
 {
   "version": 1,
   "fixtures": {
+    "20261231-134000-001": {
+      "path": "tests/fixtures/historical/global_cn/repeat_combat/20261231-134000-001.png",
+      "sha256": "0f5ce424518e93d48f66cd607d709f53693cb708e3c53c15d09bffc051e91a97",
+      "server": "global_cn",
+      "scene": "repeat_dual_slider/wyvern_hell_zero_leaves",
+      "source": "2026-12-31 13:40 CST MuMu wyvern_hell_repeat_20261231.png",
+      "capture_type": "emulator_screenshot",
+      "privacy_redaction": [],
+      "used_by": [
+        "tests.combat.test_repeat_dual_slider.DualSliderRecognitionTests.test_new_dual_slider_screenshot_detects_layout_and_reads_zero_values",
+        "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_stamina_row_observes_step_one_and_batches_remaining_clicks",
+        "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_leaf_row_decrements_nonzero_to_zero_and_confirms_readback",
+        "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_leaf_row_stuck_above_zero_fails_closed",
+        "tests.combat.test_repeat_dual_slider.DualSliderValueControlTests.test_leaf_row_ocr_failure_fails_closed_without_clicks",
+        "tests.combat.test_repeat_dual_slider.DualSliderTargetPlanningTests.test_zero_leif_target_never_exceeds_available_stamina",
+        "tests.combat.test_repeat_dual_slider.DualSliderTargetPlanningTests.test_available_stamina_is_derived_from_raw_minus_reserve_floor",
+        "tests.combat.test_repeat_dual_slider.DualSliderTargetPlanningTests.test_leaf_funded_and_zero_budget_targets_stay_isolated"
+      ]
+    },
     "winter_cn_partial": {
       "path": "tests/fixtures/historical/cn/nil_winter_2026_12_17/winter_cn_partial.png",
       "sha256": "95abb4b3d534c7863d0f83487456046c2c6d53a6ee2d0001e2d4546698295603",
