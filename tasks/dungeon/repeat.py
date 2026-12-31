@@ -813,6 +813,24 @@ class CombatRepeatMixin:
         return self.REPEAT_DUAL_OUTCOME_PENDING
 
     def _repeat_combat_dual_start_allowed(self) -> bool:
+        prioritize = getattr(
+            self, "_repeat_combat_prepared_prioritize_stamina", None
+        )
+        if prioritize is None:
+            prioritize = self._repeat_prioritize_stamina()
+        prioritize = bool(prioritize)
+        configured_leif_count = self._repeat_combat_leif_count()
+        zero_required = self._repeat_dual_slider_zero_leif_required(
+            prioritize,
+            configured_leif_count,
+        )
+        guarded = self._repeat_leif_step() == 1 or zero_required
+        if guarded and getattr(self, "_repeat_combat_prepare_token", None) is None:
+            logger.warning(
+                "Combat: server repeat start requires this round's one-time "
+                "preparation credential; refuse to start"
+            )
+            return False
         dual_layout = bool(
             getattr(self, "_repeat_combat_dual_slider_layout", False)
         )
@@ -835,22 +853,58 @@ class CombatRepeatMixin:
                 "Combat: dual currency slider readback missing; refuse to start"
             )
             return False
-        prioritize = getattr(
-            self, "_repeat_combat_prepared_prioritize_stamina", None
-        )
-        if prioritize is None:
-            prioritize = self._repeat_prioritize_stamina()
-        zero_required = self._repeat_dual_slider_zero_leif_required(
-            bool(prioritize),
-            self._repeat_combat_leif_count(),
-        )
         if zero_required and int(leif_value) != 0:
             logger.warning(
                 f"Combat: dual currency leif slider read {leif_value} "
                 "while zero leif is required; refuse to start"
             )
             return False
+        if zero_required and prioritize and int(stamina_value) <= 0:
+            logger.warning(
+                "Combat: dual currency stamina slider is not positive while "
+                "owned stamina is prioritized; refuse to start"
+            )
+            return False
+        if not zero_required and int(stamina_value) != 0:
+            logger.warning(
+                f"Combat: dual currency stamina slider read {stamina_value} "
+                "in leaf-funded mode; refuse to start"
+            )
+            return False
+        if not zero_required and int(leif_value) <= 0:
+            logger.warning(
+                f"Combat: dual currency leif slider read {leif_value} "
+                "in leaf-funded mode; refuse to start"
+            )
+            return False
         return True
+
+    def _repeat_combat_dual_guard_required(self) -> bool:
+        prioritize = getattr(
+            self, "_repeat_combat_prepared_prioritize_stamina", None
+        )
+        if prioritize is None:
+            prioritize = self._repeat_prioritize_stamina()
+        return (
+            self._repeat_leif_step() == 1
+            or self._repeat_dual_slider_zero_leif_required(
+                bool(prioritize),
+                self._repeat_combat_leif_count(),
+            )
+        )
+
+    def _clear_repeat_combat_dual_prepare_gate(self) -> None:
+        self._repeat_combat_dual_slider_verified = False
+        self._repeat_combat_prepared_dual_stamina = None
+        self._repeat_combat_prepared_dual_leif = None
+        self._repeat_combat_prepare_token = None
+
+    def _invalidate_repeat_combat_dual_state(self) -> None:
+        self._clear_repeat_combat_dual_prepare_gate()
+        self._repeat_combat_dual_slider_layout = False
+        self._repeat_combat_dual_reserved_stamina = None
+        self._repeat_combat_prepared_leif_count = 0
+        self._repeat_combat_estimated_duration = timedelta()
 
     def _ensure_repeat_leif_count(self, requested: int) -> bool:
         if requested <= 0:
@@ -1114,6 +1168,8 @@ class CombatRepeatMixin:
         self._repeat_combat_dual_slider_verified = False
         self._repeat_combat_prepared_dual_stamina = None
         self._repeat_combat_prepared_dual_leif = None
+        self._repeat_combat_prepare_token = None
+        self._repeat_combat_dual_reserved_stamina = None
         effective_prioritize_stamina = (
             self._repeat_prioritize_stamina()
             if prioritize_stamina is None
@@ -1142,6 +1198,16 @@ class CombatRepeatMixin:
             configured_leif_count,
         )
 
+        def invalidate_popup_progress() -> None:
+            nonlocal stage, dual_targets
+            self._invalidate_repeat_combat_dual_state()
+            dual_state.clear()
+            dual_targets = None
+            slider_scan.clear()
+            toggle_clicks.clear()
+            duration_retry.clear()
+            stage = "battle_tab"
+
         while 1:
             if skip_first_screenshot:
                 skip_first_screenshot = False
@@ -1156,6 +1222,7 @@ class CombatRepeatMixin:
 
             if self._is_prepare_page():
                 self._raise_if_repeat_combat_unavailable()
+                invalidate_popup_progress()
                 if self.appear_then_click(REPEAT_COMBAT_MENU, interval=1):
                     logger.info("Combat: open server repeat settings")
                     timeout.reset()
@@ -1163,10 +1230,14 @@ class CombatRepeatMixin:
 
             if not self._is_repeat_menu_open():
                 if self._handle_repeat_count_overlay_additional():
+                    invalidate_popup_progress()
                     timeout.reset()
+                elif stage not in ("open", "battle_tab"):
+                    invalidate_popup_progress()
                 continue
 
             if self._handle_repeat_count_overlay_additional():
+                invalidate_popup_progress()
                 timeout.reset()
                 continue
 
@@ -1347,6 +1418,7 @@ class CombatRepeatMixin:
                     EXCLUDE_OTHERWORLD_LEGENDARY_OFF,
                     "exclude otherworld legendary",
                 ):
+                    self._repeat_combat_prepare_token = object()
                     return True
                 continue
 
@@ -1357,92 +1429,104 @@ class CombatRepeatMixin:
         start_clicked = False
         self._repeat_combat_start_rejected = False
 
-        while 1:
-            if skip_first_screenshot:
-                skip_first_screenshot = False
-            else:
-                self.device.screenshot()
-
-            if timeout.reached():
-                logger.warning("Combat: start server repeat combat timeout")
-                return False
-
-            self._raise_if_package_full()
-
-            if start_clicked and self._has_repeat_combat_check():
-                duration = getattr(
-                    self, "_repeat_combat_estimated_duration", timedelta()
-                )
-                if duration.total_seconds() > 0:
-                    self._repeat_combat_expected_finish_at = (
-                        datetime.now()
-                        + duration
-                        + timedelta(minutes=self.REPEAT_FINISH_BUFFER_MINUTES)
-                    )
+        try:
+            while 1:
+                if skip_first_screenshot:
+                    skip_first_screenshot = False
                 else:
-                    self._repeat_combat_expected_finish_at = None
-                logger.info("Combat: server repeat combat accepted")
-                return True
+                    self.device.screenshot()
 
-            if self._is_repeat_menu_open():
-                if self.appear(
-                    REPEAT_START, interval=self.COMBAT_START_INTERVAL_SECONDS
-                ):
+                if timeout.reached():
+                    logger.warning("Combat: start server repeat combat timeout")
+                    return False
+
+                self._raise_if_package_full()
+
+                if start_clicked and self._has_repeat_combat_check():
+                    duration = getattr(
+                        self, "_repeat_combat_estimated_duration", timedelta()
+                    )
+                    if duration.total_seconds() > 0:
+                        self._repeat_combat_expected_finish_at = (
+                            datetime.now()
+                            + duration
+                            + timedelta(minutes=self.REPEAT_FINISH_BUFFER_MINUTES)
+                        )
+                    else:
+                        self._repeat_combat_expected_finish_at = None
+                    logger.info("Combat: server repeat combat accepted")
+                    return True
+
+                if self._is_repeat_menu_open():
+                    if self.appear(
+                        REPEAT_START, interval=self.COMBAT_START_INTERVAL_SECONDS
+                    ):
+                        if not self._repeat_combat_dual_start_allowed():
+                            return False
+                        if not self._authorize_repeat_combat_start("RepeatCombatStart"):
+                            return False
+                        # Preparation is read-only with respect to currencies.
+                        # Only this potentially consuming action invalidates the
+                        # snapshot, before dispatch so interrupted runs stay safe.
+                        ResourceCoordinator(self.config).invalidate("stamina", "leif")
+                        self.device.click(REPEAT_START)
+                        logger.info("Combat: request server repeat combat")
+                        self._record_combat_stamina_spend(
+                            self._repeat_combat_stamina_cost()
+                        )
+                        start_clicked = True
+                        timeout.reset()
+                        continue
+
+                if self.appear(POPUP_CONFIRM, interval=1):
+                    if self._repeat_combat_dual_guard_required() and not start_clicked:
+                        logger.warning(
+                            "Combat: confirmation popup recovered before REPEAT_START "
+                            "in this round (sliders obscured); refuse to confirm"
+                        )
+                        return False
                     if not self._repeat_combat_dual_start_allowed():
                         return False
-                    if not self._authorize_repeat_combat_start("RepeatCombatStart"):
-                        return False
-                    # Preparation is read-only with respect to currencies.
-                    # Only this potentially consuming action invalidates the
-                    # snapshot, before dispatch so interrupted runs stay safe.
+                    if not start_clicked:
+                        if not self._authorize_repeat_combat_start(
+                            "RepeatCombatConfirm"
+                        ):
+                            return False
+                        self._record_combat_stamina_spend(
+                            self._repeat_combat_stamina_cost()
+                        )
+                    # A resumed Dimensional invocation may begin at the
+                    # confirmation dialog; guarded step-1/zero-leif runs must
+                    # have clicked REPEAT_START in this invocation first.
                     ResourceCoordinator(self.config).invalidate("stamina", "leif")
-                    self.device.click(REPEAT_START)
-                    logger.info("Combat: request server repeat combat")
-                    self._record_combat_stamina_spend(
-                        self._repeat_combat_stamina_cost()
-                    )
+                    self.device.click(POPUP_CONFIRM)
+                    logger.info("Combat: confirm server repeat combat")
                     start_clicked = True
                     timeout.reset()
                     continue
 
-            if self.appear(POPUP_CONFIRM, interval=1):
-                if not self._repeat_combat_dual_start_allowed():
-                    return False
-                if not start_clicked:
-                    if not self._authorize_repeat_combat_start("RepeatCombatConfirm"):
-                        return False
-                    self._record_combat_stamina_spend(
-                        self._repeat_combat_stamina_cost()
-                    )
-                # A resumed invocation may begin at the confirmation dialog
-                # without seeing its original start click in this process.
-                ResourceCoordinator(self.config).invalidate("stamina", "leif")
-                self.device.click(POPUP_CONFIRM)
-                logger.info("Combat: confirm server repeat combat")
-                start_clicked = True
-                timeout.reset()
-                continue
-
-            if self.handle_ui_recovery():
-                timeout.reset()
-                continue
-            if self._repeat_combat_start_rejected:
-                if rejection_confirm.reached():
-                    logger.warning(
-                        "Combat: server repeat start rejected by dialog; defer retry"
-                    )
-                    return False
-                continue
-            if self.appear(TOUCH_TO_CLOSE):
-                if self.handle_touch_to_close(interval=1):
-                    logger.warning(
-                        "Combat: server repeat start rejected by dialog; "
-                        "close popup and confirm next frame"
-                    )
-                    self._repeat_combat_start_rejected = True
-                    rejection_confirm.reset()
+                if self.handle_ui_recovery():
+                    timeout.reset()
                     continue
-                continue
+                if self._repeat_combat_start_rejected:
+                    if rejection_confirm.reached():
+                        logger.warning(
+                            "Combat: server repeat start rejected by dialog; defer retry"
+                        )
+                        return False
+                    continue
+                if self.appear(TOUCH_TO_CLOSE):
+                    if self.handle_touch_to_close(interval=1):
+                        logger.warning(
+                            "Combat: server repeat start rejected by dialog; "
+                            "close popup and confirm next frame"
+                        )
+                        self._repeat_combat_start_rejected = True
+                        rejection_confirm.reset()
+                        continue
+                    continue
+        finally:
+            self._clear_repeat_combat_dual_prepare_gate()
 
     def _is_repeat_result_window(self) -> bool:
         return self.match_template_luma(

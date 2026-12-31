@@ -292,6 +292,7 @@ class RepeatLeifTests(unittest.TestCase):
                 replay = HuntReplay(Combat, [ready] * ready_frames + [blocked], self.clock)
                 replay.task.config = ResourceConfig()
                 replay.task.handle_ui_recovery = lambda: False
+                replay.task._repeat_combat_prepare_token = object()
 
                 with self.assertRaises(RequestHumanTakeover):
                     replay.task._run_repeat_combat()

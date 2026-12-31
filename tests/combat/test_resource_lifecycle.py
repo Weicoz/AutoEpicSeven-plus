@@ -92,6 +92,7 @@ class ResourceLifecycleTests(unittest.TestCase):
     def test_repeat_start_invalidates_before_dispatch_and_preserves_retry_interval(self):
         menu = scene("REPEAT_COMBAT_MENU_CHECK", "REPEAT_START")
         replay = self.replay([menu] * 8 + [scene("REPEAT_COMBAT_CHECK")])
+        replay.task._repeat_combat_prepare_token = object()
         self.assert_invalid_before_click(replay, {"REPEAT_START"})
         self.assertTrue(replay.task._run_repeat_combat())
         replay.assert_retried(self, "REPEAT_START", replay.task.COMBAT_START_INTERVAL_SECONDS)
@@ -99,15 +100,27 @@ class ResourceLifecycleTests(unittest.TestCase):
 
     def test_resumed_repeat_confirmation_invalidates_before_dispatch(self):
         replay = self.replay([scene("POPUP_CONFIRM")] * 7 + [scene("REPEAT_COMBAT_CHECK")])
+        replay.task.config.Combat_HuntBoss = "Ogre"
+        replay.task.config.Combat_HuntGrade = "Dimensional"
+        replay.task.config.Combat_RepeatCombatPrioritizeStamina = False
+        replay.task.config.Combat_RepeatCombatLeifCount = 2
         self.assert_invalid_before_click(replay, {"POPUP_CONFIRM"})
         self.assertTrue(replay.task._run_repeat_combat())
         replay.assert_retried(self, "POPUP_CONFIRM", 1)
+        self.assertEqual(replay.clicks("REPEAT_START"), [])
+
+    def test_guarded_repeat_confirmation_requires_same_round_start_click(self):
+        replay = self.replay([scene("POPUP_CONFIRM")] * 7 + [scene("REPEAT_COMBAT_CHECK")])
+        replay.task._repeat_combat_prepare_token = object()
+        self.assertFalse(replay.task._run_repeat_combat())
+        self.assertEqual(replay.actions, [])
         self.assertEqual(replay.clicks("REPEAT_START"), [])
 
     def test_repeat_start_rejection_dialog_is_closed_and_deferred(self):
         menu = scene("REPEAT_COMBAT_MENU_CHECK", "REPEAT_START")
         rejection = scene("TOUCH_TO_CLOSE")
         replay = self.replay([menu, rejection] + [rejection] * 10)
+        replay.task._repeat_combat_prepare_token = object()
         coordinator = self.observe(replay, stamina=8)
         before = coordinator.observation("stamina")
         self.assertIsNotNone(before)
@@ -116,6 +129,7 @@ class ResourceLifecycleTests(unittest.TestCase):
         self.assertEqual(replay.clicks("TOUCH_TO_CLOSE"), [1])
         self.assertTrue(replay.task._repeat_combat_start_rejected)
         self.assertIsNone(coordinator.observation("stamina"))
+        self.assertIsNone(replay.task._repeat_combat_prepare_token)
 
     def test_repeat_unknown_and_missing_start_do_not_invalidate_observations(self):
         for frame in (scene(), scene("REPEAT_COMBAT_MENU_CHECK")):
