@@ -836,6 +836,7 @@ class CombatRepeatMixin:
                             f"below target {target_value} (whole-run unit "
                             f"{cap_unit_cost}); accept actual readback"
                         )
+                        row_state["goal"] = current
                         row_state["achieved_value"] = current
                         row_state["capped"] = True
                         row_state["drops"] = 0

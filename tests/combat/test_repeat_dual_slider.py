@@ -422,6 +422,42 @@ class DualSliderValueControlTests(unittest.TestCase):
         self.assertEqual(outcome, FAILED)
         self.assertNotIn("capped", state["stamina"])
 
+    def test_pet_cap_persists_goal_so_reentry_does_not_click_plus(self):
+        from tasks.dungeon.assets.assets_dungeon_repeat_battle import (
+            REPEAT_DUAL_STAMINA_MINUS,
+            REPEAT_DUAL_STAMINA_PLUS,
+        )
+
+        outcome, _actions, state, _reads, replay = self.drive_clock(
+            [0, 20, 200, 200, 200],
+            target=360,
+            minus=REPEAT_DUAL_STAMINA_MINUS,
+            plus=REPEAT_DUAL_STAMINA_PLUS,
+            seconds=1.0,
+            allow_cap=True,
+            unit_cost=20,
+        )
+        self.assertEqual(outcome, READY)
+        self.assertEqual(state["stamina"]["goal"], 200)
+        actions_before = len(replay.actions)
+        clicks_before = len(replay.multi_clicks)
+        task = replay.task
+        with patch.object(
+            task, "_ocr_repeat_dual_slider_value", return_value=200
+        ):
+            again = task._ensure_repeat_dual_slider_value(
+                "stamina",
+                360,
+                REPEAT_DUAL_STAMINA_MINUS,
+                REPEAT_DUAL_STAMINA_PLUS,
+                state,
+                allow_cap=True,
+                unit_cost=20,
+            )
+        self.assertEqual(again, READY)
+        self.assertEqual(len(replay.actions), actions_before)
+        self.assertEqual(len(replay.multi_clicks), clicks_before)
+
     def test_pass_limit_and_missing_button_limit_fail_closed(self):
         from tasks.dungeon.assets.assets_dungeon_repeat_battle import (
             REPEAT_DUAL_STAMINA_MINUS,

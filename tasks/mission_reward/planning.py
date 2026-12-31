@@ -289,10 +289,16 @@ class DailyBudget:
         if (decision is None or decision[0] != kind or decision[1].reason != "run"
                 or decision[1].extra != extra or count > decision[1].count):
             raise ValueError("Reserve only an approved daily batch")
+        if (
+            stamina_amount is not None
+            and stamina_amount > decision[1].count * REPEAT_STAMINA_UNIT
+        ):
+            raise ValueError("A repeat stamina reservation must fit its batch")
         root, state = self._load()
         name = "extra_used" if extra else "used"
         used_before = _number(state[name].get(kind))
         state[name][kind] = used_before + count
+        pending_stamina_amount = stamina_amount
         if kind == "repeat":
             if stamina_amount is not None:
                 previous_stamina = state[name].get("repeat_stamina")
@@ -302,10 +308,11 @@ class DailyBudget:
                     _number(previous_stamina) + stamina_amount
                 )
             elif state[name].get("repeat_stamina") is not None:
+                increment = count * REPEAT_STAMINA_UNIT
                 state[name]["repeat_stamina"] = (
-                    _number(state[name]["repeat_stamina"])
-                    + count * REPEAT_STAMINA_UNIT
+                    _number(state[name]["repeat_stamina"]) + increment
                 )
+                pending_stamina_amount = increment
         capacity = state.setdefault("capacity", {}).get(kind)
         if type(capacity) is int:
             consumed_units = count
@@ -318,8 +325,8 @@ class DailyBudget:
             state["capacity"][kind] = max(0, capacity - consumed_units)
         pending = {"kind": kind, "count": count, "extra": extra,
                    "reserved_at": datetime.now(timezone.utc).isoformat()}
-        if stamina_amount is not None:
-            pending["stamina_amount"] = stamina_amount
+        if pending_stamina_amount is not None:
+            pending["stamina_amount"] = pending_stamina_amount
         state["pending"] = pending
         self._save(root)
         keys = ("arena_flag",) if kind == "arena" else ("stamina", "leif")
@@ -350,13 +357,14 @@ class DailyBudget:
         used = state.setdefault(bucket, {})
         used[kind] = max(0, _number(used.get(kind)) - count)
         stamina_amount = pending.get("stamina_amount")
-        if (
-            kind == "repeat"
-            and stamina_amount is not None
-            and used.get("repeat_stamina") is not None
-        ):
+        if kind == "repeat" and used.get("repeat_stamina") is not None:
+            rollback_stamina = (
+                _number(stamina_amount)
+                if stamina_amount is not None
+                else count * REPEAT_STAMINA_UNIT
+            )
             used["repeat_stamina"] = max(
-                0, _number(used.get("repeat_stamina")) - _number(stamina_amount)
+                0, _number(used.get("repeat_stamina")) - rollback_stamina
             )
         capacity = state.setdefault("capacity", {}).get(kind)
         if type(capacity) is int:

@@ -238,6 +238,40 @@ class CombatDailyBatchTests(DailyPlanningCase, unittest.TestCase):
         self.assertEqual(state["used"]["repeat_stamina"], 0)
         self.assertIsNone(budget.pending)
 
+    def test_mixed_repeat_batch_without_stamina_amount_rolls_back_on_abort(self):
+        self.snapshot(points=100)
+        budget = DailyBudget(self.config, "Combat", {"fast": 0, "repeat": 3})
+        self.assertEqual(budget.choose("repeat", 2, stamina_per_unit=80).count, 2)
+        budget.reserve("repeat", 1, extra=False, stamina_amount=140)
+        budget.confirm()
+        self.assertEqual(budget.choose("repeat", 2, stamina_per_unit=80).count, 1)
+        budget.reserve("repeat", 1, extra=False)
+        self.assertEqual(budget.pending["stamina_amount"], 80)
+        self.assertEqual(budget._load()[1]["used"]["repeat_stamina"], 220)
+        budget.abort()
+        _, state = budget._load()
+        self.assertEqual(state["used"]["repeat"], 1)
+        self.assertEqual(state["used"]["repeat_stamina"], 140)
+        self.assertEqual(budget.remaining("repeat"), 1)
+
+    def test_legacy_repeat_pending_without_stamina_amount_rolls_back_unit_stamina(self):
+        self.snapshot(points=100)
+        budget = DailyBudget(self.config, "Combat", {"fast": 0, "repeat": 3})
+        budget.choose("repeat", 2, stamina_per_unit=80)
+        budget.reserve("repeat", 1, extra=False, stamina_amount=140)
+        budget.confirm()
+        budget.choose("repeat", 2, stamina_per_unit=80)
+        budget.reserve("repeat", 1, extra=False)
+        root, state = budget._load()
+        self.assertEqual(state["used"]["repeat_stamina"], 220)
+        state["pending"].pop("stamina_amount")
+        budget._save(root)
+        budget.abort()
+        _, state = budget._load()
+        self.assertEqual(state["used"]["repeat"], 1)
+        self.assertEqual(state["used"]["repeat_stamina"], 140)
+        self.assertEqual(budget.remaining("repeat"), 1)
+
     def test_lost_or_manually_adopted_repeat_does_not_confirm_reserved_batch(self):
         self.config.Combat_FastCombat = False
         task = self.task(fast=0)
