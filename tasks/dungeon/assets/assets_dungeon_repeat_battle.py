@@ -89,3 +89,93 @@ REPEAT_COMBAT_TIMES_PLUS = ButtonWrapper(
         button=(889, 421, 909, 438),
     ),
 )
+REPEAT_DUAL_LEIF_ICON = ButtonWrapper(
+    name='REPEAT_DUAL_LEIF_ICON',
+    share=Button(
+        file='./assets/share/dungeon/repeat/battle/REPEAT_DUAL_LEIF_ICON.png',
+        area=(545, 429, 572, 457),
+        search=(538, 421, 578, 463),
+        color=(56, 89, 78),
+        button=(545, 429, 572, 457),
+    ),
+)
+REPEAT_DUAL_LEIF_MINUS = ButtonWrapper(
+    name='REPEAT_DUAL_LEIF_MINUS',
+    share=Button(
+        file='./assets/share/dungeon/repeat/battle/REPEAT_DUAL_LEIF_MINUS.png',
+        area=(665, 426, 714, 458),
+        search=(655, 416, 722, 468),
+        color=(17, 28, 40),
+        button=(665, 426, 714, 458),
+    ),
+)
+REPEAT_DUAL_LEIF_PLUS = ButtonWrapper(
+    name='REPEAT_DUAL_LEIF_PLUS',
+    share=Button(
+        file='./assets/share/dungeon/repeat/battle/REPEAT_DUAL_LEIF_PLUS.png',
+        area=(940, 426, 987, 458),
+        search=(930, 416, 995, 468),
+        color=(22, 31, 43),
+        button=(940, 426, 987, 458),
+    ),
+)
+REPEAT_DUAL_LEIF_VALUE = ButtonWrapper(
+    name='REPEAT_DUAL_LEIF_VALUE',
+    share=Button(
+        file='./assets/share/dungeon/repeat/battle/REPEAT_DUAL_LEIF_VALUE.png',
+        area=(575, 425, 655, 461),
+        search=(565, 419, 665, 467),
+        color=(20, 38, 58),
+        button=(575, 425, 655, 461),
+    ),
+)
+REPEAT_DUAL_SLIDER_CHECK = ButtonWrapper(
+    name='REPEAT_DUAL_SLIDER_CHECK',
+    share=Button(
+        file='./assets/share/dungeon/repeat/battle/REPEAT_DUAL_SLIDER_CHECK.png',
+        area=(543, 316, 650, 345),
+        search=(523, 296, 670, 365),
+        color=(58, 68, 78),
+        button=(543, 316, 650, 345),
+    ),
+)
+REPEAT_DUAL_STAMINA_ICON = ButtonWrapper(
+    name='REPEAT_DUAL_STAMINA_ICON',
+    share=Button(
+        file='./assets/share/dungeon/repeat/battle/REPEAT_DUAL_STAMINA_ICON.png',
+        area=(545, 368, 572, 394),
+        search=(538, 360, 578, 400),
+        color=(92, 86, 83),
+        button=(545, 368, 572, 394),
+    ),
+)
+REPEAT_DUAL_STAMINA_MINUS = ButtonWrapper(
+    name='REPEAT_DUAL_STAMINA_MINUS',
+    share=Button(
+        file='./assets/share/dungeon/repeat/battle/REPEAT_DUAL_STAMINA_MINUS.png',
+        area=(665, 365, 714, 397),
+        search=(655, 355, 722, 407),
+        color=(16, 24, 33),
+        button=(665, 365, 714, 397),
+    ),
+)
+REPEAT_DUAL_STAMINA_PLUS = ButtonWrapper(
+    name='REPEAT_DUAL_STAMINA_PLUS',
+    share=Button(
+        file='./assets/share/dungeon/repeat/battle/REPEAT_DUAL_STAMINA_PLUS.png',
+        area=(940, 365, 987, 397),
+        search=(930, 355, 995, 407),
+        color=(21, 28, 36),
+        button=(940, 365, 987, 397),
+    ),
+)
+REPEAT_DUAL_STAMINA_VALUE = ButtonWrapper(
+    name='REPEAT_DUAL_STAMINA_VALUE',
+    share=Button(
+        file='./assets/share/dungeon/repeat/battle/REPEAT_DUAL_STAMINA_VALUE.png',
+        area=(575, 364, 655, 400),
+        search=(565, 358, 665, 406),
+        color=(19, 32, 47),
+        button=(575, 364, 655, 400),
+    ),
+)
