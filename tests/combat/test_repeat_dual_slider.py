@@ -69,6 +69,54 @@ class DualSliderValueControlTests(unittest.TestCase):
     def replay(self, frame_count):
         return HuntReplay(Combat, [self.image] * frame_count, self.clock)
 
+    def replay_clock(
+        self,
+        values,
+        *,
+        seconds=0.25,
+        buttons=("REPEAT_DUAL_STAMINA_PLUS", "REPEAT_DUAL_STAMINA_MINUS"),
+    ):
+        frames = [
+            scene(*buttons, seconds=seconds) for _ in range(len(values) + 1)
+        ]
+        replay = InteractionReplay(Combat, frames, self.clock)
+        replay.multi_clicks = []
+
+        def multi_click(button, n, **kwargs):
+            replay.multi_clicks.append((replay.index, button.name, n))
+            replay.click(button)
+
+        replay.multi_click = multi_click
+        return replay
+
+    def drive_clock(
+        self,
+        values,
+        *,
+        row="stamina",
+        target,
+        minus,
+        plus,
+        seconds=0.25,
+        buttons=("REPEAT_DUAL_STAMINA_PLUS", "REPEAT_DUAL_STAMINA_MINUS"),
+        **kwargs,
+    ):
+        replay = self.replay_clock(values, seconds=seconds, buttons=buttons)
+        task = replay.task
+        state = {}
+        outcome = None
+        with patch.object(
+            task, "_ocr_repeat_dual_slider_value", side_effect=values
+        ) as ocr:
+            for _ in values:
+                outcome = task._ensure_repeat_dual_slider_value(
+                    row, target, minus, plus, state, **kwargs
+                )
+                if outcome != PENDING:
+                    return outcome, list(replay.actions), state, ocr.call_count, replay
+                replay.screenshot()
+        return outcome, list(replay.actions), state, ocr.call_count, replay
+
     def drive_row(
         self,
         row,
@@ -101,7 +149,7 @@ class DualSliderValueControlTests(unittest.TestCase):
                 replay.screenshot()
         return outcome, actions, ocr.call_count
 
-    def test_stamina_row_observes_step_one_and_batches_remaining_clicks(self):
+    def test_stamina_row_observes_step_twenty_and_batches_remaining_clicks(self):
         from tasks.dungeon.assets.assets_dungeon_repeat_battle import (
             REPEAT_DUAL_STAMINA_MINUS,
             REPEAT_DUAL_STAMINA_PLUS,
@@ -110,7 +158,7 @@ class DualSliderValueControlTests(unittest.TestCase):
         outcome, actions, reads = self.drive_row(
             "stamina",
             160,
-            [0, 1, 1, 160],
+            [0, 20, 20, 160],
             minus=REPEAT_DUAL_STAMINA_MINUS,
             plus=REPEAT_DUAL_STAMINA_PLUS,
         )
@@ -120,7 +168,196 @@ class DualSliderValueControlTests(unittest.TestCase):
             [(a[0], a[1]) for a in actions],
             [(0, "REPEAT_DUAL_STAMINA_PLUS"), (2, "REPEAT_DUAL_STAMINA_PLUS")],
         )
-        self.assertEqual(actions[-1][3], 159)
+        self.assertEqual(actions[-1][3], 7)
+
+    def test_clicked_flag_survives_one_frame_ui_delay_at_quarter_second_frames(self):
+        from tasks.dungeon.assets.assets_dungeon_repeat_battle import (
+            REPEAT_DUAL_STAMINA_MINUS,
+            REPEAT_DUAL_STAMINA_PLUS,
+        )
+
+        outcome, actions, state, reads, _ = self.drive_clock(
+            [0, 0, 20, 20, 20, 20, 40],
+            target=40,
+            minus=REPEAT_DUAL_STAMINA_MINUS,
+            plus=REPEAT_DUAL_STAMINA_PLUS,
+            seconds=0.25,
+        )
+        self.assertEqual(outcome, READY)
+        self.assertEqual(reads, 7)
+        self.assertEqual(state["stamina"]["step"], 20)
+        self.assertEqual(state["stamina"].get("drops"), 0)
+        self.assertEqual(
+            [(index, name) for index, name in actions],
+            [(0, "REPEAT_DUAL_STAMINA_PLUS"), (4, "REPEAT_DUAL_STAMINA_PLUS")],
+        )
+
+    def test_multi_click_batches_are_bounded_and_resume_to_target(self):
+        from tasks.dungeon.assets.assets_dungeon_repeat_battle import (
+            REPEAT_DUAL_STAMINA_MINUS,
+            REPEAT_DUAL_STAMINA_PLUS,
+        )
+
+        outcome, actions, state, reads, replay = self.drive_clock(
+            [0, 20, 520, 1000],
+            target=1000,
+            minus=REPEAT_DUAL_STAMINA_MINUS,
+            plus=REPEAT_DUAL_STAMINA_PLUS,
+            seconds=1.0,
+        )
+        self.assertEqual(outcome, READY)
+        self.assertEqual(reads, 4)
+        self.assertEqual(
+            [(index, name, count) for index, name, count in replay.multi_clicks],
+            [
+                (1, "REPEAT_DUAL_STAMINA_PLUS", 25),
+                (2, "REPEAT_DUAL_STAMINA_PLUS", 24),
+            ],
+        )
+        self.assertLessEqual(
+            max(count for _, _, count in replay.multi_clicks),
+            Combat.REPEAT_DUAL_SLIDER_MAX_BATCH_CLICKS,
+        )
+        self.assertEqual(state["stamina"]["achieved_value"], 1000)
+
+    def test_overshoot_uses_bounded_correction_clicks(self):
+        from tasks.dungeon.assets.assets_dungeon_repeat_battle import (
+            REPEAT_DUAL_STAMINA_MINUS,
+            REPEAT_DUAL_STAMINA_PLUS,
+        )
+
+        outcome, actions, state, reads, _ = self.drive_clock(
+            [0, 20, 60, 40],
+            target=40,
+            minus=REPEAT_DUAL_STAMINA_MINUS,
+            plus=REPEAT_DUAL_STAMINA_PLUS,
+            seconds=1.0,
+        )
+        self.assertEqual(outcome, READY)
+        self.assertEqual(reads, 4)
+        self.assertEqual(
+            [(index, name) for index, name in actions],
+            [
+                (0, "REPEAT_DUAL_STAMINA_PLUS"),
+                (1, "REPEAT_DUAL_STAMINA_PLUS"),
+                (2, "REPEAT_DUAL_STAMINA_MINUS"),
+            ],
+        )
+        self.assertEqual(state["stamina"]["achieved_value"], 40)
+
+        outcome, actions, state, reads, _ = self.drive_clock(
+            [0, 20, 60, 20, 60],
+            target=40,
+            minus=REPEAT_DUAL_STAMINA_MINUS,
+            plus=REPEAT_DUAL_STAMINA_PLUS,
+            seconds=1.0,
+        )
+        self.assertEqual(outcome, FAILED)
+        self.assertGreater(
+            state["stamina"].get("overshoot_retries", 0),
+            Combat.REPEAT_DUAL_SLIDER_MAX_OVERSHOOT_RETRIES,
+        )
+
+    def test_non_divisible_ascending_target_down_aligns_reachable_value(self):
+        from tasks.dungeon.assets.assets_dungeon_repeat_battle import (
+            REPEAT_DUAL_STAMINA_MINUS,
+            REPEAT_DUAL_STAMINA_PLUS,
+        )
+
+        outcome, actions, state, reads, replay = self.drive_clock(
+            [5, 25, 145],
+            target=160,
+            minus=REPEAT_DUAL_STAMINA_MINUS,
+            plus=REPEAT_DUAL_STAMINA_PLUS,
+            seconds=1.0,
+        )
+        self.assertEqual(outcome, READY)
+        self.assertEqual(reads, 3)
+        self.assertEqual(state["stamina"]["goal"], 145)
+        self.assertEqual(state["stamina"]["achieved_value"], 145)
+        self.assertEqual(
+            replay.multi_clicks, [(1, "REPEAT_DUAL_STAMINA_PLUS", 6)]
+        )
+
+    def test_pet_cap_accepts_whole_run_readback_below_target(self):
+        from tasks.dungeon.assets.assets_dungeon_repeat_battle import (
+            REPEAT_DUAL_STAMINA_MINUS,
+            REPEAT_DUAL_STAMINA_PLUS,
+        )
+
+        outcome, actions, state, reads, replay = self.drive_clock(
+            [0, 20, 200, 200, 200],
+            target=360,
+            minus=REPEAT_DUAL_STAMINA_MINUS,
+            plus=REPEAT_DUAL_STAMINA_PLUS,
+            seconds=1.0,
+            allow_cap=True,
+            unit_cost=20,
+        )
+        self.assertEqual(outcome, READY)
+        self.assertEqual(reads, 5)
+        self.assertTrue(state["stamina"]["capped"])
+        self.assertEqual(state["stamina"]["achieved_value"], 200)
+        self.assertEqual(state["stamina"]["drops"], 0)
+        self.assertEqual(
+            [(index, name, count) for index, name, count in replay.multi_clicks],
+            [
+                (1, "REPEAT_DUAL_STAMINA_PLUS", 17),
+                (2, "REPEAT_DUAL_STAMINA_PLUS", 8),
+            ],
+        )
+
+    def test_pet_cap_rejects_readback_not_aligned_to_stamina_cost(self):
+        from tasks.dungeon.assets.assets_dungeon_repeat_battle import (
+            REPEAT_DUAL_STAMINA_MINUS,
+            REPEAT_DUAL_STAMINA_PLUS,
+        )
+
+        outcome, actions, state, reads, _ = self.drive_clock(
+            [0, 20, 205, 205, 205],
+            target=360,
+            minus=REPEAT_DUAL_STAMINA_MINUS,
+            plus=REPEAT_DUAL_STAMINA_PLUS,
+            seconds=1.0,
+            allow_cap=True,
+            unit_cost=20,
+        )
+        self.assertEqual(outcome, FAILED)
+        self.assertNotIn("capped", state["stamina"])
+
+    def test_pass_limit_and_missing_button_limit_fail_closed(self):
+        from tasks.dungeon.assets.assets_dungeon_repeat_battle import (
+            REPEAT_DUAL_STAMINA_MINUS,
+            REPEAT_DUAL_STAMINA_PLUS,
+        )
+
+        replay = self.replay_clock([10, 10], seconds=1.0)
+        task = replay.task
+        with patch.object(
+            task, "_ocr_repeat_dual_slider_value", return_value=10
+        ):
+            outcome = task._ensure_repeat_dual_slider_value(
+                "stamina",
+                100,
+                REPEAT_DUAL_STAMINA_MINUS,
+                REPEAT_DUAL_STAMINA_PLUS,
+                {"stamina": {"passes": 8}},
+            )
+        self.assertEqual(outcome, FAILED)
+        self.assertEqual(replay.actions, [])
+
+        outcome, actions, state, reads, _ = self.drive_clock(
+            [10, 10, 10, 10, 10, 10],
+            target=100,
+            minus=REPEAT_DUAL_STAMINA_MINUS,
+            plus=REPEAT_DUAL_STAMINA_PLUS,
+            seconds=1.0,
+            buttons=("REPEAT_DUAL_STAMINA_MINUS",),
+        )
+        self.assertEqual(outcome, FAILED)
+        self.assertEqual(reads, 5)
+        self.assertEqual(actions, [])
+        self.assertEqual(state["stamina"]["misses"], 5)
 
     def test_leaf_row_decrements_nonzero_to_zero_and_confirms_readback(self):
         from tasks.dungeon.assets.assets_dungeon_repeat_battle import (
@@ -152,13 +389,13 @@ class DualSliderValueControlTests(unittest.TestCase):
         outcome, actions, reads = self.drive_row(
             "leif",
             0,
-            [3, 3, 3, 3],
+            [3, 3, 3, 3, 3],
             minus=REPEAT_DUAL_LEIF_MINUS,
             plus=REPEAT_DUAL_LEIF_PLUS,
             zero_required=True,
         )
         self.assertEqual(outcome, FAILED)
-        self.assertEqual(reads, 4)
+        self.assertEqual(reads, 5)
         self.assertTrue(actions)
         self.assertTrue(all(a[1] == "REPEAT_DUAL_LEIF_MINUS" for a in actions))
 
@@ -342,7 +579,7 @@ class DualSliderPreparationTests(unittest.TestCase):
         frames = [
             self.dual_battle(),  # frame 0: open + battle tab + layout detection
             self.dual_battle(),  # frame 1: read 0/0, click stamina +1
-            self.dual_battle(stamina=1, leif=0),  # frame 2: learn step=1, batch +159
+            self.dual_battle(stamina=20, leif=0),  # frame 2: learn step=20, batch +7
             self.dual_battle(stamina=160, leif=0),  # frame 3: readback matches target
             self.dual_battle(duration=600),  # frame 4: duration then gear tab
             *[self.gear() for _ in range(6)],
@@ -360,7 +597,7 @@ class DualSliderPreparationTests(unittest.TestCase):
         self.assertEqual(replay.clicks("REPEAT_START"), [])
         self.assertEqual(
             replay.multi_clicks,
-            [(2, "REPEAT_DUAL_STAMINA_PLUS", 159)],
+            [(2, "REPEAT_DUAL_STAMINA_PLUS", 7)],
         )
         self.assertTrue(task._run_repeat_combat())
         self.assertEqual(replay.clicks("REPEAT_START"), [11])

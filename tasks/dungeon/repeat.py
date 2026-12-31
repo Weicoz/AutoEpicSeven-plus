@@ -210,6 +210,8 @@ class CombatRepeatMixin:
     REPEAT_DUAL_SLIDER_MAX_CLICK_RETRIES = 2
     REPEAT_DUAL_SLIDER_BUTTON_MISS_LIMIT = 5
     REPEAT_DUAL_SLIDER_MAX_PASSES = 8
+    REPEAT_DUAL_SLIDER_MAX_BATCH_CLICKS = 25
+    REPEAT_DUAL_SLIDER_MAX_OVERSHOOT_RETRIES = 2
     REPEAT_DUAL_SLIDER_MULTI_CLICK_INTERVAL = (0.06, 0.1)
     REPEAT_DUAL_OUTCOME_READY = "ready"
     REPEAT_DUAL_OUTCOME_PENDING = "pending"
@@ -695,6 +697,8 @@ class CombatRepeatMixin:
         state: dict[str, dict],
         *,
         zero_required: bool = False,
+        allow_cap: bool | None = None,
+        unit_cost: int | None = None,
     ) -> str:
         """Drive one dual-slider row toward an exact target and read it back."""
         try:
@@ -708,6 +712,26 @@ class CombatRepeatMixin:
             )
             return self.REPEAT_DUAL_OUTCOME_FAILED
         row_state = state.setdefault(row, {})
+        if row_state.get("requested_target") != target_value:
+            row_state["requested_target"] = target_value
+            row_state.pop("goal", None)
+            row_state.pop("overshoot_retries", None)
+            row_state.pop("achieved_value", None)
+            row_state.pop("capped", None)
+        goal_value = int(row_state.get("goal", target_value))
+        if allow_cap is None:
+            allow_cap = row == "stamina"
+        if allow_cap and unit_cost is None and row == "stamina":
+            try:
+                stage_cost = self._combat_stage_stamina_cost()
+                if (
+                    isinstance(stage_cost, int)
+                    and not isinstance(stage_cost, bool)
+                    and stage_cost > 0
+                ):
+                    unit_cost = stage_cost
+            except Exception:
+                unit_cost = None
         current = self._ocr_repeat_dual_slider_value(row)
         if current is None:
             failures = row_state.get("ocr_failures", 0) + 1
@@ -721,56 +745,135 @@ class CombatRepeatMixin:
         row_state["ocr_failures"] = 0
         if zero_required and current != 0:
             logger.attr(f"RepeatCombatDual.{row}.NonZero", current)
-        if current == target_value:
+        if current == goal_value:
             if zero_required and current != 0:
                 logger.warning(
                     f"Combat: dual slider {row} must be 0 but read {current}, fail closed"
                 )
                 return self.REPEAT_DUAL_OUTCOME_FAILED
+            row_state["clicked"] = False
+            row_state["drops"] = 0
+            row_state["pending_clicks"] = 0
+            row_state["last_value"] = current
+            row_state["achieved_value"] = current
             logger.attr(f"RepeatCombatDual.{row}.Verified", current)
             return self.REPEAT_DUAL_OUTCOME_READY
 
         previous = row_state.get("last_value")
         if row_state.get("clicked") and previous is not None:
-            row_state["clicked"] = False
+            clicked_button = row_state.get("clicked_button")
+            if clicked_button is None:
+                clicked_button = plus_button if goal_value > previous else minus_button
             if current == previous:
+                # Wait for the game UI to finish rendering before treating a
+                # click as dropped. Real screenshots arrive every 0.15-0.30s,
+                # well inside the 0.8s click throttle window.
+                if not self.interval_is_reached(clicked_button, interval=0.8):
+                    return self.REPEAT_DUAL_OUTCOME_PENDING
+                row_state["clicked"] = False
                 drops = row_state.get("drops", 0) + 1
                 row_state["drops"] = drops
                 if drops >= self.REPEAT_DUAL_SLIDER_MAX_CLICK_RETRIES:
+                    if (
+                        allow_cap
+                        and goal_value > current
+                        and current > 0
+                        and current <= target_value
+                        and unit_cost is not None
+                        and int(unit_cost) > 0
+                        and current % int(unit_cost) == 0
+                    ):
+                        logger.warning(
+                            f"Combat: dual slider {row} capped at {current} "
+                            f"below target {target_value} (whole-run unit "
+                            f"{unit_cost}); accept actual readback"
+                        )
+                        row_state["achieved_value"] = current
+                        row_state["capped"] = True
+                        row_state["drops"] = 0
+                        row_state["pending_clicks"] = 0
+                        row_state["last_value"] = current
+                        return self.REPEAT_DUAL_OUTCOME_READY
                     logger.warning(
                         f"Combat: dual slider {row} unchanged after {drops} clicks, fail closed"
                     )
                     return self.REPEAT_DUAL_OUTCOME_FAILED
             else:
+                row_state["clicked"] = False
                 row_state["drops"] = 0
+                sent_clicks = max(int(row_state.get("pending_clicks", 1) or 1), 1)
+                row_state["pending_clicks"] = 0
+                row_state["last_value"] = current
                 delta = abs(current - previous)
                 if delta > 0 and row_state.get("step") is None:
-                    row_state["step"] = delta
-                    logger.info(
-                        f"Combat: dual slider {row} observed increment step={delta}"
-                    )
-                if (previous < target_value < current) or (
-                    current < target_value < previous
+                    if sent_clicks == 1:
+                        row_state["step"] = delta
+                        logger.info(
+                            f"Combat: dual slider {row} observed increment step={delta}"
+                        )
+                    else:
+                        logger.warning(
+                            f"Combat: dual slider {row} ignored contaminated "
+                            f"multi-click delta={delta} after {sent_clicks} clicks; "
+                            "re-learn with a single click"
+                        )
+                if (previous < goal_value < current) or (
+                    current < goal_value < previous
                 ):
+                    retries = row_state.get("overshoot_retries", 0) + 1
+                    row_state["overshoot_retries"] = retries
+                    if retries > self.REPEAT_DUAL_SLIDER_MAX_OVERSHOOT_RETRIES:
+                        logger.warning(
+                            f"Combat: dual slider {row} overshot target "
+                            f"{goal_value} ({previous}->{current}) {retries} "
+                            "times, fail closed"
+                        )
+                        return self.REPEAT_DUAL_OUTCOME_FAILED
                     logger.warning(
-                        f"Combat: dual slider {row} overshot target {target_value} "
-                        f"({previous}->{current}), fail closed"
+                        f"Combat: dual slider {row} overshot target {goal_value} "
+                        f"({previous}->{current}), correcting "
+                        f"{retries}/{self.REPEAT_DUAL_SLIDER_MAX_OVERSHOOT_RETRIES}"
                     )
-                    return self.REPEAT_DUAL_OUTCOME_FAILED
 
-        ascending = target_value > current
+        goal_value = int(row_state.get("goal", target_value))
+        ascending = goal_value > current
         button = plus_button if ascending else minus_button
         direction = "plus" if ascending else "minus"
-        remaining = abs(target_value - current)
+        remaining = abs(goal_value - current)
         step = row_state.get("step")
         if step is not None:
-            if step <= 0 or remaining % step != 0:
+            if step <= 0:
                 logger.warning(
-                    f"Combat: dual slider {row} target {target_value} unreachable "
-                    f"from {current} with step {step}, fail closed"
+                    f"Combat: dual slider {row} invalid step {step}, fail closed"
                 )
                 return self.REPEAT_DUAL_OUTCOME_FAILED
+            if remaining % step != 0:
+                if ascending:
+                    aligned = current + (remaining // step) * step
+                    if aligned <= current:
+                        logger.warning(
+                            f"Combat: dual slider {row} target {goal_value} "
+                            f"unreachable from {current} with step {step}, fail closed"
+                        )
+                        return self.REPEAT_DUAL_OUTCOME_FAILED
+                    logger.warning(
+                        f"Combat: dual slider {row} target {goal_value} not "
+                        f"divisible by step {step} from {current}; down-align "
+                        f"to {aligned}"
+                    )
+                    row_state["goal"] = goal_value = aligned
+                    remaining = aligned - current
+                else:
+                    logger.warning(
+                        f"Combat: dual slider {row} target {goal_value} "
+                        f"unreachable from {current} with step {step}, fail closed"
+                    )
+                    return self.REPEAT_DUAL_OUTCOME_FAILED
             clicks = remaining // step
+            if row_state.get("drops", 0) > 0:
+                clicks = 1
+            if clicks > self.REPEAT_DUAL_SLIDER_MAX_BATCH_CLICKS:
+                clicks = self.REPEAT_DUAL_SLIDER_MAX_BATCH_CLICKS
         else:
             clicks = 1
         if clicks <= 0:
@@ -796,7 +899,7 @@ class CombatRepeatMixin:
             return self.REPEAT_DUAL_OUTCOME_PENDING
         row_state["passes"] = passes
         logger.info(
-            f"Combat: adjust dual slider {row} {current}->{target_value} "
+            f"Combat: adjust dual slider {row} {current}->{goal_value} "
             f"({direction} x{clicks})"
         )
         if clicks == 1:
@@ -810,6 +913,10 @@ class CombatRepeatMixin:
         self.interval_reset(button, interval=0.8)
         row_state["last_value"] = current
         row_state["clicked"] = True
+        row_state["clicked_button"] = button
+        row_state["pending_clicks"] = (
+            int(row_state.get("pending_clicks", 0) or 0) + clicks
+        )
         return self.REPEAT_DUAL_OUTCOME_PENDING
 
     def _repeat_combat_dual_start_allowed(self) -> bool:
